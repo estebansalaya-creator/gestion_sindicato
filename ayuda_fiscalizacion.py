@@ -163,12 +163,17 @@ SECCIONES = [
      "el sistema la liquida en ese momento con su DDJJ de OSEDA (ver abajo). La cuota de los que están "
      "en su DDJJ es fija; si con eso está bien, no tiene que hacer nada.",
      "La de los que no están en su DDJJ (tienen otra obra social) y la de las altas que informó la "
-     "<b>carga en su casilla</b> y toca <b>Guardar las cuotas</b>, o la <b>completa con el archivo del "
-     "Libro de Sueldos Digital</b> (la Rem. 5 de esos afiliados). Una casilla vacía va por la escala del "
-     "convenio. Lo que guarda entra a la liquidación en el acto.",
+     "<b>carga en su casilla</b> o la <b>completa con el archivo del Libro de Sueldos Digital</b> (la Rem. 5 "
+     "de esos afiliados; queda sin confirmar, con el archivo). Una casilla vacía va por la escala del "
+     "convenio.",
+     "Toca <b>Confirmar la planilla</b>: es la <b>presentación</b> del mes, aunque todo salga de la DDJJ. "
+     "Lo cargado entra a la liquidación en el acto, y la empresa descarga la planilla en <b>PDF</b> "
+     "(sin las remuneraciones) como comprobante.",
      "En la misma grilla, cada afiliado de su nómina tiene <b>Informar baja</b>.",
-     "Acá se ve cada carga (dice «Carga manual», y el nombre del archivo si completó con él) y, si hace "
-     "falta, se anula: la liquidación vuelve a la DDJJ y la escala.",
+     "Acá se ve cada planilla («Planilla del enlace»; completada con el archivo, se baja el archivo), "
+     "con su PDF, y, si hace falta, se anula: la liquidación vuelve a la DDJJ y la escala. Una planilla "
+     "completada con el archivo y sin confirmar figura «Sin presentar»: <b>Presentar</b> la confirma "
+     "como lo haría la empresa.",
    ]},
    {"tipo": "campos", "items": [
      ("Subir un archivo por una empresa", "Un usuario del sindicato puede subirlo en nombre de la "
@@ -184,7 +189,7 @@ SECCIONES = [
      ("Anular presentación", "Con un motivo: la liquidación vuelve a la DDJJ de OSEDA."),
      ("Cuotas que carga la empresa", "Solo para los que no están en su DDJJ de OSEDA y para sus altas "
       "pendientes: <b>la DDJJ manda</b> (si después llega la DDJJ con ese afiliado, sale de la DDJJ). "
-      "Cada vez que guarda queda una carga nueva, presentada, y la anterior pasa a «Reemplazada». La "
+      "Cada vez que confirma queda una presentación nueva y la anterior pasa a «Reemplazada». La "
       "remuneración se calcula por la cuota (cuota × 100 / alícuota) y se ve solo acá adentro: en su "
       "enlace la empresa no la ve. En la liquidación esos renglones dicen «Cargada a mano» o «Alta "
       "informada», y <b>Liquidar</b> los respeta."),
@@ -192,8 +197,9 @@ SECCIONES = [
       "—el que está pagando—, sola, sin otros meses. Al entrar, el sistema lee su DDJJ de OSEDA de ese mes "
       "y la liquida con ella y con lo que cargó, con la misma regla que <b>Liquidar</b>. Ve el "
       "vencimiento, la cuota del mes, lo pagado con recibos, lo que falta pagar y cada afiliado con su "
-      "cuota (sin la remuneración). Si OSEDA todavía no recibió la DDJJ, igual puede cargar las cuotas; "
-      "si la base de OSEDA no responde, ve lo ya liquidado con un aviso y no puede guardar."),
+      "cuota (sin la remuneración), si la planilla está confirmada y, confirmada, el PDF. Si OSEDA "
+      "todavía no recibió la DDJJ, igual puede cargar y confirmar; si la base de OSEDA no responde, ve lo "
+      "ya liquidado con un aviso y no puede confirmar."),
      ("Instructivo de las empresas", "El PDF que la empresa abre desde el botón <b>Instructivo</b> de "
       "su enlace: la grilla de la cuota, las altas y bajas, la cuenta donde se paga la cuota y el "
       "contacto. Los datos de pago y de contacto salen de Datos del Sindicato el día que se abre."),

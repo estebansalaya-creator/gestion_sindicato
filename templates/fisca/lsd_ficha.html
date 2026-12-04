@@ -23,7 +23,8 @@
     {{ ui.boton('Volver', 'secondary', href=url_for('fisca_lsd.lista'), icono_='volver') }}
     {% if puede_empleador and pres.id_empresa %}{{ ui.boton('Ficha del empleador', 'secondary', href=url_for('empleadores.abm_empleadores', edit=pres.id_empresa, solapa='cuota')) }}{% endif %}
     {% if puede_liquidacion and pres.id_liquidacion %}{{ ui.boton('Liquidación', 'secondary', href=url_for('fisca_liq.liquidacion_ficha', id_liq=pres.id_liquidacion)) }}{% endif %}
-    {% if not manual %}{{ ui.boton('Archivo original', 'secondary', href=url_for('fisca_lsd.archivo_interno', id_pres=pres.id), icono_='descargar') }}{% endif %}
+    {% if not manual or pres.archivo %}{{ ui.boton('Archivo original', 'secondary', href=url_for('fisca_lsd.archivo_interno', id_pres=pres.id), icono_='descargar') }}{% endif %}
+    {% if manual and pres.id_liquidacion %}{{ ui.boton('Planilla PDF', 'pdf', href=url_for('fisca_lsd.planilla_pdf_interno', id_pres=pres.id), icono_='pdf', blank=True) }}{% endif %}
     {{ ui.boton('Planilla', 'excel', href=url_for('fisca_lsd.planilla_interno', id_pres=pres.id), icono_='planilla') }}
   </div>
 </div>
@@ -47,7 +48,7 @@
   <div class="card-body">
     <div class="datos">
       {{ dato('Período', plan.periodo | periodo, mono=True) }}
-      {% if manual %}{{ dato('Carga', 'A mano, sin el archivo') }}{% else %}
+      {% if manual %}{{ dato('Carga', 'Planilla del enlace: su DDJJ y lo que cargó la empresa' ~ (' (completada con el archivo)' if pres.archivo else '')) }}{% else %}
       {{ dato('Envío', ('SJ · liquidación y F931' if pres.envio == 'SJ' else 'RE · solo F931 a rectificar')) }}
       {{ dato('Liquidación N.º', pres.nro_liquidacion) }}{% endif %}
       {{ dato('Subió', origenes[pres.origen] ~ (' · ' ~ pres.usuario if pres.usuario else '')) }}

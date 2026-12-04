@@ -23,11 +23,11 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 
 ## La cuota del mes
 
-La cuota es la del mes anterior, el que están pagando. Arriba de la grilla figuran el vencimiento, la cuota del mes, lo pagado y lo que falta pagar. La grilla tiene un renglón por afiliado, con su cuota. No se muestran las remuneraciones.
+La cuota es la del mes anterior, el que están pagando. Arriba de la grilla figuran el vencimiento, la cuota del mes, lo pagado, lo que falta pagar y si la planilla ya está confirmada. La grilla tiene un renglón por afiliado, con su cuota. No se muestran las remuneraciones.
 
 - **Los que están en su DDJJ** (el F.931 que presentan a ARCA y recibe la obra social OSEDA): la cuota se calcula sola, su Remuneración imponible 5 por la alícuota del sindicato (hoy {alicuota}), y no se cambia. Aparece unos días después de presentar la DDJJ.
 - **Los que no están en su DDJJ** (por ejemplo, porque tienen otra obra social) y **las altas que informaron**: tienen una casilla para cargar la cuota. Ver «Cargar las cuotas que faltan».
-- **Si todos están en su DDJJ, no tienen que hacer nada:** solo pagar la cuota (ver «Cómo pagar la cuota»).
+- **Cada mes confirmen la planilla** (ver «Confirmar la planilla»): es la presentación de la cuota del mes. Si todos están en su DDJJ, no hay nada que cargar: confirmen y paguen.
 - Un pago aparece cuando el sindicato emite el recibo.
 
 ## Cargar las cuotas que faltan
@@ -36,18 +36,31 @@ A mano:
 
 1. En la casilla de cada afiliado que no está en su DDJJ, escriban su cuota del mes: la que le retienen en el recibo de sueldo con el concepto «Cuota Sindical» (la alícuota sobre su remuneración sujeta a aportes). Usen coma para los centavos: `31.250,50`. Con **Enter** o las flechas **↑ ↓** pasan de una casilla a otra.
 2. Si alguien no cobró en el mes, pongan `0`.
-3. El total se calcula mientras escriben. Toquen **Guardar las cuotas**.
+3. El total se calcula mientras escriben. Después confirmen la planilla.
 
 Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 
 1. En su sistema de sueldos, generen el archivo de liquidación del mes para ARCA: el `.txt` de «Liquidación de SyJ – DJ F931». Si en el mes hicieron más de una liquidación (por ejemplo el SAC aparte), usen la última, que trae las bases acumuladas.
 2. Debajo de la grilla, en **Completar con el archivo del Libro de Sueldos Digital**, elijan ese archivo y toquen **Completar con el archivo**.
-3. El sistema completa la cuota de los que no están en su DDJJ con su Remuneración imponible 5 del archivo y la guarda. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano.
+3. El sistema completa las casillas de los que no están en su DDJJ con su Remuneración imponible 5 del archivo. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano.
+4. Revisen la grilla y confirmen la planilla: hasta que la confirmen, lo del archivo no cuenta.
 
 - **Una casilla vacía** toma el sueldo de la escala del convenio según la antigüedad del afiliado en la empresa: la página muestra ese importe debajo de «No está en su DDJJ».
-- **Pueden corregir cuando quieran:** cambian la casilla y vuelven a guardar. Lo último que guardan es lo que vale.
+- **Pueden corregir cuando quieran:** cambian la casilla y vuelven a confirmar. Lo último que confirman es lo que vale.
 - **Si después llega la DDJJ con ese afiliado**, su cuota sale de la DDJJ.
 - **Si el archivo da error**, la página dice qué falla y en qué renglón: otro CUIT, otro mes o un formato que no es el de ARCA. No se guarda nada.
+
+## Confirmar la planilla
+
+Confirmar la planilla es presentar la cuota sindical del mes.
+
+1. Revisen la grilla: los que están en su DDJJ y lo que cargaron.
+2. Toquen **Confirmar la planilla**. La página pide confirmarlo con el total.
+3. Arriba de la grilla queda «Confirmada el …», con la fecha y la hora.
+4. Toquen **Descargar la planilla (PDF)**: es el comprobante de lo presentado, con la empresa, el mes, cada afiliado con su cuota, el total, el vencimiento y dónde se paga.
+
+- Si después corrigen algo, confirmen de nuevo: la nueva reemplaza a la anterior.
+- Si después llega una DDJJ rectificativa y la cuota cambia, la página lo avisa: revisen y confirmen otra vez.
 
 ## Cómo pagar la cuota
 
@@ -91,7 +104,9 @@ Cada alta o baja informada aparece en **Altas y bajas informadas** con su estado
 
 ## Preguntas frecuentes
 
-**Cargué mal una cuota.** Corríjanla en su casilla y vuelvan a tocar **Guardar las cuotas**: lo último que guardan es lo que vale.
+**Cargué mal una cuota.** Corríjanla en su casilla y vuelvan a tocar **Confirmar la planilla**: lo último que confirman es lo que vale.
+
+**Necesito el comprobante de lo que presenté.** Con la planilla confirmada, **Descargar la planilla (PDF)**.
 
 **La cuota de alguien que está en mi DDJJ no coincide.** Sale de la DDJJ que recibió OSEDA. Si la rectificaron, se actualiza sola cuando llega la rectificativa; si no, comuníquense con el sindicato.
 

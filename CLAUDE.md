@@ -222,8 +222,9 @@ repetiría en la URL lo que dice el dominio.
 /fiscalizacion/escalas       vigencias; /<desde> ficha de la escala; /nueva (?base=AAAAMM) GET/POST;
                              /<desde>/editar GET/POST, /<desde>/eliminar POST (solo las cargadas acá)
 /empresas/<token>            PORTAL de la empresa, sin sesión: la grilla de la cuota del mes anterior (al entrar
-                             liquida con su DDJJ de OSEDA); /cuotas POST (las que carga), /completar POST (con el
-                             archivo del LSD); /alta, /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf
+                             liquida con su DDJJ de OSEDA); /confirmar POST (la presentación del mes), /completar
+                             POST (borrador con el archivo del LSD); /planilla/<id>.pdf (la confirmada); /alta,
+                             /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf
 /login /logout /menu   /menu: el panel de inicio con los accesos directos (sin ninguno, al Panel de Fiscalización)
 /accesos-directos/alternar, /quitar, /ordenar   POST JSON: la chincheta del menú y las tarjetas del panel
 /empleadores         ABM, ?edit=ID, ?solapa=arca|cuota; /empleadores/arca ?cuit=&id=: la constancia de ARCA completa
@@ -797,12 +798,26 @@ el empleador completaba a mano («no era nada seguro»).
   bajas vayan en el renglón sin anidar formularios; total en vivo, Enter y flechas ↑ ↓. Sin liquidación todavía
   (`preliminar`), lo que daría por la escala, sin grabar. Lo presentado con el archivo entero (origen «lsd», lo sube el
   sindicato) se ve sin casillas.
-- **Guardar y completar con el archivo**: `/empresas/<token>/cuotas` (`guardar_cuotas`) guarda solo lo de las casillas
-  que se pueden cargar como una presentación `carga = 'manual'`, **presentada** directamente (la anterior presentada
-  del mes queda «reemplazada»; sin cuotas, no se inserta), y liquida con `forzar` en la misma transacción; sin Railway
-  no se guarda nada. `/empresas/<token>/completar` (`completar_con_archivo`): el archivo del LSD (mismo CUIT y el mes
-  de la grilla) completa la cuota de esos renglones con su Rem. 5 (`cuotas_del_archivo`), conserva lo cargado de los
-  que no están en el archivo, y se guarda igual, con el archivo en la presentación («Carga manual · <archivo>»).
+- **Confirmar la planilla = la presentación** (pedido del 04/12/2026: «falta un botón para confirmar planilla y que
+  se genere la presentación»): `/empresas/<token>/confirmar` (`confirmar_planilla`) guarda solo lo de las casillas
+  que se pueden cargar en una presentación `carga = 'manual'` **presentada** («Planilla del enlace»; si había un
+  borrador del archivo, es ése, con su archivo; la anterior presentada del mes queda «reemplazada») y liquida con
+  `forzar` en la misma transacción. **Se confirma aunque todo salga de la DDJJ** (presentación sin cuotas cargadas);
+  sin afiliados no. Sin Railway no se confirma nada. La grilla dice «Confirmada el …» o «Sin confirmar», y avisa si
+  la liquidación cambió después (`cambio`: el importe confirmado ≠ el de hoy). «Presentar» adentro sobre una
+  planilla del enlace en borrador la confirma igual (`presentar` → `confirmar_planilla`).
+- **Completar con el archivo**: `/empresas/<token>/completar` (`completar_con_archivo`): el archivo del LSD (mismo
+  CUIT y el mes de la grilla) completa las casillas de esos renglones con su Rem. 5 (`cuotas_del_archivo`), conserva
+  lo que había en las demás, y queda como **borrador** de la planilla del mes, con el archivo («Planilla del enlace ·
+  <archivo>»): no liquida nada hasta que la empresa confirma. Las casillas toman lo del borrador o, si no hay, lo
+  confirmado (`grilla_empresa`, `valores`).
+- **El PDF de la planilla** (pedido del 04/12/2026: «un pdf de la planilla que el empleador pueda descargar»):
+  `planilla_pdf`, con el membrete de `pagos_pdf._Doc`: empresa, mes, confirmada (fecha y hora), presentación N.º,
+  alícuota, afiliados, vencimiento, cuota; cada afiliado con su cuota y de dónde sale, **sin la remuneración**; el
+  total, dónde se paga (`instructivo_empresa.filas_cuenta`) y la confidencialidad. Los renglones son los de la
+  liquidación vinculada; si cambió después de confirmar, lo dice. La empresa: `/empresas/<token>/planilla/<id>.pdf`
+  (se descarga; solo las suyas, «manual» presentadas o reemplazadas). Adentro: `/fiscalizacion/lsd/<id>/planilla.pdf`
+  (botón «Planilla PDF» en la ficha).
 - **Acceso: enlace personal por empresa** (decidido el 12/11/2026), `/empresas/<token>`, sin usuario ni clave. Se
   genera en Empleadores, solapa «Cuota sindical» (`fisca_lsd.enlace`), y se manda por mail desde ahí (abre el correo
   de quien lo manda, a los mails de la ficha y de los contactos: la app no envía mails). De `fisca_enlace_empresa` se

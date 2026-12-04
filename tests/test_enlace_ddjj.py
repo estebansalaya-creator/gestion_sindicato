@@ -198,6 +198,10 @@ ok("20666666667" not in por, "el alta de diciembre no es del mes")
 ok(por["20888888889"]["fuente"] == "nuevo" and por["20888888889"]["cuota"] is None and not por["20888888889"]["editable"]
    and por["20888888889"]["en_nomina"], "el que empezó después: sin cuota, para poder informar la baja")
 ok(por[A]["en_nomina"] and por[B]["baja_pendiente"] and not por[X]["en_nomina"], "la nómina de hoy y las bajas pendientes")
+borrador = {B: {"cuota": D("31000")}, A: {"cuota": D("1")}, NUEVA: {"cuota": D("15000")}}
+pb = {r["cuil"]: r for r in L.renglones_grilla(lineas, borrador, altas, nomina, "202611")}
+ok(pb[B]["valor"] == D("31000") and pb[NUEVA]["valor"] == D("15000") and pb[A]["valor"] is None and pb[C]["valor"] is None,
+   "con un borrador (completado con el archivo): sus valores en las casillas; en las de la DDJJ, nada")
 g = L.renglones_grilla(lineas, cargadas_c, altas, nomina, "202611", solo_lectura=True)
 ok(not any(r["editable"] for r in g), "presentada con el archivo entero: nada se carga")
 

@@ -12,10 +12,11 @@
        liquida con su DDJJ de OSEDA (fisca_lsd.actualizar_con_ddjj). Una grilla
        (fisca_lsd.grilla_empresa) con cada afiliado: la cuota de los que están
        en su DDJJ, fija; la de los que no (y de las altas pendientes), una
-       casilla para cargarla («Guardar las cuotas», fisca_lsd.cuotas) o el
-       archivo del Libro de Sueldos Digital para completarlas
-       (fisca_lsd.completar); en cada renglón de su nómina, «Informar baja».
-       Sin la remuneración: solo la cuota.
+       casilla para cargarla o el archivo del Libro de Sueldos Digital para
+       completarlas (fisca_lsd.completar, queda sin confirmar); en cada renglón
+       de su nómina, «Informar baja». «Confirmar la planilla»
+       (fisca_lsd.confirmar) es la presentación del mes; confirmada, se descarga
+       en PDF (fisca_lsd.planilla_pdf_portal). Sin la remuneración: solo la cuota.
     2. Pago de la cuota y consultas (portal/_pago.html).
     3. Informar un alta.
     4. Las altas y bajas informadas, con su estado (las revisa el sindicato).
@@ -39,13 +40,18 @@
 {% set alic = ('%.2f' | format(g.alicuota | float)).replace('.', ',') %}
 {% set hay_cargadas = g.filas | selectattr('fuente', 'in', ['manual', 'alta']) | selectattr('valor', 'ne', none) | list %}
 <div class="card" id="cuota">
-  {{ ui.card_head('Cuota sindical de ' ~ (g.periodo | periodo), nota='La cuota de cada afiliado del mes. La de los que están en su DDJJ (F.931) se calcula sola: su Remuneración imponible 5 por el ' ~ alic ~ ' %. La de los que no están, cárguenla en su casilla o completen con el archivo del Libro de Sueldos Digital.') }}
+  {{ ui.card_head('Cuota sindical de ' ~ (g.periodo | periodo), nota='La cuota de cada afiliado del mes. La de los que están en su DDJJ (F.931) se calcula sola: su Remuneración imponible 5 por el ' ~ alic ~ ' %. La de los que no están, cárguenla en su casilla o completen con el archivo del Libro de Sueldos Digital. Después, confirmen la planilla: es la presentación del mes.') }}
   <div class="card-body">
     {% if ddjj and ddjj.aviso %}{{ ui.aviso(ddjj.aviso, 'warning') }}{% endif %}
     {% if error_en in ('cuotas', 'baja') %}{{ ui.mensajes(errores_bloque) }}{% endif %}
     {% if g.solo_lectura %}
       {{ ui.aviso('La cuota de este mes está presentada con el Libro de Sueldos Digital. Para cambiarla, comuníquense con el sindicato.', 'info') }}
-    {% elif g.preliminar %}
+    {% elif g.borrador %}
+      {{ ui.aviso('Completaron cuotas con el archivo ' ~ (g.borrador.archivo_nombre.split(' · ', 1)[-1]) ~ ': revisen la planilla y confírmenla. Hasta que la confirmen no cuenta.', 'warning') }}
+    {% elif g.cambio %}
+      {{ ui.aviso('La cuota cambió después de confirmar la planilla (su DDJJ se rectificó o cambió el padrón). Si está bien, confírmenla de nuevo.', 'info') }}
+    {% endif %}
+    {% if g.preliminar and not g.solo_lectura %}
       {{ ui.aviso('OSEDA todavía no recibió su DDJJ de ' ~ (g.periodo | periodo) ~ ': cuando llegue, la cuota de los que están en ella se calcula sola. Si quieren, carguen ya la de cada uno.', 'info') }}
     {% endif %}
     <div class="datos">
@@ -60,10 +66,16 @@
       <div class="dato"><div class="dato-lbl">A pagar</div><div class="dato-val">$ {{ (liq.saldo if liq.saldo > 0 else 0) | miles }}</div></div>
       <div class="dato"><div class="dato-lbl">Estado</div><div class="dato-val">{{ ui.estado(liq.estado_txt, liq.estado_tipo) }}</div></div>
       {% endif %}
+      {% if not g.solo_lectura %}
+      <div class="dato"><div class="dato-lbl">Planilla</div><div class="dato-val">
+        {% if g.confirmada %}{{ ui.estado('Confirmada el ' ~ g.confirmada.presentado.strftime('%d/%m/%Y %H:%M'), 'ok') }}
+        {% else %}{{ ui.estado('Sin confirmar', 'warn') }}{% endif %}</div></div>
+      {% endif %}
     </div>
   </div>
 
-  <form method="post" action="{{ url_for('portal.cuotas', token=token) }}" id="frm-cuotas"></form>
+  <form method="post" action="{{ url_for('portal.confirmar', token=token) }}" id="frm-cuotas"
+        onsubmit="return confirmarPlanilla()" data-mes="{{ g.periodo | periodo }}"></form>
   <div class="data-table-wrap">
     <table class="data-table" id="tbl-cuota">
       <thead><tr>
@@ -128,15 +140,22 @@
   </div>
 
   <div class="card-body">
-    {% if g.editables %}
+    {% if g.filas and not g.solo_lectura %}
     <div class="form-acciones">
-      {{ ui.boton('Guardar las cuotas', 'primary', submit=True, icono_='guardar', form='frm-cuotas') }}
+      {% if g.confirmada and g.confirmada.id_liquidacion %}{{ ui.boton('Descargar la planilla (PDF)', 'pdf', href=url_for('portal.planilla_pdf_portal', token=token, id_pres=g.confirmada.id), icono_='pdf') }}{% endif %}
+      {{ ui.boton('Confirmar la planilla', 'primary', submit=True, icono_='guardar', form='frm-cuotas') }}
     </div>
+    {% elif g.confirmada and g.confirmada.id_liquidacion %}
+    <div class="form-acciones">
+      {{ ui.boton('Descargar la planilla (PDF)', 'pdf', href=url_for('portal.planilla_pdf_portal', token=token, id_pres=g.confirmada.id), icono_='pdf') }}
+    </div>
+    {% endif %}
+    {% if g.editables %}
     <form method="post" action="{{ url_for('portal.completar', token=token) }}" enctype="multipart/form-data" class="bloque">
       <div class="bloque-titulo">Completar con el archivo del Libro de Sueldos Digital</div>
       <p class="muted chico">En lugar de escribirlas, suban el archivo de liquidación del mes que su sistema de sueldos genera para
-        ARCA (el <code>.txt</code> de «Liquidación de SyJ – DJ F931»): se completa la cuota de los que no están en su DDJJ con su
-        Remuneración imponible 5. Los que están en su DDJJ no cambian.</p>
+        ARCA (el <code>.txt</code> de «Liquidación de SyJ – DJ F931»): se completan las casillas de los que no están en su DDJJ con su
+        Remuneración imponible 5. Los que están en su DDJJ no cambian. Después revisen y confirmen la planilla.</p>
       <div class="campos">
         <div class="campo" style="--span:8">
           <label class="drop-zone chica">
@@ -247,7 +266,7 @@
 // La grilla de la cuota: el total mientras se escribe (el mismo criterio que el
 // servidor, pagos_datos.leer_importe: con coma, el punto es de miles; vacía va
 // lo de la escala) y, como en una planilla, Enter y las flechas ↑ ↓ pasan de una
-// casilla a otra. Enter no envía: después de la última va a «Guardar las cuotas».
+// casilla a otra. Enter no envía: después de la última va a «Confirmar la planilla».
 (function () {
   function leer(t) {
     t = (t || '').replace(/\s|\$/g, '');
@@ -287,6 +306,12 @@
     if (destino) { destino.focus(); if (destino.select) destino.select(); }
   });
   recalcular();
+  // Confirmar: con el total que muestra la grilla.
+  window.confirmarPlanilla = function () {
+    var f = document.getElementById('frm-cuotas'), t = document.getElementById('tot-cuota');
+    return confirm('¿Confirmar la planilla de ' + f.dataset.mes + (t ? ' por $ ' + t.textContent : '') +
+                   '? Queda presentada la cuota sindical del mes.');
+  };
 })();
 </script>
 {% endblock %}

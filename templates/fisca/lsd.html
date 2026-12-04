@@ -92,7 +92,7 @@
           <td class="td-mono">{{ f.periodo | periodo }}</td>
           <td class="td-mono">{{ f.cuit }}</td>
           <td class="td-fuerte">{{ f.razon_social or '(no está en Empleadores)' }}</td>
-          <td>{% if f.archivo_nombre == 'Carga manual' %}{{ ui.estado('A mano', 'info') }}{% else %}{{ f.nro_liquidacion or '—' }}{% if f.envio == 'RE' %} {{ ui.estado('RE', 'info') }}{% endif %}{% endif %}</td>
+          <td>{% if f.carga == 'manual' %}{{ ui.estado('Planilla del enlace', 'info') }}{% else %}{{ f.nro_liquidacion or '—' }}{% if f.envio == 'RE' %} {{ ui.estado('RE', 'info') }}{% endif %}{% endif %}</td>
           <td>{{ ui.estado(estados[f.estado][0], estados[f.estado][1]) }}</td>
           <td>{{ 'Empresa' if f.origen == 'empresa' else (f.usuario or 'Sindicato') }}</td>
           <td>{{ f.presentado.strftime('%d/%m/%Y %H:%M') if f.presentado else '—' }}</td>
