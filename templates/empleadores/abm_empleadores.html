@@ -98,6 +98,17 @@
   {% if cuota %}{% set lista_solapas = lista_solapas + [('cuota', 'Cuota sindical', (cuota.presentaciones or [])|length if not cuota.falta_esquema else None)] %}{% endif %}
 {% endif %}
 {{ ui.solapas(lista_solapas, inicial) }}
+{% if empleador and empleador.id %}
+  {# De quién es la ficha (pedido del 04/12/2026: «en esta solapa no veo de qué empresa estoy
+     generando»): se ve en Editar, Nómina, Contactos, ARCA y Cuota sindical, no en el listado. #}
+  {% set cuit_s = (e.get('CUIT') or '')|string %}
+  {% set fant_s = e.get('nombre_fantasia') %}
+  {% call ui.sujeto(e.get('razon_social') or '(sin razón social)', [
+        ('CUIT ' ~ (cuit_s[:2] ~ '-' ~ cuit_s[2:10] ~ '-' ~ cuit_s[10:] if cuit_s|length == 11 else cuit_s)) if cuit_s else none,
+        fant_s if fant_s and fant_s != e.get('razon_social') else none], inicial=inicial) %}
+    {{ ui.activo(e.get('Activo')) }}
+  {% endcall %}
+{% endif %}
 
 <!-- ── Listado ────────────────────────────────────────────────────────────── -->
 <div class="abm-panel {{ 'oculto' if inicial != 'listado' }}" data-panel="listado">
