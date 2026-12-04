@@ -2,13 +2,13 @@
 
 ## Qué es este enlace
 
-Con este enlace la empresa ve la cuota sindical de {sigla} del mes, calculada con la DDJJ que presenta a ARCA, y mantiene al día la nómina de sus afiliados. Si hace falta, también presenta la cuota de un mes con su Libro de Sueldos Digital o la carga a mano. Se entra sin usuario ni clave: el enlace es la llave.
+Con este enlace la empresa ve la cuota sindical de {sigla} del mes, calculada con la DDJJ que presenta a ARCA, carga la de los afiliados que no están en esa DDJJ y mantiene al día la nómina de sus afiliados. Se entra sin usuario ni clave: el enlace es la llave.
 
 - **Es personal de la empresa.** Úsenlo solo las personas a cargo de la liquidación de sueldos; no lo reenvíen ni lo publiquen.
 - **Es el mismo todos los meses.** Guárdenlo en favoritos.
 - **Si lo pierden o deja de funcionar**, pidan uno nuevo al sindicato. Al generar uno nuevo, el anterior deja de andar.
 
-**Confidencialidad.** Por el enlace circulan datos personales, remuneraciones (las del archivo del Libro de Sueldos Digital) y afiliación sindical, que es un dato sensible (Ley 25.326, art. 2). El sindicato los usa solamente para liquidar y fiscalizar la cuota sindical (Ley 23.551, art. 38) y no los cede a terceros.
+**Confidencialidad.** Por el enlace circulan datos personales, cuotas, remuneraciones (las del archivo del Libro de Sueldos Digital) y afiliación sindical, que es un dato sensible (Ley 25.326, art. 2). El sindicato los usa solamente para liquidar y fiscalizar la cuota sindical (Ley 23.551, art. 38) y no los cede a terceros.
 
 ## Qué van a ver al entrar
 
@@ -16,89 +16,58 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 
 | Bloque | Para qué sirve |
 | --- | --- |
+| Cuota sindical del mes | La cuota de cada afiliado del mes que están pagando: cargar la que falta e informar una baja. |
 | Pago de la cuota y consultas | La cuenta donde se paga la cuota y a quién consultar. |
-| Cuota sindical del mes | La cuota del mes que están pagando, calculada con su DDJJ, con sus afiliados. |
-| Presentar la cuota sindical de un mes | Subir el archivo del Libro de Sueldos Digital o cargar la cuota de cada afiliado a mano. |
-| Nómina | Ver qué afiliados tiene el sindicato trabajando en la empresa e informar una baja. |
-| Informar un alta | Agregar a un afiliado que no figura en la nómina, con su ficha de afiliación. |
+| Informar un alta | Agregar a un afiliado que no figura en la grilla, con su ficha de afiliación. |
 | Altas y bajas informadas | Seguir el estado de lo que informaron: en revisión, aprobada o rechazada. |
-| Presentaciones | Ver lo presentado cada mes y descargar la planilla en Excel. |
 
-## La cuota del mes, según su DDJJ
+## La cuota del mes
 
-La cuota sindical del mes se calcula sola con la declaración jurada (F.931) que la empresa presenta a ARCA: la Remuneración imponible 5 de cada afiliado por la alícuota del sindicato (hoy {alicuota}). Es la del mes anterior, el que están pagando, y aparece en el bloque **Cuota sindical** cuando la obra social OSEDA recibe la DDJJ, unos días después de presentarla.
+La cuota es la del mes anterior, el que están pagando. Arriba de la grilla figuran el vencimiento, la cuota del mes, lo pagado y lo que falta pagar. La grilla tiene un renglón por afiliado, con su cuota. No se muestran las remuneraciones.
 
-- Figuran de dónde sale la cuota, el vencimiento, el importe y lo que falta pagar, y debajo cada afiliado con su cuota. No se muestran las remuneraciones.
+- **Los que están en su DDJJ** (el F.931 que presentan a ARCA y recibe la obra social OSEDA): la cuota se calcula sola, su Remuneración imponible 5 por la alícuota del sindicato (hoy {alicuota}), y no se cambia. Aparece unos días después de presentar la DDJJ.
+- **Los que no están en su DDJJ** (por ejemplo, porque tienen otra obra social) y **las altas que informaron**: tienen una casilla para cargar la cuota. Ver «Cargar las cuotas que faltan».
+- **Si todos están en su DDJJ, no tienen que hacer nada:** solo pagar la cuota (ver «Cómo pagar la cuota»).
 - Un pago aparece cuando el sindicato emite el recibo.
-- **Si la cuota está bien, no tienen que presentar nada:** solo pagarla (ver «Cómo pagar la cuota»).
-- **Afiliados con otra obra social** no figuran en la DDJJ que recibe OSEDA: se calculan con el sueldo de la escala del convenio según su antigüedad («Por la escala del convenio»). Si quieren que se tome lo que cobraron, presenten ese mes con el archivo o carguen la cuota a mano, como se explica abajo. Lo que presenten reemplaza a la DDJJ en ese mes.
 
-## Presentar la cuota con el archivo del Libro de Sueldos Digital
+## Cargar las cuotas que faltan
 
-Si tienen que presentar un mes, es la forma recomendada: el sistema arma solo la planilla con el archivo que la empresa ya le presenta a ARCA.
+A mano:
 
-1. En su sistema de sueldos, generen el archivo de liquidación del mes para ARCA: el `.txt` de «Liquidación de SyJ – DJ F931».
-2. En el bloque **Presentar la cuota sindical de un mes**, elijan ese archivo y toquen **Leer el archivo**.
-3. El sistema toma el CUIT y el mes del archivo, busca a los afiliados y arma la planilla con la cuota. Todavía no está presentada.
-4. Revisen la planilla (ver «Revisar la planilla antes de presentar»).
-5. Si está bien, toquen **Presentar**. Si no, **Descartar** y suban otro archivo.
+1. En la casilla de cada afiliado que no está en su DDJJ, escriban su cuota del mes: la que le retienen en el recibo de sueldo con el concepto «Cuota Sindical» (la alícuota sobre su remuneración sujeta a aportes). Usen coma para los centavos: `31.250,50`. Con **Enter** o las flechas **↑ ↓** pasan de una casilla a otra.
+2. Si alguien no cobró en el mes, pongan `0`.
+3. El total se calcula mientras escriben. Toquen **Guardar las cuotas**.
 
-- **Más de una liquidación en el mes** (por ejemplo, el SAC aparte): suban la última, que trae las bases acumuladas del mes.
-- **Lo último que presenten para un mes reemplaza a lo anterior.** Sirve para corregir.
-- **Si el archivo tiene un error** —otro CUIT, un mes que no empezó o un formato que no es el de ARCA— no se guarda nada y la página dice qué renglones fallan.
+Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 
-## Presentar la cuota sin el archivo: carga a mano
+1. En su sistema de sueldos, generen el archivo de liquidación del mes para ARCA: el `.txt` de «Liquidación de SyJ – DJ F931». Si en el mes hicieron más de una liquidación (por ejemplo el SAC aparte), usen la última, que trae las bases acumuladas.
+2. Debajo de la grilla, en **Completar con el archivo del Libro de Sueldos Digital**, elijan ese archivo y toquen **Completar con el archivo**.
+3. El sistema completa la cuota de los que no están en su DDJJ con su Remuneración imponible 5 del archivo y la guarda. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano.
 
-Si no tienen el archivo, cargan directamente la cuota sindical de cada afiliado, ya calculada. Por privacidad de los datos no se carga ni se muestra la remuneración.
-
-1. En el bloque **Presentar la cuota sindical de un mes**, parte «Sin el archivo», elijan el mes y toquen **Cargar las cuotas**.
-2. Aparece la nómina de ese mes y las altas que hayan informado, con una casilla por persona.
-3. Escriban la cuota del mes de cada uno: la alícuota del sindicato (hoy {alicuota}) sobre su remuneración sujeta a aportes, la misma que declaran en el F.931. Es lo que le retienen en el recibo de sueldo con el concepto «Cuota Sindical». Usen coma para los centavos: `31.250,50`.
-4. Si alguien no cobró en el mes, dejen su casilla vacía.
-5. El total se calcula mientras escriben. Toquen **Armar la planilla**.
-6. Revisen la planilla. Con **Corregir las cuotas** vuelven a la carga; si está bien, toquen **Presentar**.
-
-- **Falta alguien:** informen el alta (ver «Cómo informar un alta») y vuelvan a cargar el mes; ya aparece en la lista.
-- **Volver a entrar a un mes** trae lo último que cargaron, para no escribirlo de nuevo.
-
-## Revisar la planilla antes de presentar
-
-La planilla tiene un renglón por afiliado con su cuota, a la alícuota del sindicato (hoy {alicuota}); con el archivo, también su remuneración. Arriba figuran el total a pagar y la fecha de vencimiento.
-
-| Columna | Qué indica |
-| --- | --- |
-| Origen | «En el archivo»; «No está en el archivo» (afiliado de su nómina que no figura, va en cero); «Cargada a mano»; «Alta informada» (en revisión, ya paga desde su fecha de alta). |
-| Activo de la empresa | Si el padrón del sindicato lo tiene trabajando en la empresa. |
-| Remuneración | Solo con el archivo: la Remuneración imponible 5 del registro 04. En la carga a mano no figura. |
-| Cuota | Con el archivo, remuneración × alícuota; en la carga a mano, la que escribieron. |
-| Retenido en el recibo | Solo con el archivo: lo retenido con el concepto «Cuota Sindical», para comparar. |
-
-- Si alguien de «No está en el archivo» ya no trabaja en la empresa, informen la baja.
-- Al tocar **Presentar**, la planilla queda como la liquidación del mes y la página confirma el importe y el vencimiento.
-- Ya presentada, **Descargar planilla** baja el Excel con el formato de la planilla de aportes.
-- Después de presentar, paguen la cuota (ver «Cómo pagar la cuota»).
+- **Una casilla vacía** toma el sueldo de la escala del convenio según la antigüedad del afiliado en la empresa: la página muestra ese importe debajo de «No está en su DDJJ».
+- **Pueden corregir cuando quieran:** cambian la casilla y vuelven a guardar. Lo último que guardan es lo que vale.
+- **Si después llega la DDJJ con ese afiliado**, su cuota sale de la DDJJ.
+- **Si el archivo da error**, la página dice qué falla y en qué renglón: otro CUIT, otro mes o un formato que no es el de ARCA. No se guarda nada.
 
 ## Cómo pagar la cuota
 
-La cuota se paga por transferencia o depósito en la cuenta del sindicato. El importe y el vencimiento del mes figuran en el bloque **Cuota sindical** (y en la planilla, si presentaron el mes): la cuota vence el mismo día que el F.931 de la empresa, según la terminación de su CUIT.
+La cuota se paga por transferencia o depósito en la cuenta del sindicato. El importe y el vencimiento del mes figuran arriba de la grilla, en el bloque **Cuota sindical**: la cuota vence el mismo día que el F.931 de la empresa, según la terminación de su CUIT.
 
 [[pago]]
 
-## La nómina y cómo informar una baja
+## Cómo informar una baja
 
-La nómina lista a los afiliados que, según el padrón del sindicato, trabajan hoy en la empresa, con la fecha desde la que están. Revísenla cada tanto: es la base de la cuota.
-
-Si alguien ya no trabaja en la empresa:
+Si alguien de la grilla ya no trabaja en la empresa:
 
 1. En su renglón, toquen **Informar baja**.
 2. Pongan la fecha de baja y, si quieren, el motivo.
 3. Toquen **Informar**. El renglón queda como «Baja informada … en revisión».
 
-Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si ese mes no cobró, va en cero: en el archivo no figura, y en la carga a mano dejen su casilla vacía.
+Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si ese mes no cobró y no está en su DDJJ, pongan `0` en su casilla.
 
 ## Cómo informar un alta
 
-Informen el alta de un trabajador afiliado al que le corresponde cuota y que no figura en la nómina: un ingreso nuevo o alguien que se afilió.
+Informen el alta de un trabajador afiliado al que le corresponde cuota y que no figura en la grilla: un ingreso nuevo o alguien que se afilió.
 
 1. En el bloque **Informar un alta**, escriban el **CUIL**.
 2. **Apellido y nombres**: obligatorio si todavía no es afiliado del sindicato. Si ya lo es, el sistema lo toma del padrón.
@@ -107,7 +76,7 @@ Informen el alta de un trabajador afiliado al que le corresponde cuota y que no 
 5. **Observaciones**, si hace falta aclarar algo.
 6. Toquen **Informar el alta**.
 
-La cuota del mes ya lo incluye desde la fecha de alta, aunque el sindicato todavía la esté revisando. El sistema no acepta un CUIL mal escrito ni el de alguien que ya está en la nómina.
+Aparece en la grilla como «Alta informada», con una casilla para cargar su cuota del mes, aunque el sindicato todavía la esté revisando. El sistema no acepta un CUIL mal escrito ni el de alguien que ya está en la grilla.
 
 ## Seguimiento de altas y bajas
 
@@ -116,25 +85,25 @@ Cada alta o baja informada aparece en **Altas y bajas informadas** con su estado
 | Estado | Qué significa | Efecto en la cuota |
 | --- | --- | --- |
 | En revisión | El sindicato todavía no la revisó. Se puede **Retirar**. | El alta ya cuenta desde su fecha; la baja todavía no. |
-| Aprobada | Quedó en el padrón del sindicato. | El alta sigue en la nómina; la baja sale desde su fecha. |
+| Aprobada | Quedó en el padrón del sindicato. | El alta sigue en la grilla; la baja sale desde su fecha. |
 | Rechazada | El sindicato no la aceptó; debajo figura el motivo. | No cambia nada. |
 | Retirada | La retiró la empresa antes de la revisión. | No cambia nada. |
 
 ## Preguntas frecuentes
 
-**Presenté un mes con un error.** Vuelvan a presentarlo, con el archivo o a mano: la última presentación del mes reemplaza a la anterior.
+**Cargué mal una cuota.** Corríjanla en su casilla y vuelvan a tocar **Guardar las cuotas**: lo último que guardan es lo que vale.
+
+**La cuota de alguien que está en mi DDJJ no coincide.** Sale de la DDJJ que recibió OSEDA. Si la rectificaron, se actualiza sola cuando llega la rectificativa; si no, comuníquense con el sindicato.
 
 **El archivo da error.** Lean los mensajes: dicen qué falla y en qué renglón. Si no lo pueden resolver, carguen las cuotas a mano.
 
-**Alguien de la nómina ya no trabaja en la empresa.** Informen la baja desde su renglón de la nómina.
+**Alguien de la grilla ya no trabaja en la empresa.** Informen la baja desde su renglón.
 
-**Falta un afiliado en la nómina.** Informen el alta, con la ficha de afiliación si la tienen.
+**Falta un afiliado en la grilla.** Informen el alta, con la ficha de afiliación si la tienen.
 
 **¿Dónde pago la cuota?** En la cuenta del sindicato que figura en «Cómo pagar la cuota» y en el bloque **Pago de la cuota y consultas** del enlace.
 
 **Cambió la persona que liquida los sueldos.** Pidan al sindicato un enlace nuevo: el anterior deja de funcionar.
-
-**Quiero la planilla de un mes ya presentado.** En **Presentaciones**, el botón de planilla de ese mes baja el Excel.
 
 ## Contacto
 

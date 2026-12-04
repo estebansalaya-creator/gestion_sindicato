@@ -148,29 +148,32 @@ SECCIONES = [
  "titulo": "Presentaciones LSD",
  "url": "/fiscalizacion/lsd",
  "endpoints": ["fisca_lsd.lista", "fisca_lsd.ficha", "fisca_lsd.ficha_novedad"],
- "resumen": "La empresa presenta su cuota (con el Libro de Sueldos Digital o a mano) e informa altas y bajas.",
+ "resumen": "La empresa ve la cuota del mes por su DDJJ, carga la que falta (a mano o con el Libro de Sueldos Digital) e informa altas y bajas.",
  "bloques": [
    {"tipo": "texto", "html":
-    "En lugar de completar una planilla a mano, la empresa sube el <b>archivo de liquidación del "
-    "Libro de Sueldos Digital</b> que le presenta a ARCA. El sistema arma solo la planilla de la "
-    "cuota sindical: cada afiliado que está en el archivo con su remuneración imponible 5 (registro "
-    "04) por la alícuota, más los activos del empleador que no están, en cero."},
+    "La cuota de cada empresa sale sola de su <b>DDJJ de OSEDA</b>. Por su enlace, la empresa la ve "
+    "en una grilla y completa la de los afiliados que no están en esa DDJJ: a mano o con el <b>archivo "
+    "de liquidación del Libro de Sueldos Digital</b> que le presenta a ARCA (la remuneración imponible "
+    "5 del registro 04 por la alícuota). Esta pantalla muestra lo que cargó cada empresa y lo que subió "
+    "el sindicato por ella."},
    {"tipo": "pasos", "items": [
      "En Empleadores, solapa <b>Cuota sindical</b>, se genera el <b>enlace personal</b> de la empresa "
      "y se le manda por correo (ver el manual de Empleadores).",
-     "Al entrar con su enlace, la empresa ve la <b>cuota del mes que está pagando calculada con su DDJJ "
-     "de OSEDA</b>: el sistema la liquida en ese momento (ver abajo). Si con eso está bien, no tiene que "
-     "presentar nada.",
-     "Si algún afiliado no está en su DDJJ de OSEDA (tiene otra obra social) o quiere corregir un mes, "
-     "sube el archivo del período —o, si no lo tiene, <b>carga a mano</b> la cuota de cada afiliado de "
-     "su nómina— y revisa la planilla.",
-     "La empresa la <b>presenta</b>: la planilla pasa a ser la liquidación del período, con origen "
-     "«Presentada por la empresa».",
-     "Acá se ve la presentación, se controla contra la DDJJ y, si hace falta, se anula.",
+     "Al entrar con su enlace, la empresa ve <b>una grilla con la cuota del mes que está pagando</b>: "
+     "el sistema la liquida en ese momento con su DDJJ de OSEDA (ver abajo). La cuota de los que están "
+     "en su DDJJ es fija; si con eso está bien, no tiene que hacer nada.",
+     "La de los que no están en su DDJJ (tienen otra obra social) y la de las altas que informó la "
+     "<b>carga en su casilla</b> y toca <b>Guardar las cuotas</b>, o la <b>completa con el archivo del "
+     "Libro de Sueldos Digital</b> (la Rem. 5 de esos afiliados). Una casilla vacía va por la escala del "
+     "convenio. Lo que guarda entra a la liquidación en el acto.",
+     "En la misma grilla, cada afiliado de su nómina tiene <b>Informar baja</b>.",
+     "Acá se ve cada carga (dice «Carga manual», y el nombre del archivo si completó con él) y, si hace "
+     "falta, se anula: la liquidación vuelve a la DDJJ y la escala.",
    ]},
    {"tipo": "campos", "items": [
      ("Subir un archivo por una empresa", "Un usuario del sindicato puede subirlo en nombre de la "
-      "empresa (por ejemplo, si lo mandó por correo): <b>Leer el archivo</b> y después presentarlo."),
+      "empresa (por ejemplo, si lo mandó por correo): <b>Leer el archivo</b> y después presentarlo. "
+      "Así el archivo entero es la liquidación del mes y en el enlace la empresa la ve sin poder cambiarla."),
      ("Estado", "Sin presentar (borrador), Presentada, Reemplazada (hubo una más nueva del mismo "
       "período) o Anulada."),
      ("Retenido", "Si el recibo trae el concepto «Cuota Sindical», se muestra lo que la empresa "
@@ -179,25 +182,28 @@ SECCIONES = [
       "ese empleador: se marcan diferencias de $ 1 o más."),
      ("Planilla · Archivo original", "La planilla de aportes en Excel y el archivo tal como se subió."),
      ("Anular presentación", "Con un motivo: la liquidación vuelve a la DDJJ de OSEDA."),
-     ("Carga a mano", "Sin el archivo: la empresa carga directamente la <b>cuota</b> de cada afiliado de "
-      "su nómina en el período (y de las altas que informó); la remuneración se calcula por la cuota "
-      "(cuota × 100 / alícuota) y se ve solo acá adentro: en su enlace la empresa no la ve. En la lista "
-      "dice «A mano»; el control contra la DDJJ de OSEDA es el mismo."),
-     ("Cuota según la DDJJ", "Lo primero que ve la empresa en su enlace: la cuota del mes anterior —el "
-      "que está pagando—, sola, sin otros meses. Al entrar, el sistema lee su DDJJ de OSEDA de ese mes y, "
-      "si la presentó, la liquida con la misma regla que <b>Liquidar</b>; lo que la empresa presentó no "
-      "se toca. Ve de dónde sale, el vencimiento, cada afiliado con su cuota (sin la remuneración), lo "
-      "pagado con recibos y lo que falta pagar. Si OSEDA todavía no recibió la DDJJ, dice que aparece "
-      "cuando llegue; si la base de OSEDA no responde, ve lo ya liquidado con un aviso."),
+     ("Cuotas que carga la empresa", "Solo para los que no están en su DDJJ de OSEDA y para sus altas "
+      "pendientes: <b>la DDJJ manda</b> (si después llega la DDJJ con ese afiliado, sale de la DDJJ). "
+      "Cada vez que guarda queda una carga nueva, presentada, y la anterior pasa a «Reemplazada». La "
+      "remuneración se calcula por la cuota (cuota × 100 / alícuota) y se ve solo acá adentro: en su "
+      "enlace la empresa no la ve. En la liquidación esos renglones dicen «Cargada a mano» o «Alta "
+      "informada», y <b>Liquidar</b> los respeta."),
+     ("La grilla de la empresa", "Lo primero que ve la empresa en su enlace: la cuota del mes anterior "
+      "—el que está pagando—, sola, sin otros meses. Al entrar, el sistema lee su DDJJ de OSEDA de ese mes "
+      "y la liquida con ella y con lo que cargó, con la misma regla que <b>Liquidar</b>. Ve el "
+      "vencimiento, la cuota del mes, lo pagado con recibos, lo que falta pagar y cada afiliado con su "
+      "cuota (sin la remuneración). Si OSEDA todavía no recibió la DDJJ, igual puede cargar las cuotas; "
+      "si la base de OSEDA no responde, ve lo ya liquidado con un aviso y no puede guardar."),
      ("Instructivo de las empresas", "El PDF que la empresa abre desde el botón <b>Instructivo</b> de "
-      "su enlace: cómo presentar, la nómina, las altas y bajas, la cuenta donde se paga la cuota y el "
+      "su enlace: la grilla de la cuota, las altas y bajas, la cuenta donde se paga la cuota y el "
       "contacto. Los datos de pago y de contacto salen de Datos del Sindicato el día que se abre."),
    ]},
    {"tipo": "texto", "html":
     "<b>Altas y bajas que informan las empresas.</b> Por su enlace, la empresa ve su nómina —los "
     "afiliados que según el padrón trabajan ahí— y puede informar el <b>alta</b> de un CUIL que "
     "corresponde cuota (con la fecha y, si quiere, la ficha de afiliación; si no está en el padrón, "
-    "con apellido y nombre) y la <b>baja</b> de uno que el padrón tiene activo. Quedan pendientes en "
+    "con apellido y nombre) y la <b>baja</b> de uno que el padrón tiene activo, desde su renglón de la "
+    "grilla. Quedan pendientes en "
     "el bloque de arriba de esta pantalla (y en la solapa Cuota sindical del empleador)."},
    {"tipo": "campos", "items": [
      ("Aprobar un alta", "Si el CUIL no está en el padrón, se da de alta al afiliado (titular, con la "

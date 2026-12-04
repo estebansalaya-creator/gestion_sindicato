@@ -41,7 +41,8 @@ gestion_sindicato/
   db.py                   get_connection() a la base `sindicato` + helpers de sesión
   gestion_sindicato.py    blueprint `sindicato` — fiscalización de cuotas
   fisca_liquidacion.py    liquidación de cuota sindical por DDJJ de OSEDA, con los activos del empleador y el % con DDJJ
-  fisca_lsd.py            la empresa presenta su Libro de Sueldos Digital por un enlace y la cuota se liquida con él
+  fisca_lsd.py            el enlace de la empresa (la grilla de la cuota del mes por su DDJJ, lo que carga, altas y bajas)
+                          y las presentaciones del Libro de Sueldos Digital que sube el sindicato
   fisca_recibos.py        emisión de recibos de cuota sindical desde las acreditaciones del extracto bancario
   fisca_actas.py          actas de fiscalización (deuda + intereses resarcitorios ARCA), acuerdos de pago y fiscalizadores
   fisca_recibo_acta.py    el recibo de fiscalización: a un acta, a las cuotas de su acuerdo (capital e interés)
@@ -220,10 +221,9 @@ repetiría en la URL lo que dice el dominio.
                              /tipos/asignar POST; /envios (?origen_tipo=&origen_id=&codigo=&estado=&q=&pagina=)
 /fiscalizacion/escalas       vigencias; /<desde> ficha de la escala; /nueva (?base=AAAAMM) GET/POST;
                              /<desde>/editar GET/POST, /<desde>/eliminar POST (solo las cargadas acá)
-/empresas/<token>            PORTAL de la empresa, sin sesión (al entrar liquida el mes anterior con su DDJJ de
-                             OSEDA y lo muestra); /subir POST; /presentacion/<id> (+ /confirmar,
-                             /descartar POST, /planilla.xlsx); /manual?periodo= (GET y POST: la cuota a mano);
-                             /alta, /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf (en el navegador)
+/empresas/<token>            PORTAL de la empresa, sin sesión: la grilla de la cuota del mes anterior (al entrar
+                             liquida con su DDJJ de OSEDA); /cuotas POST (las que carga), /completar POST (con el
+                             archivo del LSD); /alta, /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf
 /login /logout /menu   /menu: el panel de inicio con los accesos directos (sin ninguno, al Panel de Fiscalización)
 /accesos-directos/alternar, /quitar, /ordenar   POST JSON: la chincheta del menú y las tarjetas del panel
 /empleadores         ABM, ?edit=ID, ?solapa=arca|cuota; /empleadores/arca ?cuit=&id=: la constancia de ARCA completa
@@ -694,10 +694,17 @@ Lo que cada empleador tiene que pagar por período: `fisca_liquidacion` (una por
 - **Liquidar de nuevo** rehace el detalle con lo de hoy y anula, con la nota, la de un empleador que se quedó sin
   base.
 - **Un empleador solo, al entrar por su enlace** (`liquidar_cuit`, pedido del 04/12/2026): su DDJJ del mes anterior
-  (`contable_oseda.ddjj_de_cuit`, una consulta por CUIT), y `generar(solo_cuit=)` si la presentó y la liquidación
-  falta o cambió (`hay_que_liquidar`: importe, afiliados, activos,
-  activos con DDJJ, origen). Lo presentado («lsd») no se toca; sin DDJJ de ese CUIT, nada. Observaciones:
-  «Liquidada con su DDJJ de OSEDA al entrar la empresa…». Con `solo_cuit`, `generar` bloquea solo esa fila. El último período suele tener la DDJJ incompleta (202610 tenía 1.719 filas contra ≈2.420): se reliquida
+  (`contable_oseda.ddjj_de_cuit`, una consulta por CUIT) y lo que cargó (`cuotas_cargadas`), y `generar(solo_cuit=)` si
+  tiene una u otra y la liquidación falta o cambió (`hay_que_liquidar`: importe, afiliados, activos, activos con DDJJ,
+  origen; `forzar=True` al guardar lo cargado, que incluye un mes ya liquidado sin ninguna de las dos). Lo presentado
+  con el archivo entero («lsd») no se toca; sin DDJJ ni cargadas, nada. Observaciones: «Liquidada con su DDJJ de
+  OSEDA al entrar la empresa…». Con `solo_cuit`, `generar` bloquea solo esa fila.
+- **Las cuotas que carga la empresa** (pedido del 04/12/2026): `armar(..., cargadas=)` usa la cuota que la empresa
+  cargó en su enlace para un activo que no está en su DDJJ (fuente «manual», en lugar de la escala; remuneración =
+  cuota × 100 / alícuota, `remuneracion_de_cuota`) y para sus altas pendientes del mes (fuente «alta», `activo` = 0,
+  no cuentan como fuera de nómina). La DDJJ manda: un afiliado que está en ella sale de la DDJJ. `cuotas_cargadas`
+  lee la carga vigente de cada CUIT (`fisca_lsd_presentacion` «manual» presentada + `fisca_lsd_manual`; sin las tablas,
+  {}); `calcular` la carga sola, así **«Liquidar» las respeta**. Nota: «N cuota(s) cargada(s) por la empresa…». El último período suele tener la DDJJ incompleta (202610 tenía 1.719 filas contra ≈2.420): se reliquida
   cuando se complete.
 - **Lo presentado con el Libro de Sueldos Digital no se reliquida por DDJJ** (origen «lsd», ver «Presentación del
   Libro de Sueldos Digital»): manda el archivo de la empresa. Anular la presentación la devuelve a la DDJJ.
@@ -772,19 +779,30 @@ empresas suban el archivo de liquidación del Libro de Sueldos Digital y se comp
 sindical con los afiliados activos. Reemplaza a la planilla que generaba el sistema viejo, que se mandaba por mail y
 el empleador completaba a mano («no era nada seguro»).
 
-- **La cuota del período según la DDJJ de OSEDA** (pedido del 04/12/2026: «que AEDA lea las DDJJ de OSEDA y cuando el
-  empleador entra al link vea las cuotas según su DDJJ presentada» y «solo la del período»; test:
+- **El portal es una grilla con la cuota del mes** (pedidos del 04/12/2026: «que AEDA lea las DDJJ de OSEDA y cuando
+  el empleador entra al link vea las cuotas según su DDJJ presentada», «solo la del período» y «simplificar la
+  pantalla, que en la misma grilla ya muestre las cuotas calculadas, se puedan cargar las vacías a mano y la opción de
+  cargar el archivo para completar, y en la misma grilla el botón informar baja»; test:
   `python tests/test_enlace_ddjj.py`, sin base; probado de punta a punta en MariaDB con los datos de WAY COMEX). El
-  período es el mes anterior (`periodo_anterior`), el que la empresa está pagando; otros meses no se muestran. Al
-  entrar (GET `/empresas/<token>`, no al volver a dibujar con un error), `actualizar_con_ddjj` lo liquida con su DDJJ
-  (`FL.liquidar_cuit`) en su propia transacción; si Railway no responde o algo falla, la página sale igual con lo ya
-  liquidado y un aviso. El bloque «Cuota sindical de AAAA-MM» (`cuota_del_mes`): de dónde sale (`ORIGENES_CUOTA`),
-  afiliados, vencimiento, cuota, lo pagado (lo aplicado de los recibos), lo que falta y el estado (`estado_cuota`:
-  Pagada, A pagar, Vencida, Pago parcial); debajo cada afiliado con su cuota y de dónde sale (`FUENTES_PORTAL`; «Por la
-  escala del convenio» con su antigüedad), **sin la remuneración** (la decisión del 04/12/2026). Sin DDJJ todavía,
-  dice que aparece cuando OSEDA la recibe. Presentar el archivo o cargar a mano sigue igual y para ese mes reemplaza a
-  la DDJJ: es lo que hace falta cuando un afiliado tiene otra obra social (no está en la DDJJ de OSEDA y va por la
-  escala).
+  mes es el anterior (`periodo_anterior`), el que la empresa está pagando; otros meses no se muestran. Al entrar (GET
+  `/empresas/<token>`, no al volver a dibujar con un error), `actualizar_con_ddjj` lo liquida con su DDJJ y lo que
+  cargó (`FL.liquidar_cuit`) en su propia transacción; sin Railway, la página sale con lo ya liquidado y un aviso.
+  Bloques: la cuota del mes, Pago y consultas, Informar un alta, Altas y bajas informadas (no hay más «Presentar»,
+  «Nómina» ni «Presentaciones» en el portal). La grilla (`grilla_empresa` + `renglones_grilla`): arriba vencimiento,
+  cuota del mes, pagado, a pagar y estado (`estado_cuota`); un renglón por afiliado, **sin la remuneración**, con de
+  dónde sale (`FUENTES_PORTAL`): los de su DDJJ, fijos; los demás (`FUENTES_EDITABLES`: escala, sin DDJJ, cargada,
+  alta pendiente del mes) con una casilla (vacía = la escala, que se muestra; «0» = no cobró); los de su nómina de hoy
+  que empezaron después del mes, sin cuota. En cada renglón de su nómina, **Informar baja** (o «Baja informada · en
+  revisión»). Primero los que se cargan. Las casillas son del `<form id="frm-cuotas">` (atributo `form`) para que las
+  bajas vayan en el renglón sin anidar formularios; total en vivo, Enter y flechas ↑ ↓. Sin liquidación todavía
+  (`preliminar`), lo que daría por la escala, sin grabar. Lo presentado con el archivo entero (origen «lsd», lo sube el
+  sindicato) se ve sin casillas.
+- **Guardar y completar con el archivo**: `/empresas/<token>/cuotas` (`guardar_cuotas`) guarda solo lo de las casillas
+  que se pueden cargar como una presentación `carga = 'manual'`, **presentada** directamente (la anterior presentada
+  del mes queda «reemplazada»; sin cuotas, no se inserta), y liquida con `forzar` en la misma transacción; sin Railway
+  no se guarda nada. `/empresas/<token>/completar` (`completar_con_archivo`): el archivo del LSD (mismo CUIT y el mes
+  de la grilla) completa la cuota de esos renglones con su Rem. 5 (`cuotas_del_archivo`), conserva lo cargado de los
+  que no están en el archivo, y se guarda igual, con el archivo en la presentación («Carga manual · <archivo>»).
 - **Acceso: enlace personal por empresa** (decidido el 12/11/2026), `/empresas/<token>`, sin usuario ni clave. Se
   genera en Empleadores, solapa «Cuota sindical» (`fisca_lsd.enlace`), y se manda por mail desde ahí (abre el correo
   de quien lo manda, a los mails de la ficha y de los contactos: la app no envía mails). De `fisca_enlace_empresa` se
@@ -814,19 +832,18 @@ el empleador completaba a mano («no era nada seguro»).
   falta Railway). La presentación reemplazada antes no vuelve sola: se sube de nuevo.
 - **Excel**: `exportar.xlsx(..., encabezado=[…])` con el formato de la planilla de aportes del art. 38 (CUIT, período y
   empresa en la fila 3; renglones desde la 5), el que lee Importar Cuotas, más lo retenido y una observación.
-- **Carga a mano, sin el archivo** (pedido del 15/11/2026; `sql/fisca_novedades_empresa_20261115.sql`):
-  `/empresas/<token>/manual?periodo=` muestra la nómina del período (activos del empleador, la regla de siempre) y las
-  altas pendientes que cuentan, con la **cuota** a cargar (`armar_planilla_manual`, fuente **«manual»**; vacío =
-  cero; las altas, **«alta»**). **La empresa carga la cuota, no la remuneración** (pedido del 04/12/2026, por
+- **Carga a mano, sin el archivo** (pedido del 15/11/2026; `sql/fisca_novedades_empresa_20261115.sql`; **desde el
+  04/12/2026 es la grilla del portal**, ver arriba: lo de este punto queda para leer las presentaciones «manual»
+  adentro): la nómina del período y las altas pendientes, con la **cuota** cargada (`armar_planilla_manual`, fuente
+  **«manual»**; vacío = cero; las altas, **«alta»**). **La empresa carga la cuota, no la remuneración** (pedido del 04/12/2026, por
   privacidad: `sql/fisca_lsd_manual_cuota_20261204.sql`): la remuneración se calcula (cuota × 100 / alícuota,
   `_remuneracion_de_cuota`), se graba en la liquidación y se ve adentro (ficha, Excel interno, control contra la
   DDJJ); **en el portal de la empresa no se muestra** (la planilla sin `interno` y el Excel con `portal=True`
-  esconden la columna en la carga a mano). Se guarda como borrador (`fisca_lsd_presentacion.carga = 'manual'`, sin archivo,
-  `archivo_nombre` = «Carga manual»; las cuotas en `fisca_lsd_manual.cuota`) y se revisa, corrige y presenta igual
-  que el archivo (`plan_actual` elige). Origen de la liquidación: «lsd», que ahora se lee «Presentada por la
-  empresa». El control contra la DDJJ de OSEDA es el mismo. Volver a cargar el mes trae lo último cargado.
+  esconden la columna en la carga a mano). Hasta el 04/12/2026 se guardaba como borrador y al presentarla la
+  liquidación pasaba a origen «lsd»; ahora la grilla la guarda presentada y la liquidación sigue siendo la de DDJJ
+  con esas cuotas (`FL.cuotas_cargadas`). Las cuotas, en `fisca_lsd_manual.cuota`.
 - **Nómina, altas y bajas de la empresa** (`fisca_novedades.py`, pedido del 15/11/2026): en su enlace la empresa ve
-  su nómina (titulares con relación laboral vigente hoy con el CUIT) e informa el **alta** de un CUIL (fecha de alta,
+  su nómina (titulares con relación laboral vigente hoy con el CUIT; desde el 04/12/2026, dentro de la grilla) e informa el **alta** de un CUIL (fecha de alta,
   ficha de afiliación opcional en PDF o imagen, `SIND_ADJUNTOS/novedades_empresa/`; si no está en el padrón, con
   apellido y nombre) o la **baja** de uno de su nómina (fecha). Quedan **pendientes** (`fisca_novedad_empresa`;
   decidido el 15/11/2026): el sindicato las aprueba o rechaza (con motivo, que la empresa ve) en Presentaciones LSD
@@ -842,7 +859,7 @@ el empleador completaba a mano («no era nada seguro»).
 - **Instructivo y pago** (pedido del 15/11/2026: «en el enlace enviar siempre el pdf del instructivo»; datos en
   `sql/institucion_cuota_pago_20261115.sql`): todas las páginas del enlace tienen el botón **Instructivo** en la
   barra (`/empresas/<token>/instructivo.pdf`, se abre en el navegador, a nombre de la empresa), y la de la empresa
-  —y la planilla ya presentada— el bloque **«Pago de la cuota y consultas»** (`templates/portal/_pago.html`): la
+  el bloque **«Pago de la cuota y consultas»** (`templates/portal/_pago.html`): la
   cuenta (titular, CUIT, banco, número, CBU y alias, con «Copiar»), las indicaciones para el pago y el contacto; el
   pie repite el contacto. Todo sale de `institucion.pago_cuota()` (global `pago_cuota_portal()` en las plantillas).
   El PDF lo arma `instructivo_empresa.py` en cada pedido con reportlab y el membrete de `pagos_pdf._Doc`: el texto es

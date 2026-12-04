@@ -49,6 +49,16 @@ cero, como antes. No toca lo declarado en cero en la DDJJ (eso es una fuente),
 ni lo presentado por la empresa (fisca_lsd: su archivo o su carga mandan).
 `activos_con_ddjj` sigue contando solo la DDJJ.
 
+CUOTAS QUE CARGA LA EMPRESA (pedido del 04/12/2026)
+En su enlace (fisca_lsd), la empresa ve la cuota del mes y carga a mano —o con
+el archivo de su Libro de Sueldos Digital— la de los afiliados de su nómina que
+no están en su DDJJ de OSEDA, y la de las altas que informó y siguen
+pendientes. Se guardan como su carga vigente del período (fisca_lsd_presentacion
+«manual», presentada, + fisca_lsd_manual; `cuotas_cargadas`) y `armar` las usa
+en esos renglones (fuente «manual»; las altas, «alta») en lugar de la escala.
+La DDJJ manda: un afiliado que está en ella sale de la DDJJ aunque tenga una
+cuota cargada. La remuneración de esos renglones es cuota × 100 / alícuota.
+
 CUOTA = remuneración × alícuota, redondeada al centavo por renglón; vence el mismo
 día que el F.931 del CUIT (fisca_intereses.Calendario: arca_vencimientos o la regla
 9/10/11 del mes siguiente al día hábil; decidido el 14/11/2026). La alícuota está en
@@ -164,6 +174,15 @@ def parametros(cur) -> dict:
 
 def _cuota(remuneracion, alicuota: Decimal) -> Decimal:
     return (Decimal(str(remuneracion or 0)) * alicuota / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def remuneracion_de_cuota(cuota, alicuota) -> Decimal:
+    """La remuneración que corresponde a una cuota cargada por la empresa:
+    cuota × 100 / alícuota, al centavo (sin alícuota, cero)."""
+    cuota, alicuota = Decimal(str(cuota or 0)), Decimal(str(alicuota or 0))
+    if cuota <= 0 or alicuota <= 0:
+        return Decimal("0.00")
+    return (cuota * 100 / alicuota).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 
@@ -292,8 +311,44 @@ def antiguedad(cuil: str, cuit: str, periodo: str, padron: dict) -> int:
     return anios_cumplidos(min(fechas) if fechas else None, hasta)
 
 
+def cuotas_cargadas(cur, periodo: str, cuit: str | None = None) -> dict:
+    """
+    Las cuotas que cargó cada empresa en su enlace para el período (la carga
+    vigente: fisca_lsd_presentacion «manual» presentada). {cuit: {cuil: {"cuota",
+    "nombre", "alta"}}}; `alta` es la fecha del alta pendiente que informó la
+    empresa para ese CUIL (None si no hay). Sin las tablas, {}.
+    """
+    extra = " AND p.cuit = %s" if cuit else ""
+    params = (periodo, cuit) if cuit else (periodo,)
+    con_novedades = f"""SELECT p.cuit, m.cuil, m.cuota, n.apellido_nombres AS nombre, n.fecha AS alta
+                          FROM fisca_lsd_presentacion p
+                          JOIN fisca_lsd_manual m ON m.id_presentacion = p.id
+                          LEFT JOIN fisca_novedad_empresa n ON n.cuit = p.cuit AND n.cuil = m.cuil
+                                                           AND n.tipo = 'alta' AND n.estado = 'pendiente'
+                         WHERE p.periodo = %s AND p.carga = 'manual' AND p.estado = 'presentada'{extra}"""
+    sin_novedades = f"""SELECT p.cuit, m.cuil, m.cuota, NULL AS nombre, NULL AS alta
+                          FROM fisca_lsd_presentacion p
+                          JOIN fisca_lsd_manual m ON m.id_presentacion = p.id
+                         WHERE p.periodo = %s AND p.carga = 'manual' AND p.estado = 'presentada'{extra}"""
+    for sql in (con_novedades, sin_novedades):
+        try:
+            cur.execute(sql, params)
+            break
+        except pymysql.MySQLError as e:
+            if e.args and e.args[0] in (1054, 1146) and "fisca_novedad_empresa" in str(e) and sql is con_novedades:
+                continue                                    # sin la tabla de novedades: sin altas
+            if e.args and e.args[0] in (1054, 1146):
+                return {}                                   # sin las tablas de la carga a mano
+            raise
+    salida: dict[str, dict] = {}
+    for f in cur.fetchall():
+        salida.setdefault(f["cuit"], {})[f["cuil"]] = {"cuota": Decimal(str(f["cuota"] or 0)),
+                                                       "nombre": f["nombre"], "alta": f["alta"]}
+    return salida
+
+
 def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
-          escalas: list[dict] | None = None) -> dict:
+          escalas: list[dict] | None = None, cargadas: dict | None = None) -> dict:
     """
     Lo que corresponde liquidar en el período, sin base de datos: la función que
     prueban las simulaciones. `ddjj` son las filas de contable_oseda (pueden
@@ -305,7 +360,12 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
 
     Con `escalas` (leer_escalas), el activo sin DDJJ va con el conformado de la
     escala del período por su antigüedad (fuente «escala», ver el docstring).
+    Con `cargadas` (cuotas_cargadas), el activo sin DDJJ al que la empresa le
+    cargó la cuota va con esa cuota (fuente «manual»), y el alta pendiente que
+    informó, también (fuente «alta»).
     """
+    cargadas = cargadas or {}
+    hasta = limites(periodo)[1]
     del_periodo = afiliados_del_periodo(periodo, padron)
     conformados = escala_del_periodo(periodo, escalas or [])
     activos = activos_por_empleador(periodo, padron, del_periodo)
@@ -329,12 +389,35 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
 
     for cuit, act in activos.items():
         e = empleadores.setdefault(cuit, {"lineas": {}})
+        mias = cargadas.get(cuit, {})
         for a in act.values():
             l = _linea(e, a, "sin_ddjj", True)
-            if l["fuente"] == "sin_ddjj" and conformados:
+            if l["fuente"] != "sin_ddjj":
+                continue                    # está en su DDJJ: manda la DDJJ
+            if a["cuil"] in mias:
+                l["fuente"] = "manual"
+                l["cuota_fija"] = mias[a["cuil"]]["cuota"].quantize(CENT, rounding=ROUND_HALF_UP)
+                l["remuneracion"] = remuneracion_de_cuota(l["cuota_fija"], alicuota)
+            elif conformados:
                 l["antiguedad"] = antiguedad(a["cuil"], cuit, periodo, padron)
                 l["remuneracion"] = conformados.get(l["antiguedad"], Decimal("0"))
                 l["fuente"] = "escala" if l["remuneracion"] > 0 else "sin_ddjj"
+
+    # Las altas pendientes que informó la empresa, con la cuota que les cargó
+    # (las que cuentan en el período: alta hasta el último día).
+    for cuit, mias in cargadas.items():
+        for cuil, c in mias.items():
+            if not c.get("alta") or c["alta"] > hasta:
+                continue
+            e = empleadores.setdefault(cuit, {"lineas": {}})
+            if cuil in e["lineas"]:
+                continue                    # ya está (en su DDJJ o en su nómina)
+            a = del_periodo.get(cuil) or {}
+            cuota = c["cuota"].quantize(CENT, rounding=ROUND_HALF_UP)
+            e["lineas"][cuil] = {"cuil": cuil, "id_afiliado": a.get("id_afiliado"),
+                                 "nombre": a.get("apellido_nombres") or c.get("nombre"),
+                                 "remuneracion": remuneracion_de_cuota(cuota, alicuota), "fuente": "alta",
+                                 "activo": False, "cuota_fija": cuota}
 
     for cuit in list(empleadores):
         e = empleadores[cuit]
@@ -342,7 +425,10 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
         for l in e["lineas"].values():
             if l["fuente"] == "ddjj" and l["remuneracion"] <= 0 and not l["activo"]:
                 continue            # declarado en cero y no es de su nómina: no aporta nada
-            l["cuota"] = _cuota(l["remuneracion"], alicuota) if l["remuneracion"] > 0 else Decimal("0.00")
+            if "cuota_fija" in l:
+                l["cuota"] = l.pop("cuota_fija")
+            else:
+                l["cuota"] = _cuota(l["remuneracion"], alicuota) if l["remuneracion"] > 0 else Decimal("0.00")
             lineas.append(l)
         if not lineas:
             del empleadores[cuit]
@@ -350,7 +436,8 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
         e["lineas"] = lineas
         e["activos"] = len(activos.get(cuit, {}))
         e["con_ddjj"] = sum(1 for l in lineas if l["activo"] and l["fuente"] == "ddjj")
-        e["fuera_nomina"] = sum(1 for l in lineas if not l["activo"])
+        e["fuera_nomina"] = sum(1 for l in lineas if not l["activo"] and l["fuente"] != "alta")
+        e["cargadas"] = sum(1 for l in lineas if l["fuente"] in ("manual", "alta"))
         e["por_escala"] = sum(1 for l in lineas if l["fuente"] == "escala")
         e["afiliados"] = sum(1 for l in lineas if l["cuota"] > 0)
         e["remuneracion"] = sum((l["remuneracion"] for l in lineas), Decimal("0"))
@@ -359,7 +446,7 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
 
 
 def calcular(cur, periodo: str, padron: dict | None = None, ddjj: list | None = None,
-             escalas: list | None = None) -> dict:
+             escalas: list | None = None, cargadas: dict | None = None) -> dict:
     """Lo que corresponde liquidar en el período, sin grabar nada.
     Sin DDJJ (Railway caído o sin configurar) levanta ErrorLiquidacion."""
     par = parametros(cur)
@@ -372,7 +459,9 @@ def calcular(cur, periodo: str, padron: dict | None = None, ddjj: list | None = 
             raise ErrorLiquidacion(f"No se pudieron leer las DDJJ de OSEDA ({e}). No se liquidó nada.") from e
     if escalas is None:
         escalas = leer_escalas(cur)
-    return {"empleadores": armar(periodo, padron, ddjj, par["alicuota"], escalas), **par}
+    if cargadas is None:
+        cargadas = cuotas_cargadas(cur, periodo)
+    return {"empleadores": armar(periodo, padron, ddjj, par["alicuota"], escalas, cargadas), **par}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -391,6 +480,8 @@ def _nota(e: dict, aeda: dict | None) -> str | None:
         partes.append(f"{e['por_escala']} activo(s) sin DDJJ liquidado(s) por la escala salarial (conformado).")
     if e["fuera_nomina"]:
         partes.append(f"{e['fuera_nomina']} afiliado(s) en su DDJJ sin relación laboral con el empleador en el padrón.")
+    if e.get("cargadas"):
+        partes.append(f"{e['cargadas']} cuota(s) cargada(s) por la empresa en su enlace (no están en su DDJJ).")
     if aeda:
         partes.append(aeda["texto"])
     return " ".join(partes)[:500] or None
@@ -507,11 +598,11 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
 # «Que AEDA lea las DDJJ de OSEDA y cuando el empleador entra al link vea la
 # cuota según su DDJJ presentada», solo la del período (el mes anterior, el que
 # está pagando). Al entrar la empresa por su enlace (fisca_lsd.empresa) se lee
-# su DDJJ de OSEDA de ese mes y se liquida con ella, con la misma regla que
-# «Liquidar» (armar + generar), si la presentó y la liquidación falta o cambió
-# (una DDJJ nueva o rectificada, el padrón). Lo que la empresa presentó con su
-# archivo o a mano (origen «lsd») no se toca: manda lo presentado. Sin DDJJ de
-# ese CUIT, nada: la cuota aparece cuando OSEDA la recibe. Lo de los demás
+# su DDJJ de OSEDA de ese mes y se liquida con ella y con las cuotas que cargó
+# (cuotas_cargadas), con la misma regla que «Liquidar» (armar + generar), si
+# hay una u otra y la liquidación falta o cambió (una DDJJ nueva o rectificada,
+# el padrón). Lo presentado con el Libro de Sueldos Digital entero (origen
+# «lsd») no se toca. Sin DDJJ ni cuotas cargadas, nada. Lo de los demás
 # empleadores no se toca.
 
 
@@ -531,14 +622,16 @@ def hay_que_liquidar(ya: dict | None, e: dict | None) -> bool:
 
 
 def liquidar_cuit(cur, cuit: str, periodos: list[str], id_usuario: int | None = None,
-                  ddjj: list[dict] | None = None, nota: str | None = None) -> dict:
+                  ddjj: list[dict] | None = None, nota: str | None = None, forzar: bool = False) -> dict:
     """
-    Liquida (o reliquida) con su DDJJ de OSEDA los `periodos` de un empleador
-    en que la presentó (el enlace pasa uno: el mes anterior). No hace commit:
-    lo hace quien llama. Sin Railway levanta ErrorLiquidacion.
+    Liquida (o reliquida) con su DDJJ de OSEDA y las cuotas que cargó en su
+    enlace (cuotas_cargadas) los `periodos` de un empleador en que tiene una u
+    otra (el enlace pasa uno: el mes anterior). `forzar`: aunque dé lo mismo
+    (al guardar lo que cargó, para que los renglones digan de dónde salen). No
+    hace commit: lo hace quien llama. Sin Railway levanta ErrorLiquidacion.
 
-    {"con_ddjj": [períodos con DDJJ], "liquidados": [...], "iguales": [...],
-     "por_lsd": [...]}
+    {"con_ddjj": [períodos con DDJJ], "con_cargadas": [...], "liquidados": [...],
+     "iguales": [...], "por_lsd": [...]}
     """
     periodos = sorted({p for p in periodos if p})
     if ddjj is None:
@@ -550,23 +643,30 @@ def liquidar_cuit(cur, cuit: str, periodos: list[str], id_usuario: int | None = 
     for f in ddjj:
         if _digitos(f["cuit"]) == cuit and str(f["periodo"]) in periodos:
             por_periodo[str(f["periodo"])].append(f)
-    r = {"con_ddjj": sorted(por_periodo), "liquidados": [], "iguales": [], "por_lsd": []}
-    if not por_periodo:
-        return r
-    marcas = ",".join(["%s"] * len(r["con_ddjj"]))
+    mias = {p: cuotas_cargadas(cur, p, cuit) for p in periodos}
+    r = {"con_ddjj": sorted(por_periodo), "con_cargadas": sorted(p for p, m in mias.items() if m.get(cuit)),
+         "liquidados": [], "iguales": [], "por_lsd": []}
+    marcas = ",".join(["%s"] * len(periodos))
     cur.execute(f"""SELECT id, periodo, origen, estado, importe, afiliados, afiliados_activos, activos_con_ddjj
-                      FROM fisca_liquidacion WHERE cuit = %s AND periodo IN ({marcas})""", [cuit, *r["con_ddjj"]])
+                      FROM fisca_liquidacion WHERE cuit = %s AND periodo IN ({marcas})""", [cuit, *periodos])
     existentes = {str(f["periodo"]): f for f in cur.fetchall()}
-    padron = leer_padron(cur, limites(r["con_ddjj"][0])[0], limites(r["con_ddjj"][-1])[1])
+    # Con `forzar` también lo ya liquidado sin DDJJ ni cuotas cargadas (la empresa
+    # borró lo que había cargado: vuelve a lo que da la regla, la escala).
+    a_liquidar = sorted(set(r["con_ddjj"]) | set(r["con_cargadas"])
+                        | ({p for p, f in existentes.items() if f["estado"] == "vigente"} if forzar else set()))
+    if not a_liquidar:
+        return r
+    padron = leer_padron(cur, limites(a_liquidar[0])[0], limites(a_liquidar[-1])[1])
     escalas = leer_escalas(cur)
     par = parametros(cur)
-    for p in r["con_ddjj"]:
+    for p in a_liquidar:
         ya = existentes.get(p)
         if ya and ya["estado"] == "vigente" and ya["origen"] == "lsd":
             r["por_lsd"].append(p)
             continue
-        calculo = {"empleadores": armar(p, padron, por_periodo[p], par["alicuota"], escalas), **par}
-        if not hay_que_liquidar(ya, calculo["empleadores"].get(cuit)):
+        calculo = {"empleadores": armar(p, padron, por_periodo.get(p, []), par["alicuota"], escalas, mias[p]),
+                   **par}
+        if not forzar and not hay_que_liquidar(ya, calculo["empleadores"].get(cuit)):
             r["iguales"].append(p)
             continue
         generar(cur, p, id_usuario, calculo, solo_cuit=cuit, nota_extra=nota)

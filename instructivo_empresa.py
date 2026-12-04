@@ -231,9 +231,9 @@ def filas_contacto(pago: dict) -> list[tuple[str, str]]:
 def _contacto(doc, pago: dict, cm) -> list:
     filas = filas_contacto(pago)
     if not filas:
-        return [doc.P("Por consultas sobre el enlace, la presentación o el pago de la cuota, comuníquense con el "
+        return [doc.P("Por consultas sobre el enlace, las cuotas o el pago, comuníquense con el "
                       "sindicato.", fontSize=9.5, leading=13.5)]
-    return [doc.P("Por consultas sobre el enlace, la presentación o el pago de la cuota:", fontSize=9.5, leading=13.5,
+    return [doc.P("Por consultas sobre el enlace, las cuotas o el pago:", fontSize=9.5, leading=13.5,
                   spaceAfter=5), _recuadro(doc, filas, cm)]
 
 

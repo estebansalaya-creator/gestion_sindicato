@@ -55,18 +55,25 @@ QUÉ HACE CON EL ARCHIVO
    aportes del art. 38 de la Ley 23.551 (CUIT, período y empresa en la fila 3;
    un renglón por afiliado desde la 5), el que lee Importar Cuotas.
 
-LA CUOTA DEL PERÍODO SEGÚN LA DDJJ DE OSEDA (pedido del 04/12/2026: «que AEDA
-lea las DDJJ de OSEDA y cuando el empleador entra al link vea las cuotas según
-su DDJJ presentada»; «solo la del período»). El período es el mes anterior
-(`periodo_anterior`), el que la empresa está pagando. Al entrar, el sistema lee
-su DDJJ de OSEDA de ese mes y, si la presentó, liquida con ella
-(fisca_liquidacion.liquidar_cuit, la regla de «Liquidar»). La página muestra
-esa cuota con sus afiliados, lo pagado (los recibos aplicados) y el saldo
-(`cuota_del_mes`); otros meses no se muestran. A la empresa no se le muestra la
-remuneración: solo la cuota (como en la carga a mano). Sin Railway, se muestra
-lo ya liquidado, con un aviso. Presentar el archivo o cargar a mano sigue igual
-y, para ese mes, reemplaza a la DDJJ (los afiliados con otra obra social no
-están en la DDJJ de OSEDA).
+EL PORTAL DESDE EL 04/12/2026: UNA GRILLA CON LA CUOTA DEL MES («que AEDA lea
+las DDJJ de OSEDA y cuando el empleador entra al link vea las cuotas según su
+DDJJ presentada»; «solo la del período»; «que en la misma grilla ya muestre las
+cuotas calculadas, se puedan cargar las vacías a mano y la opción de cargar el
+archivo para completar, y en la misma grilla el botón informar baja»). El mes
+es el anterior (`periodo_anterior`), el que la empresa está pagando. Al entrar
+se liquida con su DDJJ de OSEDA (fisca_liquidacion.liquidar_cuit, la regla de
+«Liquidar») y `grilla_empresa` arma un renglón por afiliado: la cuota de los
+que están en su DDJJ, fija; la de los que no están (otra obra social) y de las
+altas que informó, una casilla. Lo que carga («Guardar las cuotas»,
+`guardar_cuotas`) o completa con su archivo del Libro de Sueldos Digital
+(`completar_con_archivo`: la Rem. 5 del registro 04 de esos afiliados) queda
+como su carga vigente del mes (presentación «manual», presentada) y la
+liquidación lo toma (fisca_liquidacion.cuotas_cargadas); la DDJJ manda sobre
+lo cargado. Una casilla vacía va por la escala del convenio. A la empresa no se
+le muestra la remuneración. Sin Railway se muestra lo ya liquidado, con un
+aviso, y no se guarda nada. Ya no hay borrador ni «Presentar» en el portal: lo
+de abajo (el archivo entero como liquidación) queda para lo que sube el
+sindicato adentro.
 
 ADENTRO
 Fiscalización de Cuotas → Presentaciones LSD (/fiscalizacion/lsd, menú 7): lo
@@ -212,16 +219,14 @@ def mailto(empresa: dict, emails: list[str], enlace: str, inst: dict | None = No
     correo. Un mailto no puede adjuntar archivos: el instructivo va como
     dirección, y se abre también desde el botón «Instructivo» del enlace."""
     sigla = (inst or {}).get("sigla") or "el sindicato"
-    asunto = f"Cuota sindical: enlace para presentar la cuota y la nómina — {empresa.get('razon_social') or ''}"
+    asunto = f"Cuota sindical: enlace para ver la cuota del mes y la nómina — {empresa.get('razon_social') or ''}"
     cuerpo = (
-        f"Estimados:\n\nDesde este enlace pueden presentar todos los meses la cuota sindical de {sigla} —subiendo el "
-        f"archivo de liquidación del Libro de Sueldos Digital que su sistema de sueldos genera para ARCA (el .txt de "
-        f"«Liquidación de SyJ - DJ F931») o cargando las remuneraciones a mano— y mantener al día la nómina de "
-        f"afiliados, informando altas y bajas.\n\n{enlace}\n\n"
+        f"Estimados:\n\nDesde este enlace ven todos los meses la cuota sindical de {sigla}, calculada con la DDJJ "
+        f"(F.931) que presentan a ARCA; cargan la de los afiliados que no están en esa DDJJ —a mano o con el archivo "
+        f"de liquidación del Libro de Sueldos Digital que su sistema de sueldos genera para ARCA— e informan las "
+        f"altas y bajas de afiliados.\n\n{enlace}\n\n"
         f"Instructivo de uso (PDF), con la cuenta donde se paga la cuota y el correo para consultas:\n"
         f"{url_instructivo(enlace)}\n\n"
-        "El sistema arma la planilla con los afiliados y la cuota a pagar, y la pueden descargar en Excel. "
-        "Si en el mes hicieron más de una liquidación (por ejemplo el SAC aparte), suban la última.\n\n"
         "Saludos.\n\n— \n" + CONFIDENCIALIDAD)
     return (f"mailto:{','.join(emails)}?subject={quote(asunto)}&body={quote(cuerpo)}")
 
@@ -480,34 +485,6 @@ def leer_cuotas(form, prefijo: str = "cuota_") -> tuple[dict, list[str]]:
             continue
         cuotas[cuil] = Decimal(str(v)).quantize(CENT)
     return cuotas, errores
-
-
-def guardar_borrador_manual(cur, cuit: str, periodo: str, cuotas: dict, origen: str,
-                            id_enlace: int | None, id_usuario: int | None, ip: str | None) -> int:
-    """La carga a mano: arma la planilla y la guarda sin presentar, con las
-    cuotas en fisca_lsd_manual (la remuneración sale de la cuota). Devuelve el id."""
-    periodo = FL.periodo_valido(periodo)
-    if not periodo:
-        raise ErrorPresentacion("Elijan el mes (período) de la cuota.")
-    if FL.limites(periodo)[0] > datetime.date.today():
-        raise ErrorPresentacion(f"El período {periodo[:4]}-{periodo[4:]} todavía no empezó.")
-    plan = calcular_manual(cur, cuit, periodo, cuotas)
-    if not plan["lineas"]:
-        raise ErrorPresentacion("En el período no hay afiliados activos en la empresa ni altas informadas: no hay "
-                                "nada que cargar. Si alguien falta, informen el alta.")
-    if not any(l["cuota"] > 0 for l in plan["lineas"]):
-        raise ErrorPresentacion("Carguen la cuota de al menos un afiliado.")
-    cur.execute("DELETE FROM fisca_lsd_presentacion WHERE cuit = %s AND estado = 'borrador'", (cuit,))
-    cur.execute("""INSERT INTO fisca_lsd_presentacion
-                     (cuit, periodo, carga, archivo_nombre, trabajadores, no_afiliados, afiliados_activos,
-                      activos_en_archivo, afiliados, remuneracion, importe, estado, origen, id_enlace, id_usuario, ip)
-                   VALUES (%s, %s, 'manual', 'Carga manual', %s, 0, %s, %s, %s, %s, %s, 'borrador', %s, %s, %s, %s)""",
-                (cuit, periodo, len(plan["lineas"]), plan["activos"], plan["en_archivo"], plan["afiliados"],
-                 plan["remuneracion"], plan["importe"], origen, id_enlace, id_usuario, (ip or "")[:45] or None))
-    id_pres = cur.lastrowid
-    cur.executemany("INSERT INTO fisca_lsd_manual (id_presentacion, cuil, cuota) VALUES (%s, %s, %s)",
-                    [(id_pres, l["cuil"], l["cuota"]) for l in plan["lineas"]])
-    return id_pres
 
 
 def leer_presentacion(cur, id_pres: int, cuit: str | None = None, bloquear: bool = False) -> dict | None:
@@ -782,22 +759,25 @@ def datos_empleador(cur, empresa: dict) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 
 #: De dónde sale la cuota del período, con las palabras de la empresa.
-ORIGENES_CUOTA = {"ddjj": ("Su DDJJ de OSEDA", "info"), "lsd": ("Presentada por ustedes", "ok"),
+ORIGENES_CUOTA = {"ddjj": ("Su DDJJ de OSEDA", "info"), "lsd": ("El Libro de Sueldos Digital", "ok"),
                   "aeda": ("Liquidación anterior", "neutro"), "nomina": ("Nómina", "neutro")}
 #: De dónde sale la cuota de cada afiliado (fisca_liquidacion.FUENTES), para la empresa.
-FUENTES_PORTAL = {"ddjj": ("En su DDJJ", "ok"), "escala": ("Por la escala del convenio", "naranja"),
+#: «nuevo»: está hoy en su nómina pero empezó después del mes (no tiene cuota de ese mes).
+FUENTES_PORTAL = {"ddjj": ("En su DDJJ", "ok"), "escala": ("No está en su DDJJ", "naranja"),
                   "sin_ddjj": ("No está en su DDJJ", "warn"), "lsd": ("En el archivo", "ok"),
-                  "sin_lsd": ("No está en el archivo", "warn"), "manual": ("Cargada a mano", "ok"),
+                  "sin_lsd": ("No está en el archivo", "warn"), "manual": ("Cargada por ustedes", "info"),
                   "alta": ("Alta informada", "info"), "aeda": ("Liquidación anterior", "neutro"),
-                  "nomina": ("Nómina", "neutro")}
+                  "nomina": ("Nómina", "neutro"), "nuevo": ("Ingresó después", "neutro")}
+#: Los renglones a los que la empresa les puede cargar la cuota: los que no salen de su DDJJ.
+FUENTES_EDITABLES = ("escala", "sin_ddjj", "manual", "alta")
 TOLERANCIA_SALDO = Decimal("0.01")
 
 
 def actualizar_con_ddjj(conn, cuit: str, periodo: str) -> dict:
-    """Liquida con la DDJJ de OSEDA el período del CUIT (FL.liquidar_cuit), en
-    su propia transacción. Nunca corta la página: si Railway no responde o algo
-    falla, devuelve el aviso y se muestra lo que ya estaba liquidado.
-    {"con_ddjj": [...], "liquidados": [...], "aviso": str|None}"""
+    """Liquida con la DDJJ de OSEDA (y lo que cargó la empresa) el período del
+    CUIT (FL.liquidar_cuit), en su propia transacción. Nunca corta la página: si
+    Railway no responde o algo falla, devuelve el aviso y se muestra lo que ya
+    estaba liquidado. {"con_ddjj": [...], "liquidados": [...], "aviso": str|None}"""
     import logging
     hoy = datetime.date.today()
     nota = f"Liquidada con su DDJJ de OSEDA al entrar la empresa por su enlace el {hoy:%d/%m/%Y}."
@@ -810,11 +790,11 @@ def actualizar_con_ddjj(conn, cuit: str, periodo: str) -> dict:
     except FL.ErrorLiquidacion as e:
         conn.rollback()
         logging.getLogger(__name__).warning("Enlace %s: sin la DDJJ de OSEDA: %s", cuit, e)
-        aviso = "En este momento no pudimos consultar su DDJJ de OSEDA: se muestran las cuotas ya calculadas."
+        aviso = "En este momento no pudimos consultar su DDJJ de OSEDA: se muestra la cuota ya calculada."
     except Exception:            # noqa: BLE001 — la página se muestra igual, con lo ya liquidado
         conn.rollback()
         logging.getLogger(__name__).exception("Enlace %s: no se pudo liquidar con la DDJJ de OSEDA", cuit)
-        aviso = "No pudimos actualizar las cuotas con su DDJJ de OSEDA: se muestran las ya calculadas."
+        aviso = "No pudimos actualizar la cuota con su DDJJ de OSEDA: se muestra la ya calculada."
     return {"con_ddjj": [], "liquidados": [], "aviso": aviso}
 
 
@@ -831,25 +811,178 @@ def estado_cuota(c: dict, hoy: datetime.date | None = None) -> tuple[str, str]:
     return ("Vencida", "danger") if vencida else ("A pagar", "info")
 
 
-def cuota_del_mes(cur, cuit: str, periodo: str) -> dict | None:
-    """La cuota vigente del período, para el enlace: la liquidación con lo
-    pagado y el saldo, los afiliados (sin la remuneración) y los recibos
-    aplicados. None si no hay (todavía no llegó la DDJJ)."""
-    if FA.falta_esquema(cur):
-        return None
-    liq = next((l for l in FA.liquidaciones_de(cur, cuit) if str(l["periodo"]) == periodo), None)
-    if not liq:
-        return None
-    liq["estado_txt"], liq["estado_tipo"] = estado_cuota(liq)
-    cur.execute("""SELECT d.cuil, COALESCE(d.apellido_nombres, a.apellido_nombres) AS nombre, d.fuente, d.activo,
-                          d.antiguedad, d.cuota
-                     FROM fisca_liquidacion_detalle d
-                     LEFT JOIN p_afiliados a ON a.id_afiliado = d.id_afiliado
-                    WHERE d.id_liquidacion = %s
-                    ORDER BY d.fuente IN ('sin_ddjj', 'sin_lsd', 'escala'), nombre, d.cuil""", (liq["id"],))
-    lineas = cur.fetchall()
-    pagos = [a for a in FA.aplicaciones_de(cur, cuit) if a["id_liquidacion"] == liq["id"] and not a["muerta"]]
-    return {"liq": liq, "lineas": lineas, "pagos": pagos}
+def renglones_grilla(lineas: list[dict], cargadas: dict, altas: dict, nomina: list[dict], periodo: str,
+                     solo_lectura: bool = False) -> list[dict]:
+    """
+    Los renglones de la grilla del enlace, sin base de datos: los de la cuota
+    del mes (`lineas`: el detalle de la liquidación o lo que daría), más las
+    altas pendientes que cuentan en el mes y todavía no tienen cuota, más los de
+    su nómina de hoy que empezaron después del mes (sin cuota, para poder
+    informar su baja). A cada uno: `editable` (la empresa le carga la cuota: no
+    sale de su DDJJ), `valor` (lo que cargó), `escala` (lo que va si la deja
+    vacía), y de la nómina de hoy `en_nomina` y `baja_pendiente`.
+    Primero los que se pueden cargar, después el resto; cada grupo por nombre.
+    """
+    hasta = FL.limites(periodo)[1]
+    hoy_por_cuil = {n["cuil"]: n for n in nomina}
+    filas = {}
+    for l in lineas:
+        f = dict(l)
+        f["editable"] = not solo_lectura and f["fuente"] in FUENTES_EDITABLES
+        f["valor"] = (cargadas.get(f["cuil"]) or {}).get("cuota") if f["fuente"] in ("manual", "alta") else None
+        f["escala"] = f["cuota"] if f["fuente"] == "escala" else None
+        filas[f["cuil"]] = f
+    for cuil, a in altas.items():
+        if cuil in filas or not a.get("fecha") or a["fecha"] > hasta:
+            continue
+        filas[cuil] = {"cuil": cuil, "nombre": a.get("apellido_nombres"), "fuente": "alta", "activo": False,
+                       "cuota": Decimal("0.00"), "antiguedad": None, "editable": not solo_lectura,
+                       "valor": None, "escala": None, "fecha_alta": a["fecha"]}
+    for cuil, n in hoy_por_cuil.items():
+        if cuil not in filas:
+            filas[cuil] = {"cuil": cuil, "nombre": n["apellido_nombres"], "fuente": "nuevo", "activo": True,
+                           "cuota": None, "antiguedad": None, "editable": False, "valor": None, "escala": None,
+                           "desde": n.get("fecha_inicio")}
+    for f in filas.values():
+        n = hoy_por_cuil.get(f["cuil"])
+        f["en_nomina"] = bool(n)
+        f["baja_pendiente"] = n["baja_pendiente"] if n else None
+        if f["fuente"] == "alta" and not f.get("fecha_alta"):
+            f["fecha_alta"] = (altas.get(f["cuil"]) or {}).get("fecha")
+    return sorted(filas.values(), key=lambda f: (not f["editable"], (f["nombre"] or "").upper(), f["cuil"]))
+
+
+def grilla_empresa(cur, cuit: str, periodo: str) -> dict:
+    """
+    La cuota del mes para el enlace, en una grilla: la liquidación vigente (con
+    lo pagado y el saldo) y sus renglones (sin la remuneración) y, si todavía no
+    hay liquidación —no llegó la DDJJ y no cargaron nada—, lo que daría con lo
+    que se sabe hoy (`preliminar`: la nómina por la escala, sin grabar nada).
+    Lo presentado con el Libro de Sueldos Digital entero (origen «lsd») se
+    muestra sin poder cambiarlo.
+    """
+    par = FL.parametros(cur)
+    liq = None
+    if not FA.falta_esquema(cur):
+        liq = next((l for l in FA.liquidaciones_de(cur, cuit) if str(l["periodo"]) == periodo), None)
+    cargadas = FL.cuotas_cargadas(cur, periodo, cuit).get(cuit, {})
+    if liq:
+        liq["estado_txt"], liq["estado_tipo"] = estado_cuota(liq)
+        cur.execute("""SELECT d.cuil, COALESCE(d.apellido_nombres, a.apellido_nombres) AS nombre, d.fuente,
+                              d.activo, d.antiguedad, d.cuota
+                         FROM fisca_liquidacion_detalle d
+                         LEFT JOIN p_afiliados a ON a.id_afiliado = d.id_afiliado
+                        WHERE d.id_liquidacion = %s""", (liq["id"],))
+        lineas = cur.fetchall()
+        pagos = [a for a in FA.aplicaciones_de(cur, cuit) if a["id_liquidacion"] == liq["id"] and not a["muerta"]]
+    else:
+        padron = FL.leer_padron(cur, *FL.limites(periodo))
+        e = FL.armar(periodo, padron, [], par["alicuota"], FL.leer_escalas(cur), {cuit: cargadas}).get(cuit)
+        lineas, pagos = (e["lineas"] if e else []), []
+    solo_lectura = bool(liq and liq["origen"] == "lsd")
+    sin_novedades = NOV.falta_esquema(cur)
+    altas = {} if sin_novedades else NOV.altas_pendientes(cur, cuit)
+    filas = renglones_grilla(lineas, cargadas, altas, NOV.nomina(cur, cuit), periodo, solo_lectura)
+    con_cuota = [f for f in filas if f["cuota"] is not None]
+    return {"periodo": periodo, "liq": liq, "pagos": pagos, "filas": filas, "alicuota": par["alicuota"],
+            "preliminar": liq is None, "solo_lectura": solo_lectura,
+            "editables": sum(1 for f in filas if f["editable"]),
+            "cargadas": sum(1 for f in filas if f["fuente"] in ("manual", "alta") and f["valor"] is not None),
+            "total": liq["importe"] if liq else sum((f["cuota"] for f in con_cuota), Decimal("0")),
+            "vencimiento": liq["vencimiento"] if liq else FI.vencimiento_931(cur, cuit, periodo),
+            "sin_novedades": sin_novedades}
+
+
+def guardar_cuotas(cur, cuit: str, periodo: str, cuotas: dict, origen: str, id_enlace: int | None,
+                   id_usuario: int | None, ip: str | None, archivo: bytes | None = None,
+                   archivo_nombre: str | None = None) -> dict:
+    """
+    Guarda lo que cargó la empresa en la grilla —la cuota de los que no están en
+    su DDJJ y de sus altas pendientes— como su carga vigente del período
+    (fisca_lsd_presentacion «manual», presentada; la anterior queda
+    «reemplazada») y liquida el mes con su DDJJ y esas cuotas
+    (FL.liquidar_cuit). Lo que no se puede cargar (los de la DDJJ, otros CUIL)
+    no se guarda. Sin Railway no se guarda nada. Devuelve la liquidación.
+    """
+    g = grilla_empresa(cur, cuit, periodo)
+    if g["solo_lectura"]:
+        raise ErrorPresentacion("La cuota de este mes ya está presentada con el Libro de Sueldos Digital: para "
+                                "cambiarla, comuníquense con el sindicato.")
+    editables = {f["cuil"] for f in g["filas"] if f["editable"]}
+    cuotas = {c: Decimal(str(v)).quantize(CENT, rounding=ROUND_HALF_UP) for c, v in cuotas.items() if c in editables}
+    cur.execute("""UPDATE fisca_lsd_presentacion SET estado = 'reemplazada'
+                    WHERE cuit = %s AND periodo = %s AND carga = 'manual' AND estado = 'presentada'""",
+                (cuit, periodo))
+    id_pres = None
+    if cuotas:
+        nombre = ("Carga manual · " + archivo_nombre if archivo_nombre else "Carga manual")[:200]
+        cur.execute("""INSERT INTO fisca_lsd_presentacion
+                         (cuit, periodo, carga, archivo_nombre, archivo_sha256, archivo, trabajadores, estado,
+                          presentado, origen, id_enlace, id_usuario, ip)
+                       VALUES (%s, %s, 'manual', %s, %s, %s, %s, 'presentada', NOW(), %s, %s, %s, %s)""",
+                    (cuit, periodo, nombre, hashlib.sha256(archivo).hexdigest() if archivo else None, archivo,
+                     len(cuotas), origen, id_enlace, id_usuario, (ip or "")[:45] or None))
+        id_pres = cur.lastrowid
+        cur.executemany("INSERT INTO fisca_lsd_manual (id_presentacion, cuil, cuota) VALUES (%s, %s, %s)",
+                        [(id_pres, c, v) for c, v in sorted(cuotas.items())])
+    quien = "la empresa por su enlace" if origen == "empresa" else "el sindicato"
+    try:
+        FL.liquidar_cuit(cur, cuit, [periodo], id_usuario=id_usuario, forzar=True,
+                         nota=f"Con las cuotas que cargó {quien} el {datetime.date.today():%d/%m/%Y}.")
+    except FL.ErrorLiquidacion as e:
+        raise ErrorPresentacion("En este momento no pudimos consultar su DDJJ de OSEDA: no se guardó nada. "
+                                "Prueben de nuevo en un rato.") from e
+    cur.execute("""SELECT id, importe, afiliados, afiliados_activos, remuneracion, vencimiento
+                     FROM fisca_liquidacion WHERE cuit = %s AND periodo = %s AND estado = 'vigente'""",
+                (cuit, periodo))
+    liq = cur.fetchone()
+    if id_pres and liq:
+        cur.execute("""UPDATE fisca_lsd_presentacion
+                          SET id_liquidacion = %s, afiliados_activos = %s, activos_en_archivo = %s, afiliados = %s,
+                              remuneracion = %s, importe = %s
+                        WHERE id = %s""",
+                    (liq["id"], liq["afiliados_activos"], len(cuotas), liq["afiliados"], liq["remuneracion"],
+                     liq["importe"], id_pres))
+    return {"id_presentacion": id_pres, "cargadas": len(cuotas), "liquidacion": liq}
+
+
+def cuotas_del_archivo(lectura: dict, editables: set, alicuota: Decimal) -> dict:
+    """{cuil: cuota} de los afiliados de `editables` que están en el archivo del
+    Libro de Sueldos Digital: su Remuneración imponible 5 (registro 04) por la
+    alícuota. Sin base de datos."""
+    salida = {}
+    for t in lectura["trabajadores"]:
+        if t["cuil"] in editables and t["f931"]:
+            salida[t["cuil"]] = _cuota(t["f931"].get("base_imponible_5") or 0, alicuota)
+    return salida
+
+
+def completar_con_archivo(cur, cuit: str, periodo: str, contenido: bytes, nombre: str, origen: str,
+                          id_enlace: int | None, id_usuario: int | None, ip: str | None) -> dict:
+    """La empresa sube el archivo del Libro de Sueldos Digital para completar las
+    cuotas que faltan: los afiliados que no están en su DDJJ toman la cuota del
+    archivo (los que no están en el archivo conservan lo que ya habían cargado),
+    y se guarda como en `guardar_cuotas`, con el archivo."""
+    if not contenido:
+        raise ErrorPresentacion("Elijan el archivo del Libro de Sueldos Digital.")
+    if len(contenido) > MAX_BYTES:
+        raise ErrorPresentacion(f"El archivo pesa más de {MAX_BYTES // (1024 * 1024)} MB: no es un Libro de Sueldos Digital.")
+    lectura = _leer(contenido, cuit)
+    per = f"{lectura['cabecera']['periodo']:06d}"
+    if per != periodo:
+        raise ErrorPresentacion(f"El archivo es de {per[:4]}-{per[4:]} y la cuota de esta página es de "
+                                f"{periodo[:4]}-{periodo[4:]}.")
+    g = grilla_empresa(cur, cuit, periodo)
+    editables = {f["cuil"] for f in g["filas"] if f["editable"]}
+    if not editables:
+        raise ErrorPresentacion("No hay cuotas que completar: todos los afiliados del mes están en su DDJJ.")
+    del_archivo = cuotas_del_archivo(lectura, editables, g["alicuota"])
+    if not del_archivo:
+        raise ErrorPresentacion("El archivo no trae a ninguno de los afiliados que no están en su DDJJ.")
+    previas = {c: v["cuota"] for c, v in FL.cuotas_cargadas(cur, periodo, cuit).get(cuit, {}).items()}
+    r = guardar_cuotas(cur, cuit, periodo, {**previas, **del_archivo}, origen, id_enlace, id_usuario, ip,
+                       archivo=contenido, archivo_nombre=(nombre or "liquidacion.txt"))
+    return {**r, "del_archivo": len(del_archivo), "faltan": len(editables - set(previas) - set(del_archivo))}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -898,10 +1031,10 @@ def periodo_anterior(hoy: datetime.date | None = None) -> str:
 
 def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 200, form=None,
                     error_en: str | None = None, actualizar: bool = False):
-    """La página de la empresa. `error_en`: el bloque al que va el error (alta,
-    baja, archivo) para mostrarlo ahí y no arriba de todo. `actualizar`: antes
-    de mostrar las cuotas, liquidarlas con la DDJJ de OSEDA (al entrar, no al
-    volver a mostrar la página con un error)."""
+    """La página de la empresa. `error_en`: el bloque al que va el error (la
+    grilla de las cuotas, la baja de un renglón o el alta) para mostrarlo ahí y
+    no arriba de todo. `actualizar`: antes de mostrar la cuota, liquidarla con
+    la DDJJ de OSEDA (al entrar, no al volver a mostrar la página con un error)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             enlace = _enlace_o_404(cur, token)
@@ -910,19 +1043,20 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
         with conn.cursor() as cur:
             cur.execute("UPDATE fisca_enlace_empresa SET ultimo_uso = NOW(), usos = usos + 1 WHERE id = %s",
                         (enlace["id"],))
-            cuota = cuota_del_mes(cur, enlace["cuit"], periodo)
-            alicuota = FL.parametros(cur)["alicuota"]
-            lista = presentaciones(cur, cuit=enlace["cuit"], limite=60)
-            sin_novedades = NOV.falta_esquema(cur)
-            nomina = NOV.nomina(cur, enlace["cuit"])
-            novedades = [] if sin_novedades else NOV.novedades(cur, cuit=enlace["cuit"], limite=60)
-    return render_template("portal/empresa.html", enlace=enlace, token=token, lista=lista, estados=ESTADOS,
-                           cuota=cuota, periodo_cuota=periodo, alicuota=alicuota, ddjj=ddjj,
+            sin_carga = falta_esquema_manual(cur)
+            grilla = grilla_empresa(cur, enlace["cuit"], periodo)
+            novedades = [] if grilla["sin_novedades"] else NOV.novedades(cur, cuit=enlace["cuit"], limite=60)
+    if sin_carga:
+        for f in grilla["filas"]:
+            f["editable"] = False
+        grilla["editables"] = 0
+    # Lo que escribieron, si la página vuelve con un error al guardar.
+    textos = {k[6:]: v for k, v in (form or {}).items() if k.startswith("cuota_")} if error_en == "cuotas" else {}
+    return render_template("portal/empresa.html", enlace=enlace, token=token, g=grilla, ddjj=ddjj, textos=textos,
                            origenes_cuota=ORIGENES_CUOTA, fuentes_cuota=FUENTES_PORTAL,
-                           confidencialidad=CONFIDENCIALIDAD, nomina=nomina, novedades=novedades,
-                           sin_novedades=sin_novedades, estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS,
-                           periodo_sugerido=periodo_anterior(), hoy=datetime.date.today(),
-                           form=form or {}, error_en=error_en,
+                           confidencialidad=CONFIDENCIALIDAD, novedades=novedades,
+                           sin_novedades=grilla["sin_novedades"], estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS,
+                           hoy=datetime.date.today(), form=form or {}, error_en=error_en,
                            ficha_mb=NOV.DOC.MAX_MB, inst=_institucion(), max_mb=MAX_BYTES // (1024 * 1024),
                            errores=errores if not error_en else None,
                            errores_bloque=errores if error_en else None), estado
@@ -933,27 +1067,66 @@ def empresa(token):
     return _pagina_empresa(token, actualizar=True)
 
 
-@portal_bp.route("/<token>/subir", methods=["POST"])
-def subir(token):
+# ── La cuota del mes: lo que carga la empresa ───────────────────────────────
+
+@portal_bp.route("/<token>/cuotas", methods=["POST"])
+def cuotas(token):
+    """Guarda las cuotas que cargó la empresa en la grilla (los que no están en su DDJJ)."""
+    cuotas_form, errores = leer_cuotas(request.form)
+    if errores:
+        return _pagina_empresa(token, errores, 422, form=request.form, error_en="cuotas")
+    conn = get_connection()
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            enlace = _enlace_o_404(cur, token)
+            if falta_esquema_manual(cur):
+                raise ErrorPresentacion("Por ahora las cuotas no se pueden cargar por acá: avisen al sindicato.")
+            r = guardar_cuotas(cur, enlace["cuit"], periodo_anterior(), cuotas_form, "empresa", enlace["id"],
+                               None, request.remote_addr)
+        conn.commit()
+    except ErrorPresentacion as e:
+        conn.rollback()
+        return _pagina_empresa(token, e.lista(), 422, form=request.form, error_en="cuotas")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    liq = r["liquidacion"]
+    flash("Cuotas guardadas." + (f" La cuota del mes es $ {_pesos(liq['importe'])}." if liq else ""))
+    return redirect(url_for("portal.empresa", token=token) + "#cuota")
+
+
+@portal_bp.route("/<token>/completar", methods=["POST"])
+def completar(token):
+    """Completa las cuotas que faltan con el archivo del Libro de Sueldos Digital."""
     archivo = request.files.get("archivo")
     conn = get_connection()
     try:
         conn.begin()
         with conn.cursor() as cur:
             enlace = _enlace_o_404(cur, token)
+            if falta_esquema_manual(cur):
+                raise ErrorPresentacion("Por ahora las cuotas no se pueden cargar por acá: avisen al sindicato.")
             contenido = archivo.read(MAX_BYTES + 1) if archivo else b""
-            id_pres = guardar_borrador(cur, contenido, archivo.filename if archivo else "", "empresa",
-                                       enlace["cuit"], enlace["id"], None, request.remote_addr)
+            r = completar_con_archivo(cur, enlace["cuit"], periodo_anterior(), contenido,
+                                      archivo.filename if archivo else "", "empresa", enlace["id"], None,
+                                      request.remote_addr)
         conn.commit()
     except ErrorPresentacion as e:
         conn.rollback()
-        return _pagina_empresa(token, e.lista(), 422, error_en="archivo")
+        return _pagina_empresa(token, e.lista(), 422, error_en="cuotas")
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-    return redirect(url_for("portal.presentacion", token=token, id_pres=id_pres))
+    texto = f"Con el archivo se completaron {r['del_archivo']} cuota(s)."
+    if r["faltan"]:
+        texto += f" {r['faltan']} afiliado(s) no están en el archivo: carguen su cuota a mano."
+    flash(texto if not r["faltan"] else "!" + texto)
+    return redirect(url_for("portal.empresa", token=token) + "#cuota")
 
 
 # ── Nómina: altas y bajas (fisca_novedades.py) ──────────────────────────────
@@ -986,7 +1159,7 @@ def alta(token):
         raise
     finally:
         conn.close()
-    flash("Alta informada. El sindicato la revisa; mientras tanto la cuota del mes ya la incluye desde su fecha.")
+    flash("Alta informada. El sindicato la revisa; mientras tanto, carguen su cuota del mes en la grilla.")
     return redirect(url_for("portal.empresa", token=token) + "#novedades")
 
 
@@ -1012,7 +1185,7 @@ def baja(token):
     finally:
         conn.close()
     flash("Baja informada. El sindicato la revisa: hasta que la apruebe, la cuota del mes lo sigue incluyendo.")
-    return redirect(url_for("portal.empresa", token=token) + "#novedades")
+    return redirect(url_for("portal.empresa", token=token) + "#cuota")
 
 
 @portal_bp.route("/<token>/novedad/<int:id_nov>/retirar", methods=["POST"])
@@ -1025,57 +1198,9 @@ def retirar_novedad(token, id_nov):
     return redirect(url_for("portal.empresa", token=token) + "#novedades")
 
 
-# ── Cuota cargada a mano, sin el archivo ────────────────────────────────────
-
-def _cuotas_previas(cur, cuit: str, periodo: str) -> dict:
-    """Lo último que se cargó a mano para ese mes (el borrador o lo presentado),
-    para no volver a escribirlo."""
-    cur.execute("""SELECT id FROM fisca_lsd_presentacion
-                    WHERE cuit = %s AND periodo = %s AND carga = 'manual' AND estado IN ('borrador', 'presentada')
-                    ORDER BY estado = 'borrador' DESC, id DESC LIMIT 1""", (cuit, periodo))
-    f = cur.fetchone()
-    return cuotas_de(cur, f["id"]) if f else {}
-
-
-@portal_bp.route("/<token>/manual", methods=["GET", "POST"])
-def manual(token):
-    """La planilla para cargar a mano la cuota del mes de cada uno: la nómina del
-    período y las altas informadas. Guardarla la deja sin presentar, como un archivo."""
-    periodo = FL.periodo_valido(request.values.get("periodo"))
-    errores, rems = [], {}
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            enlace = _enlace_o_404(cur, token)
-            if falta_esquema_manual(cur):
-                flash("!Por ahora la cuota no se puede cargar a mano: avisen al sindicato o suban el archivo.")
-                return redirect(url_for("portal.empresa", token=token))
-            if not periodo:
-                flash("!Elijan el mes de la cuota.")
-                return redirect(url_for("portal.empresa", token=token))
-            if request.method == "POST":
-                rems, errores = leer_cuotas(request.form)
-                if not errores:
-                    try:
-                        conn.begin()
-                        id_pres = guardar_borrador_manual(cur, enlace["cuit"], periodo, rems, "empresa",
-                                                          enlace["id"], None, request.remote_addr)
-                        conn.commit()
-                        return redirect(url_for("portal.presentacion", token=token, id_pres=id_pres))
-                    except ErrorPresentacion as e:
-                        conn.rollback()
-                        errores = e.lista()
-            else:
-                rems = _cuotas_previas(cur, enlace["cuit"], periodo)
-            plan = calcular_manual(cur, enlace["cuit"], periodo, rems)
-    textos = {k[6:]: v for k, v in request.form.items() if k.startswith("cuota_")} if request.method == "POST" else {}
-    return render_template("portal/manual.html", enlace=enlace, token=token, plan=plan, periodo=periodo,
-                           textos=textos, errores=errores, fuentes=FL.FUENTES, fuente_tipo=FL.FUENTE_TIPO,
-                           confidencialidad=CONFIDENCIALIDAD, inst=_institucion()), (422 if errores else 200)
-
-
 def falta_esquema_manual(cur) -> bool:
     """Sin la columna `carga` o sin la `cuota` de fisca_lsd_manual
-    (sql/fisca_lsd_manual_cuota_20261204.sql) la carga a mano no se ofrece."""
+    (sql/fisca_lsd_manual_cuota_20261204.sql) la empresa no puede cargar cuotas."""
     cur.execute("""SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE()
                       AND ((table_name = 'fisca_lsd_presentacion' AND column_name = 'carga')
                         OR (table_name = 'fisca_lsd_manual' AND column_name = 'cuota'))""")
@@ -1099,66 +1224,6 @@ def _pdf_en_linea(buf: io.BytesIO, nombre: str):
     respuesta = send_file(buf, mimetype="application/pdf", as_attachment=False, download_name=nombre)
     respuesta.headers["Cache-Control"] = "no-store"
     return respuesta
-
-
-@portal_bp.route("/<token>/presentacion/<int:id_pres>")
-def presentacion(token, id_pres):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            enlace = _enlace_o_404(cur, token)
-            pres = leer_presentacion(cur, id_pres, enlace["cuit"])
-            if not pres:
-                abort(404)
-            plan = planilla_de(cur, pres)
-    return render_template("portal/presentacion.html", enlace=enlace, token=token, pres=pres, plan=plan,
-                           confidencialidad=CONFIDENCIALIDAD,
-                           estados=ESTADOS, fuentes=FL.FUENTES, fuente_tipo=FL.FUENTE_TIPO, inst=_institucion())
-
-
-@portal_bp.route("/<token>/presentacion/<int:id_pres>/confirmar", methods=["POST"])
-def confirmar(token, id_pres):
-    conn = get_connection()
-    try:
-        conn.begin()
-        with conn.cursor() as cur:
-            enlace = _enlace_o_404(cur, token)
-            r = presentar(cur, id_pres, None, enlace["cuit"])
-        conn.commit()
-        flash(f"Presentada la cuota sindical {r['periodo'][:4]}-{r['periodo'][4:]}: {r['afiliados']} afiliado(s), "
-              f"$ {_pesos(r['importe'])} a pagar hasta el {r['vencimiento']:%d/%m/%Y}.")
-    except ErrorPresentacion as e:
-        conn.rollback()
-        flash("!" + str(e))
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-    return redirect(url_for("portal.presentacion", token=token, id_pres=id_pres))
-
-
-@portal_bp.route("/<token>/presentacion/<int:id_pres>/descartar", methods=["POST"])
-def descartar_portal(token, id_pres):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            enlace = _enlace_o_404(cur, token)
-            if descartar(cur, id_pres, enlace["cuit"]):
-                flash("Se descartó el archivo: no se presentó nada.")
-    return redirect(url_for("portal.empresa", token=token))
-
-
-@portal_bp.route("/<token>/presentacion/<int:id_pres>/planilla.xlsx")
-def planilla_portal(token, id_pres):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            enlace = _enlace_o_404(cur, token)
-            pres = leer_presentacion(cur, id_pres, enlace["cuit"])
-            if not pres:
-                abort(404)
-            plan = planilla_de(cur, pres)
-    return send_file(io.BytesIO(planilla_xlsx(pres, plan, _institucion(), portal=True)), as_attachment=True,
-                     download_name=_nombre_planilla(pres),
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
