@@ -55,6 +55,18 @@ QUÉ HACE CON EL ARCHIVO
    aportes del art. 38 de la Ley 23.551 (CUIT, período y empresa en la fila 3;
    un renglón por afiliado desde la 5), el que lee Importar Cuotas.
 
+LA CUOTA SEGÚN LA DDJJ DE OSEDA (pedido del 04/12/2026: «que AEDA lea las
+DDJJ de OSEDA y cuando el empleador entra al link vea las cuotas según su DDJJ
+presentada»). Al entrar, el sistema lee la DDJJ de OSEDA del CUIT de los
+últimos 12 meses y liquida con ella los meses que faltan o cambiaron
+(fisca_liquidacion.liquidar_cuit, la regla de «Liquidar»). La página muestra
+la cuota de cada mes con lo pagado (los recibos aplicados) y el saldo
+(`cuotas_empresa`), y /empresas/<token>/cuota/<período> el detalle por
+afiliado. A la empresa no se le muestra la remuneración: solo la cuota (como en
+la carga a mano). Sin Railway, se muestra lo ya liquidado, con un aviso.
+Presentar el archivo o cargar a mano sigue igual y, para ese mes, reemplaza a
+la DDJJ (los afiliados con otra obra social no están en la DDJJ de OSEDA).
+
 ADENTRO
 Fiscalización de Cuotas → Presentaciones LSD (/fiscalizacion/lsd, menú 7): lo
 presentado, con su planilla y el archivo original; subir un archivo por una
@@ -78,6 +90,7 @@ from flask import (Blueprint, abort, flash, redirect, render_template, request, 
 
 import almacenamiento
 import contable_oseda
+import fisca_aplicaciones as FA
 import fisca_intereses as FI
 import fisca_liquidacion as FL
 import fisca_novedades as NOV
@@ -764,6 +777,112 @@ def datos_empleador(cur, empresa: dict) -> dict:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# La cuota de cada mes según la DDJJ de OSEDA (pedido del 04/12/2026)
+# ─────────────────────────────────────────────────────────────────────────────
+
+#: De dónde sale la cuota del mes, con las palabras de la empresa.
+ORIGENES_CUOTA = {"ddjj": ("Su DDJJ de OSEDA", "info"), "lsd": ("Presentada por ustedes", "ok"),
+                  "aeda": ("Liquidación anterior", "neutro"), "nomina": ("Nómina", "neutro")}
+#: De dónde sale la cuota de cada afiliado (fisca_liquidacion.FUENTES), para la empresa.
+FUENTES_PORTAL = {"ddjj": ("En su DDJJ", "ok"), "escala": ("Por la escala del convenio", "naranja"),
+                  "sin_ddjj": ("No está en su DDJJ", "warn"), "lsd": ("En el archivo", "ok"),
+                  "sin_lsd": ("No está en el archivo", "warn"), "manual": ("Cargada a mano", "ok"),
+                  "alta": ("Alta informada", "info"), "aeda": ("Liquidación anterior", "neutro"),
+                  "nomina": ("Nómina", "neutro")}
+TOLERANCIA_SALDO = Decimal("0.01")
+
+
+def actualizar_con_ddjj(conn, cuit: str) -> dict:
+    """Liquida con la DDJJ de OSEDA los últimos meses del CUIT
+    (FL.liquidar_cuit), en su propia transacción. Nunca corta la página: si
+    Railway no responde o algo falla, devuelve el aviso y se muestra lo que ya
+    estaba liquidado. {"con_ddjj": [...], "liquidados": [...], "aviso": str|None}"""
+    import logging
+    hoy = datetime.date.today()
+    nota = f"Liquidada con su DDJJ de OSEDA al entrar la empresa por su enlace el {hoy:%d/%m/%Y}."
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            r = FL.liquidar_cuit(cur, cuit, nota=nota)
+        conn.commit()
+        return {**r, "aviso": None}
+    except FL.ErrorLiquidacion as e:
+        conn.rollback()
+        logging.getLogger(__name__).warning("Enlace %s: sin la DDJJ de OSEDA: %s", cuit, e)
+        aviso = "En este momento no pudimos consultar su DDJJ de OSEDA: se muestran las cuotas ya calculadas."
+    except Exception:            # noqa: BLE001 — la página se muestra igual, con lo ya liquidado
+        conn.rollback()
+        logging.getLogger(__name__).exception("Enlace %s: no se pudo liquidar con la DDJJ de OSEDA", cuit)
+        aviso = "No pudimos actualizar las cuotas con su DDJJ de OSEDA: se muestran las ya calculadas."
+    return {"con_ddjj": [], "liquidados": [], "aviso": aviso}
+
+
+def estado_cuota(c: dict, hoy: datetime.date | None = None) -> tuple[str, str]:
+    """(texto, tipo) de la cuota de un mes para la empresa, por el saldo y el vencimiento."""
+    hoy = hoy or datetime.date.today()
+    if c["importe"] <= 0:
+        return "Sin cuota", "neutro"
+    if c["saldo"] <= TOLERANCIA_SALDO:
+        return "Pagada", "ok"
+    vencida = bool(c.get("vencimiento") and c["vencimiento"] < hoy)
+    if c["aplicado"] > 0:
+        return ("Pago parcial, vencida", "danger") if vencida else ("Pago parcial", "warn")
+    return ("Vencida", "danger") if vencida else ("A pagar", "info")
+
+
+def cuotas_empresa(cur, cuit: str, hoy: datetime.date | None = None) -> dict:
+    """Las cuotas del CUIT para su enlace: las de los últimos meses
+    (FL.periodos_enlace) y las más viejas que deben algo, de la más nueva a la
+    más vieja, con lo pagado (lo aplicado de sus recibos), el saldo y el estado.
+    {"cuotas": [...], "deuda", "vencido", "falta_esquema"}"""
+    hoy = hoy or datetime.date.today()
+    if FA.falta_esquema(cur):
+        return {"cuotas": [], "deuda": Decimal("0"), "vencido": Decimal("0"), "alicuota": None,
+                "falta_esquema": True}
+    desde = FL.periodos_enlace(hoy)[0]
+    cuotas = [l for l in FA.liquidaciones_de(cur, cuit)
+              if str(l["periodo"]) >= desde or l["saldo"] > TOLERANCIA_SALDO]
+    cuentas = {}
+    if cuotas:
+        marcas = ",".join(["%s"] * len(cuotas))
+        cur.execute(f"""SELECT id_liquidacion, SUM(fuente = 'escala') AS escala,
+                               SUM(fuente IN ('sin_ddjj', 'sin_lsd')) AS sin_base
+                          FROM fisca_liquidacion_detalle WHERE id_liquidacion IN ({marcas})
+                         GROUP BY id_liquidacion""", [c["id"] for c in cuotas])
+        cuentas = {f["id_liquidacion"]: f for f in cur.fetchall()}
+    for c in cuotas:
+        f = cuentas.get(c["id"], {})
+        c["escala"], c["sin_base"] = int(f.get("escala") or 0), int(f.get("sin_base") or 0)
+        c["estado_txt"], c["estado_tipo"] = estado_cuota(c, hoy)
+    deben = [c for c in cuotas if c["saldo"] > TOLERANCIA_SALDO]
+    return {"cuotas": sorted(cuotas, key=lambda c: str(c["periodo"]), reverse=True),
+            "deuda": sum((c["saldo"] for c in deben), Decimal("0")),
+            "vencido": sum((c["saldo"] for c in deben if c["estado_tipo"] == "danger"), Decimal("0")),
+            "alicuota": FL.parametros(cur)["alicuota"], "falta_esquema": False}
+
+
+def cuota_del_mes(cur, cuit: str, periodo: str) -> dict | None:
+    """La cuota vigente de un mes, para el detalle del enlace: la liquidación
+    con lo pagado y el saldo, los afiliados (sin la remuneración) y los
+    recibos aplicados."""
+    if FA.falta_esquema(cur):
+        return None
+    liq = next((l for l in FA.liquidaciones_de(cur, cuit) if str(l["periodo"]) == periodo), None)
+    if not liq:
+        return None
+    liq["estado_txt"], liq["estado_tipo"] = estado_cuota(liq)
+    cur.execute("""SELECT d.cuil, COALESCE(d.apellido_nombres, a.apellido_nombres) AS nombre, d.fuente, d.activo,
+                          d.antiguedad, d.cuota
+                     FROM fisca_liquidacion_detalle d
+                     LEFT JOIN p_afiliados a ON a.id_afiliado = d.id_afiliado
+                    WHERE d.id_liquidacion = %s
+                    ORDER BY d.fuente IN ('sin_ddjj', 'sin_lsd', 'escala'), nombre, d.cuil""", (liq["id"],))
+    lineas = cur.fetchall()
+    pagos = [a for a in FA.aplicaciones_de(cur, cuit) if a["id_liquidacion"] == liq["id"] and not a["muerta"]]
+    return {"liq": liq, "lineas": lineas, "pagos": pagos}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Portal de la empresa (sin sesión: el enlace es la credencial)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -808,19 +927,25 @@ def periodo_anterior(hoy: datetime.date | None = None) -> str:
 
 
 def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 200, form=None,
-                    error_en: str | None = None):
+                    error_en: str | None = None, actualizar: bool = False):
     """La página de la empresa. `error_en`: el bloque al que va el error (alta,
-    baja, archivo) para mostrarlo ahí y no arriba de todo."""
+    baja, archivo) para mostrarlo ahí y no arriba de todo. `actualizar`: antes
+    de mostrar las cuotas, liquidarlas con la DDJJ de OSEDA (al entrar, no al
+    volver a mostrar la página con un error)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             enlace = _enlace_o_404(cur, token)
+        ddjj = actualizar_con_ddjj(conn, enlace["cuit"]) if actualizar else None
+        with conn.cursor() as cur:
             cur.execute("UPDATE fisca_enlace_empresa SET ultimo_uso = NOW(), usos = usos + 1 WHERE id = %s",
                         (enlace["id"],))
+            cuotas = cuotas_empresa(cur, enlace["cuit"])
             lista = presentaciones(cur, cuit=enlace["cuit"], limite=60)
             sin_novedades = NOV.falta_esquema(cur)
             nomina = NOV.nomina(cur, enlace["cuit"])
             novedades = [] if sin_novedades else NOV.novedades(cur, cuit=enlace["cuit"], limite=60)
     return render_template("portal/empresa.html", enlace=enlace, token=token, lista=lista, estados=ESTADOS,
+                           cuotas=cuotas, ddjj=ddjj, origenes_cuota=ORIGENES_CUOTA,
                            confidencialidad=CONFIDENCIALIDAD, nomina=nomina, novedades=novedades,
                            sin_novedades=sin_novedades, estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS,
                            periodo_sugerido=periodo_anterior(), hoy=datetime.date.today(),
@@ -832,7 +957,7 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
 
 @portal_bp.route("/<token>")
 def empresa(token):
-    return _pagina_empresa(token)
+    return _pagina_empresa(token, actualizar=True)
 
 
 @portal_bp.route("/<token>/subir", methods=["POST"])
@@ -982,6 +1107,22 @@ def falta_esquema_manual(cur) -> bool:
                       AND ((table_name = 'fisca_lsd_presentacion' AND column_name = 'carga')
                         OR (table_name = 'fisca_lsd_manual' AND column_name = 'cuota'))""")
     return (cur.fetchone() or {}).get("n", 0) < 2
+
+
+@portal_bp.route("/<token>/cuota/<periodo>")
+def cuota(token, periodo):
+    """La cuota de un mes: de dónde sale, los afiliados con su cuota y los pagos."""
+    per = FL.periodo_valido(periodo)
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            enlace = _enlace_o_404(cur, token)
+            datos = cuota_del_mes(cur, enlace["cuit"], per) if per else None
+    if not datos:
+        flash("!Ese mes no tiene cuota calculada.")
+        return redirect(url_for("portal.empresa", token=token) + "#cuotas")
+    return render_template("portal/cuota.html", enlace=enlace, token=token, periodo=per, **datos,
+                           origenes_cuota=ORIGENES_CUOTA, fuentes=FUENTES_PORTAL,
+                           confidencialidad=CONFIDENCIALIDAD, inst=_institucion())
 
 
 @portal_bp.route("/<token>/instructivo.pdf")

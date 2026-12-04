@@ -68,7 +68,7 @@ TIPOS_BLOQUE = {"texto", "lista", "pasos", "campos", "criterio", "aviso"}
 #: manual, lo marca tests/test_ayuda.py.
 SIN_AYUDA = {
     "static", "login", "logout", "estilos", "ayuda.indice", "ayuda.manual",
-    "portal.empresa", "portal.presentacion", "portal.planilla_portal", "portal.manual",
+    "portal.empresa", "portal.presentacion", "portal.planilla_portal", "portal.manual", "portal.cuota",
     "institucion.logo", "contactos.abm_areas",
     # El instructivo de las empresas, en PDF (instructivo_empresa.py).
     "portal.instructivo", "fisca_lsd.instructivo_interno",

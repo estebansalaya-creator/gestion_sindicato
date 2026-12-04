@@ -133,7 +133,9 @@ SECCIONES = [
     "<b>Liquidar de nuevo</b> rehace el detalle con lo que dice hoy la DDJJ y anula, con una nota, la "
     "de un empleador que se quedó sin afiliados. Lo que una empresa presentó con su <b>Libro de "
     "Sueldos Digital no se pisa</b>: manda su archivo. Lo cobrado aplicado a una cuota sigue a la "
-    "cuota aunque se reliquide."},
+    "cuota aunque se reliquide. Además, <b>cuando una empresa entra por su enlace</b> se liquida ella "
+    "sola con su DDJJ de los últimos 12 meses: los meses que faltaban o cambiaron (por ejemplo, el mes "
+    "recién presentado). Esas liquidaciones dicen en Observaciones que se hicieron al entrar la empresa."},
    {"tipo": "aviso", "html":
     "«Sin DDJJ» es no estar en la DDJJ de <b>OSEDA</b>: un afiliado con otra obra social no figura "
     "ahí aunque su empleador le retenga la cuota. Y el último período suele tener la DDJJ incompleta: "
@@ -156,8 +158,12 @@ SECCIONES = [
    {"tipo": "pasos", "items": [
      "En Empleadores, solapa <b>Cuota sindical</b>, se genera el <b>enlace personal</b> de la empresa "
      "y se le manda por correo (ver el manual de Empleadores).",
-     "La empresa entra con su enlace, sube el archivo del período —o, si no lo tiene, <b>carga a mano</b> "
-     "la remuneración de cada afiliado de su nómina— y revisa la planilla.",
+     "Al entrar con su enlace, la empresa ve la <b>cuota de cada mes calculada con su DDJJ de OSEDA</b>, "
+     "con lo pagado y el saldo: el sistema liquida en ese momento los meses que faltan (ver abajo). Si "
+     "con eso está bien, no tiene que presentar nada.",
+     "Si algún afiliado no está en su DDJJ de OSEDA (tiene otra obra social) o quiere corregir un mes, "
+     "sube el archivo del período —o, si no lo tiene, <b>carga a mano</b> la cuota de cada afiliado de "
+     "su nómina— y revisa la planilla.",
      "La empresa la <b>presenta</b>: la planilla pasa a ser la liquidación del período, con origen "
      "«Presentada por la empresa».",
      "Acá se ve la presentación, se controla contra la DDJJ y, si hace falta, se anula.",
@@ -177,6 +183,13 @@ SECCIONES = [
       "su nómina en el período (y de las altas que informó); la remuneración se calcula por la cuota "
       "(cuota × 100 / alícuota) y se ve solo acá adentro: en su enlace la empresa no la ve. En la lista "
       "dice «A mano»; el control contra la DDJJ de OSEDA es el mismo."),
+     ("Cuota según la DDJJ", "Lo primero que ve la empresa en su enlace: cada mes de los últimos 12 (y "
+      "los anteriores con saldo) con de dónde sale la cuota, los afiliados, el vencimiento, lo pagado con "
+      "recibos y el saldo. Al entrar, el sistema lee su DDJJ de OSEDA y liquida los meses en que la "
+      "presentó y la liquidación falta o cambió, con la misma regla que <b>Liquidar</b>; lo que la "
+      "empresa presentó no se toca. El ojo abre el mes con cada afiliado y su cuota (sin la "
+      "remuneración) y los recibos que lo pagan. Si la base de OSEDA no responde, ve lo ya liquidado "
+      "con un aviso."),
      ("Instructivo de las empresas", "El PDF que la empresa abre desde el botón <b>Instructivo</b> de "
       "su enlace: cómo presentar, la nómina, las altas y bajas, la cuenta donde se paga la cuota y el "
       "contacto. Los datos de pago y de contacto salen de Datos del Sindicato el día que se abre."),

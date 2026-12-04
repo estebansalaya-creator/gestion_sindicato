@@ -2,7 +2,7 @@
 
 ## Qué es este enlace
 
-Con este enlace la empresa presenta todos los meses la cuota sindical de {sigla} y mantiene al día la nómina de sus afiliados. Se entra sin usuario ni clave: el enlace es la llave.
+Con este enlace la empresa ve la cuota sindical de {sigla} de cada mes, calculada con la DDJJ que presenta a ARCA, y mantiene al día la nómina de sus afiliados. Si hace falta, también presenta la cuota de un mes con su Libro de Sueldos Digital o la carga a mano. Se entra sin usuario ni clave: el enlace es la llave.
 
 - **Es personal de la empresa.** Úsenlo solo las personas a cargo de la liquidación de sueldos; no lo reenvíen ni lo publiquen.
 - **Es el mismo todos los meses.** Guárdenlo en favoritos.
@@ -17,15 +17,26 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 | Bloque | Para qué sirve |
 | --- | --- |
 | Pago de la cuota y consultas | La cuenta donde se paga la cuota y a quién consultar. |
+| Cuota sindical de cada mes | La cuota de cada mes calculada con su DDJJ, lo pagado y el saldo. |
 | Presentar la cuota sindical de un mes | Subir el archivo del Libro de Sueldos Digital o cargar la cuota de cada afiliado a mano. |
 | Nómina | Ver qué afiliados tiene el sindicato trabajando en la empresa e informar una baja. |
 | Informar un alta | Agregar a un afiliado que no figura en la nómina, con su ficha de afiliación. |
 | Altas y bajas informadas | Seguir el estado de lo que informaron: en revisión, aprobada o rechazada. |
 | Presentaciones | Ver lo presentado cada mes y descargar la planilla en Excel. |
 
+## La cuota de cada mes, según su DDJJ
+
+La cuota sindical de cada mes se calcula sola con la declaración jurada (F.931) que la empresa presenta a ARCA: la Remuneración imponible 5 de cada afiliado por la alícuota del sindicato (hoy {alicuota}). Aparece en el bloque **Cuota sindical de cada mes** cuando la obra social OSEDA recibe la DDJJ, unos días después de presentarla.
+
+- Cada renglón es un mes: de dónde sale la cuota, cuántos afiliados, el importe, el vencimiento, lo pagado y el saldo. Arriba figuran el saldo a pagar y lo vencido.
+- El ojo abre el mes: cada afiliado con su cuota y los pagos que la cancelan. No se muestran las remuneraciones.
+- «Pagado» es lo que el sindicato ya registró con sus recibos. Un pago reciente aparece cuando se emite el recibo.
+- **Si la cuota está bien, no tienen que presentar nada:** solo pagarla (ver «Cómo pagar la cuota»).
+- **Afiliados con otra obra social** no figuran en la DDJJ que recibe OSEDA: se calculan con el sueldo de la escala del convenio según su antigüedad («Por la escala del convenio»). Si quieren que se tome lo que cobraron, presenten ese mes con el archivo o carguen la cuota a mano, como se explica abajo. Lo que presenten reemplaza a la DDJJ en ese mes.
+
 ## Presentar la cuota con el archivo del Libro de Sueldos Digital
 
-Es la forma recomendada: el sistema arma solo la planilla con el archivo que la empresa ya le presenta a ARCA.
+Si tienen que presentar un mes, es la forma recomendada: el sistema arma solo la planilla con el archivo que la empresa ya le presenta a ARCA.
 
 1. En su sistema de sueldos, generen el archivo de liquidación del mes para ARCA: el `.txt` de «Liquidación de SyJ – DJ F931».
 2. En el bloque **Presentar la cuota sindical de un mes**, elijan ese archivo y toquen **Leer el archivo**.
@@ -70,7 +81,7 @@ La planilla tiene un renglón por afiliado con su cuota, a la alícuota del sind
 
 ## Cómo pagar la cuota
 
-La cuota se paga por transferencia o depósito en la cuenta del sindicato. El importe y el vencimiento figuran en la planilla presentada: la cuota vence el mismo día que el F.931 de la empresa, según la terminación de su CUIT.
+La cuota se paga por transferencia o depósito en la cuenta del sindicato. El importe y el vencimiento de cada mes figuran en el bloque **Cuota sindical de cada mes** (y en la planilla, si presentaron el mes): la cuota vence el mismo día que el F.931 de la empresa, según la terminación de su CUIT.
 
 [[pago]]
 

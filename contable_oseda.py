@@ -143,6 +143,31 @@ def declarantes_por_cuil(cuiles) -> dict[str, dict[str, str]]:
         cn.close()
 
 
+def ddjj_de_cuit(cuit: str, periodos) -> list[dict]:
+    """
+    La DDJJ de OSEDA que presentó un empleador en esos períodos (AAAAMM), con
+    todos sus empleados, afiliados al gremio o no: [{"cuit", "cuil", "periodo",
+    "rem5"}]. Un período sin filas es un período en que no la presentó (o
+    OSEDA todavía no la recibió). La usa el enlace de la empresa
+    (fisca_liquidacion.liquidar_cuit): una consulta por el índice del CUIT.
+    """
+    periodos = sorted({str(p) for p in periodos if p})
+    if not periodos or not cuit:
+        return []
+    marcas = ",".join(["%s"] * len(periodos))
+    cn = _conexion()
+    try:
+        with cn.cursor() as cur:
+            cur.execute(f"""SELECT cuit, cuil, periodo, rem5 FROM f_ddjj_procesada
+                             WHERE codosoc = %s AND cuit = %s AND periodo IN ({marcas})""",
+                        [CODOSOC_OSEDA, str(cuit), *periodos])
+            return cur.fetchall()
+    except pymysql.MySQLError as e:
+        raise ContableNoDisponible(f"Error al leer las DDJJ en contable: {e}") from e
+    finally:
+        cn.close()
+
+
 def ddjj_del_periodo(periodo: str, cuiles) -> list[dict]:
     """Las DDJJ de OSEDA de un período: la usa la liquidación de cuota sindical."""
     return ddjj_de_cuiles([periodo], cuiles)

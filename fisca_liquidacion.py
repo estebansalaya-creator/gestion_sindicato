@@ -59,6 +59,9 @@ Se liquida un período o un rango (`generar_rango`: las DDJJ de todo el rango se
 leen de Railway de una vez, cada período se graba en su transacción). Volver a
 liquidar rehace el detalle de cada empleador con lo que hay hoy y anula la
 liquidación de un empleador que se quedó sin base, con la nota.
+Además, cuando una empresa entra por su enlace se liquida ella sola con su DDJJ de
+los últimos 12 meses (`liquidar_cuit`, pedido del 04/12/2026): así ve la cuota del
+mes apenas OSEDA recibe la DDJJ, sin esperar a que se liquide el período entero.
 
 LO DE AEDA (cambiado el 12/11/2026): se reliquida por DDJJ como lo demás
 (pedido: «todos los períodos desde 202401»). La liquidación de AEDA no se pierde
@@ -408,13 +411,14 @@ def _aeda(ya: dict, hoy: datetime.date) -> dict | None:
 
 
 def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = None,
-            solo_cuit: str | None = None) -> dict:
+            solo_cuit: str | None = None, nota_extra: str | None = None) -> dict:
     """Liquida (o reliquida) el período. Devuelve los contadores para la pantalla.
 
     Lo que la empresa presentó con su Libro de Sueldos Digital (origen «lsd»,
     fisca_lsd.py) no se toca: manda el archivo (cuenta en «por_lsd»). Con
     `solo_cuit` liquida únicamente ese empleador: lo usa fisca_lsd al anular
-    una presentación, para que vuelva a la DDJJ.
+    una presentación, para que vuelva a la DDJJ, y `liquidar_cuit` (el enlace
+    de la empresa). `nota_extra` va al final de las observaciones.
     """
     calculo = calculo or calcular(cur, periodo)
     if solo_cuit:
@@ -425,9 +429,11 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
     r = {"periodo": periodo, "nuevas": 0, "reliquidadas": 0, "iguales": 0, "de_aeda": 0, "anuladas": 0,
          "en_cero": 0, "por_lsd": 0, "importe": Decimal("0")}
 
+    # Con `solo_cuit` se bloquea solo la fila de ese empleador, no el período entero.
     cur.execute("""SELECT id, cuit, origen, estado, importe, afiliados, afiliados_activos, activos_con_ddjj,
                           observaciones, aeda_importe, aeda_afiliados, id_aeda
-                     FROM fisca_liquidacion WHERE periodo = %s FOR UPDATE""", (periodo,))
+                     FROM fisca_liquidacion WHERE periodo = %s""" + (" AND cuit = %s" if solo_cuit else "")
+                + " FOR UPDATE", (periodo, solo_cuit) if solo_cuit else (periodo,))
     existentes = {f["cuit"]: f for f in cur.fetchall() if not solo_cuit or f["cuit"] == solo_cuit}
     # Las presentadas con el Libro de Sueldos Digital quedan como están.
     por_lsd = {c for c, f in existentes.items() if f["origen"] == "lsd" and f["estado"] == "vigente"}
@@ -439,7 +445,7 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
         vto = cal.vencimiento(cuit, periodo)
         ya = existentes.get(cuit)
         aeda = _aeda(ya, hoy) if ya else None
-        nota = _nota(e, aeda)
+        nota = " ".join(x for x in (_nota(e, aeda), nota_extra) if x)[:500] or None
         if ya:
             iguales = (ya["estado"] == "vigente" and ya["origen"] == "ddjj"
                        and Decimal(str(ya["importe"])) == e["importe"] and ya["afiliados"] == e["afiliados"]
@@ -492,6 +498,89 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
                     (id_usuario, (texto + (" " + aeda["texto"] if aeda else ""))[:500],
                      aeda and aeda["importe"], aeda and aeda["afiliados"], aeda and aeda["id"], ya["id"]))
         r["anuladas"] += 1
+    return r
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Un empleador con su DDJJ: el enlace de la empresa (pedido del 04/12/2026)
+# ─────────────────────────────────────────────────────────────────────────────
+# «Que AEDA lea las DDJJ de OSEDA y cuando el empleador entra al link vea las
+# cuotas según su DDJJ presentada.» Al entrar la empresa por su enlace
+# (fisca_lsd.empresa) se lee su DDJJ de OSEDA de los últimos MESES_ENLACE meses
+# cerrados y se liquida con ella, con la misma regla que «Liquidar» (armar +
+# generar), cada mes en que la presentó y la liquidación falta o cambió (una
+# DDJJ nueva o rectificada, el padrón). Lo que la empresa presentó con su
+# archivo o a mano (origen «lsd») no se toca: manda lo presentado. Los meses
+# sin DDJJ de ese CUIT quedan como están: el mes en curso se liquida cuando
+# OSEDA recibe la DDJJ, y lo viejo sin DDJJ ya lo liquidó «Liquidar» (por la
+# escala, si hay activos). Lo de los demás empleadores no se toca.
+
+MESES_ENLACE = 12
+
+
+def periodos_enlace(hoy: datetime.date | None = None, meses: int = MESES_ENLACE) -> list[str]:
+    """Los últimos `meses` períodos cerrados, del más viejo al mes anterior a hoy."""
+    hoy = hoy or datetime.date.today()
+    fin = hoy.year * 12 + hoy.month - 2                  # el mes anterior
+    return [f"{m // 12:04d}{m % 12 + 1:02d}" for m in range(fin - meses + 1, fin + 1)]
+
+
+def hay_que_liquidar(ya: dict | None, e: dict | None) -> bool:
+    """¿La liquidación guardada (`ya`, None si no hay) no es la que da la DDJJ
+    de hoy (`e`, lo que arma `armar` para ese CUIT; None si no hay nada que
+    liquidar)? Lo presentado por la empresa (origen «lsd» vigente) nunca."""
+    if ya and ya["estado"] == "vigente" and ya["origen"] == "lsd":
+        return False
+    if not ya or ya["estado"] != "vigente":
+        return e is not None                              # nueva (o vuelve a estar vigente)
+    if e is None:
+        return True                                       # se quedó sin base: se anula, como en «Liquidar»
+    return (ya["origen"] != "ddjj" or Decimal(str(ya["importe"])) != e["importe"]
+            or ya["afiliados"] != e["afiliados"] or ya["afiliados_activos"] != e["activos"]
+            or ya["activos_con_ddjj"] != e["con_ddjj"])
+
+
+def liquidar_cuit(cur, cuit: str, periodos: list[str] | None = None, id_usuario: int | None = None,
+                  ddjj: list[dict] | None = None, nota: str | None = None) -> dict:
+    """
+    Liquida (o reliquida) con su DDJJ de OSEDA los `periodos` de un empleador
+    (por defecto, periodos_enlace) en que la presentó. No hace commit: lo hace
+    quien llama. Sin Railway levanta ErrorLiquidacion.
+
+    {"con_ddjj": [períodos con DDJJ], "liquidados": [...], "iguales": [...],
+     "por_lsd": [...]}
+    """
+    periodos = sorted(periodos or periodos_enlace())
+    if ddjj is None:
+        try:
+            ddjj = contable_oseda.ddjj_de_cuit(cuit, periodos)
+        except contable_oseda.ContableNoDisponible as e:
+            raise ErrorLiquidacion(f"No se pudo leer la DDJJ de OSEDA ({e}).") from e
+    por_periodo: dict[str, list] = defaultdict(list)
+    for f in ddjj:
+        if _digitos(f["cuit"]) == cuit and str(f["periodo"]) in periodos:
+            por_periodo[str(f["periodo"])].append(f)
+    r = {"con_ddjj": sorted(por_periodo), "liquidados": [], "iguales": [], "por_lsd": []}
+    if not por_periodo:
+        return r
+    marcas = ",".join(["%s"] * len(r["con_ddjj"]))
+    cur.execute(f"""SELECT id, periodo, origen, estado, importe, afiliados, afiliados_activos, activos_con_ddjj
+                      FROM fisca_liquidacion WHERE cuit = %s AND periodo IN ({marcas})""", [cuit, *r["con_ddjj"]])
+    existentes = {str(f["periodo"]): f for f in cur.fetchall()}
+    padron = leer_padron(cur, limites(r["con_ddjj"][0])[0], limites(r["con_ddjj"][-1])[1])
+    escalas = leer_escalas(cur)
+    par = parametros(cur)
+    for p in r["con_ddjj"]:
+        ya = existentes.get(p)
+        if ya and ya["estado"] == "vigente" and ya["origen"] == "lsd":
+            r["por_lsd"].append(p)
+            continue
+        calculo = {"empleadores": armar(p, padron, por_periodo[p], par["alicuota"], escalas), **par}
+        if not hay_que_liquidar(ya, calculo["empleadores"].get(cuit)):
+            r["iguales"].append(p)
+            continue
+        generar(cur, p, id_usuario, calculo, solo_cuit=cuit, nota_extra=nota)
+        r["liquidados"].append(p)
     return r
 
 
