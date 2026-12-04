@@ -797,9 +797,13 @@ el empleador completaba a mano («no era nada seguro»).
   empresa en la fila 3; renglones desde la 5), el que lee Importar Cuotas, más lo retenido y una observación.
 - **Carga a mano, sin el archivo** (pedido del 15/11/2026; `sql/fisca_novedades_empresa_20261115.sql`):
   `/empresas/<token>/manual?periodo=` muestra la nómina del período (activos del empleador, la regla de siempre) y las
-  altas pendientes que cuentan, con la remuneración a cargar (`armar_planilla_manual`, fuente **«manual»**; vacío =
-  cero; las altas, **«alta»**). Se guarda como borrador (`fisca_lsd_presentacion.carga = 'manual'`, sin archivo,
-  `archivo_nombre` = «Carga manual»; las remuneraciones en `fisca_lsd_manual`) y se revisa, corrige y presenta igual
+  altas pendientes que cuentan, con la **cuota** a cargar (`armar_planilla_manual`, fuente **«manual»**; vacío =
+  cero; las altas, **«alta»**). **La empresa carga la cuota, no la remuneración** (pedido del 04/12/2026, por
+  privacidad: `sql/fisca_lsd_manual_cuota_20261204.sql`): la remuneración se calcula (cuota × 100 / alícuota,
+  `_remuneracion_de_cuota`), se graba en la liquidación y se ve adentro (ficha, Excel interno, control contra la
+  DDJJ); **en el portal de la empresa no se muestra** (la planilla sin `interno` y el Excel con `portal=True`
+  esconden la columna en la carga a mano). Se guarda como borrador (`fisca_lsd_presentacion.carga = 'manual'`, sin archivo,
+  `archivo_nombre` = «Carga manual»; las cuotas en `fisca_lsd_manual.cuota`) y se revisa, corrige y presenta igual
   que el archivo (`plan_actual` elige). Origen de la liquidación: «lsd», que ahora se lee «Presentada por la
   empresa». El control contra la DDJJ de OSEDA es el mismo. Volver a cargar el mes trae lo último cargado.
 - **Nómina, altas y bajas de la empresa** (`fisca_novedades.py`, pedido del 15/11/2026): en su enlace la empresa ve

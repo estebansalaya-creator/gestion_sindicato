@@ -157,14 +157,18 @@ ok(plan2["no_afiliados"] == 1 and plan2["altas"] == 2 and plan2["importe"] == De
    "el alta ya no cuenta como no afiliado; el total la incluye")
 
 print("\nLa carga a mano")
-plan3 = L.armar_planilla_manual(CUIT, "202610", {A: Decimal("1000000"), C: Decimal("0"), E: Decimal("400000"),
+plan3 = L.armar_planilla_manual(CUIT, "202610", {A: Decimal("25000"), C: Decimal("0"), E: Decimal("10000"),
                                                   B: Decimal("999")}, padron, Decimal("2.50"), altas)
 por3 = {l["cuil"]: l for l in plan3["lineas"]}
 ok(set(por3) == {A, C, E, F}, "la nómina del período (no el de baja ni el sin relación) y las altas que cuentan")
-ok(por3[A]["fuente"] == "manual" and por3[A]["activo"] and por3[A]["cuota"] == Decimal("25000.00"), "lo cargado × 2,50 %")
+ok(por3[A]["fuente"] == "manual" and por3[A]["activo"] and por3[A]["cuota"] == Decimal("25000.00"), "la cuota cargada, tal cual")
+ok(por3[A]["remuneracion"] == Decimal("1000000.00") and por3[E]["remuneracion"] == Decimal("400000.00")
+   and por3[C]["remuneracion"] == 0 and plan3["remuneracion"] == Decimal("1400000.00"),
+   "la remuneración se calcula por la cuota: cuota × 100 / alícuota")
+ok(L._remuneracion_de_cuota(Decimal("31250.51"), Decimal("2.50")) == Decimal("1250020.40"), "al centavo")
 ok(por3[C]["cuota"] == 0 and por3[E]["fuente"] == "alta" and por3[E]["cuota"] == Decimal("10000.00"), "sin cargar, cero; el alta")
 ok((plan3["activos"], plan3["en_archivo"], plan3["altas"], plan3["afiliados"], plan3["importe"])
-   == (2, 1, 2, 2, Decimal("35000.00")), "contadores: activos, con remuneración, altas, con cuota, total")
+   == (2, 1, 2, 2, Decimal("35000.00")), "contadores: activos, con cuota cargada, altas, con cuota, total")
 ok(plan3["lineas"][-1]["fuente"] == "alta", "las altas al final")
 
 
@@ -172,8 +176,8 @@ class Form(dict):
     pass
 
 
-r, e = L.leer_remuneraciones(Form({"rem_" + A: "1.234.567,89", "rem_" + C: "", "rem_" + E: "1500.5",
-                                   "rem_" + F: "-3", "otro": "x", "rem_123": "5"}))
+r, e = L.leer_cuotas(Form({"cuota_" + A: "1.234.567,89", "cuota_" + C: "", "cuota_" + E: "1500.5",
+                           "cuota_" + F: "-3", "otro": "x", "cuota_123": "5"}))
 ok(r == {A: Decimal("1234567.89"), E: Decimal("1500.50")}, "importes en formato argentino o con punto decimal; vacío no va")
 ok(len(e) == 1 and F in e[0], "un negativo es un error, con su CUIL")
 

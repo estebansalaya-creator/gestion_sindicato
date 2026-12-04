@@ -173,9 +173,10 @@ SECCIONES = [
       "ese empleador: se marcan diferencias de $ 1 o más."),
      ("Planilla · Archivo original", "La planilla de aportes en Excel y el archivo tal como se subió."),
      ("Anular presentación", "Con un motivo: la liquidación vuelve a la DDJJ de OSEDA."),
-     ("Carga a mano", "Sin el archivo: la empresa carga la remuneración de cada afiliado de su nómina "
-      "en el período (y de las altas que informó). En la lista dice «A mano»; el control contra la DDJJ "
-      "de OSEDA es el mismo."),
+     ("Carga a mano", "Sin el archivo: la empresa carga directamente la <b>cuota</b> de cada afiliado de "
+      "su nómina en el período (y de las altas que informó); la remuneración se calcula por la cuota "
+      "(cuota × 100 / alícuota) y se ve solo acá adentro: en su enlace la empresa no la ve. En la lista "
+      "dice «A mano»; el control contra la DDJJ de OSEDA es el mismo."),
      ("Instructivo de las empresas", "El PDF que la empresa abre desde el botón <b>Instructivo</b> de "
       "su enlace: cómo presentar, la nómina, las altas y bajas, la cuenta donde se paga la cuota y el "
       "contacto. Los datos de pago y de contacto salen de Datos del Sindicato el día que se abre."),

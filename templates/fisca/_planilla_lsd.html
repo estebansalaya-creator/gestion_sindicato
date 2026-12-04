@@ -8,19 +8,23 @@
     {{ planilla.tabla(plan, fuentes, fuente_tipo, control=control) }} (adentro: con la DDJJ de OSEDA)
 
   `control` es el de fisca_lsd.control_ddjj: agrega la remuneración de la DDJJ
-  de OSEDA y la diferencia. Con `interno`, el CUIL lleva al padrón.
+  de OSEDA y la diferencia (en la carga a mano, la cuota que sale de la DDJJ).
+  Con `interno`, el CUIL lleva al padrón. En la carga a mano la empresa carga la
+  cuota y la remuneración se calcula: en el portal (sin `interno`) esa columna no
+  se dibuja (privacidad, 04/12/2026); adentro, sí.
 #}
 {% import "_ui.html" as ui %}
 
 {% macro tabla(plan, fuentes, fuente_tipo, control=None, interno=False, id='tbl-planilla') -%}
 {%- set con_retenido = plan.lineas | selectattr('retenido', 'ne', none) | list | length > 0 -%}
 {%- set con_ddjj = control and not control.error -%}
+{%- set con_rem = interno or plan.carga != 'manual' -%}
 <div class="data-table-wrap">
   <table class="data-table" id="{{ id }}" data-exportar="Cuota sindical {{ plan.periodo | periodo }} {{ plan.cuit }}">
     <thead><tr>
       {% if interno %}<th class="col-acciones" data-no-sort>Acciones</th>{% endif %}
       <th>CUIL</th><th>Apellido y nombres</th><th>Origen</th><th>Activo de la empresa</th>
-      <th class="th-right">Remuneración</th><th class="th-right">Cuota</th>
+      {% if con_rem %}<th class="th-right">Remuneración</th>{% endif %}<th class="th-right">Cuota</th>
       {% if con_retenido %}<th class="th-right" title="Concepto 810004 «Cuota Sindical» de los recibos">Retenido en el recibo</th>{% endif %}
       {% if con_ddjj %}<th class="th-right" title="Remuneración imponible 5 de la DDJJ de OSEDA de este CUIT">DDJJ OSEDA</th>
       <th class="th-right">Diferencia</th>{% endif %}
@@ -36,7 +40,7 @@
         <td>{{ l.nombre or '' }}</td>
         <td>{{ ui.estado(fuentes[l.fuente], fuente_tipo[l.fuente]) }}</td>
         <td>{{ ui.si_no(l.activo) }}</td>
-        <td class="td-right" data-num="{{ l.remuneracion }}">{{ (l.remuneracion or 0) | miles }}</td>
+        {% if con_rem %}<td class="td-right" data-num="{{ l.remuneracion }}">{{ (l.remuneracion or 0) | miles }}</td>{% endif %}
         <td class="td-right td-fuerte" data-num="{{ l.cuota }}">{{ (l.cuota or 0) | miles }}</td>
         {% if con_retenido %}<td class="td-right" data-num="{{ l.retenido if l.retenido is not none else '' }}">{{ (l.retenido | miles) if l.retenido is not none else '—' }}</td>{% endif %}
         {% if con_ddjj %}
@@ -51,7 +55,7 @@
       <tr class="total-row">
         {% if interno %}<td></td>{% endif %}
         <td></td><td class="td-fuerte">Total</td><td></td><td></td>
-        <td class="td-right td-fuerte">{{ (plan.remuneracion or 0) | miles }}</td>
+        {% if con_rem %}<td class="td-right td-fuerte">{{ (plan.remuneracion or 0) | miles }}</td>{% endif %}
         <td class="td-right td-fuerte">{{ (plan.importe or 0) | miles }}</td>
         {% if con_retenido %}<td class="td-right td-fuerte">{{ (plan.retenido or 0) | miles }}</td>{% endif %}
         {% if con_ddjj %}<td></td><td></td>{% endif %}

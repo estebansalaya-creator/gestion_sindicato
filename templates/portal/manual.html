@@ -5,10 +5,10 @@
 {#
   La cuota de un mes cargada a mano, sin el archivo del Libro de Sueldos
   Digital (fisca_lsd.manual): un renglón por afiliado de la nómina en el
-  período y por cada alta informada, con la remuneración a cargar. «Armar la
-  planilla» la guarda sin presentar y lleva a revisarla, como con el archivo.
-  El total y la cuota se recalculan en la pantalla mientras se escribe; los
-  que valen son los del servidor.
+  período y por cada alta informada, con la CUOTA a cargar: por privacidad no
+  se pide la remuneración (04/12/2026). «Armar la planilla» la guarda sin
+  presentar y lleva a revisarla, como con el archivo. El total se recalcula en
+  la pantalla mientras se escribe; el que vale es el del servidor.
 #}
 {% block content %}
 <div class="page-header">
@@ -25,7 +25,7 @@
 {{ ui.aviso(confidencialidad, 'info') }}
 
 <div class="card">
-  {{ ui.card_head('Remuneraciones de ' ~ (periodo | periodo), nota='La remuneración sujeta a aportes del mes de cada uno (la misma que declaran en el F.931). Si alguien no cobró en el mes, déjenlo vacío.') }}
+  {{ ui.card_head('Cuotas de ' ~ (periodo | periodo), nota='La cuota sindical del mes de cada uno: el ' ~ ('%.2f' | format(plan.alicuota | float)).replace('.', ',') ~ ' % de su remuneración sujeta a aportes (la misma que declaran en el F.931), como la retienen en el recibo. Si alguien no cobró en el mes, déjenlo vacío.') }}
   {% if not plan.lineas %}
   <div class="card-body">
     {{ ui.aviso('En ' ~ (periodo | periodo) ~ ' el padrón del sindicato no tiene afiliados trabajando en la empresa ni hay altas informadas. Si alguien falta, informen el alta y vuelvan a esta página.', 'warning') }}
@@ -38,24 +38,22 @@
       <table class="data-table">
         <thead><tr>
           <th>CUIL</th><th>Apellido y nombres</th><th>Origen</th>
-          <th class="th-right">Remuneración</th><th class="th-right">Cuota ({{ ('%.2f' | format(plan.alicuota | float)).replace('.', ',') }} %)</th>
+          <th class="th-right">Cuota ({{ ('%.2f' | format(plan.alicuota | float)).replace('.', ',') }} %)</th>
         </tr></thead>
         <tbody>
           {% for l in plan.lineas %}
-          {%- set texto = textos.get(l.cuil) if l.cuil in textos else (((l.remuneracion | miles) if l.remuneracion and l.remuneracion > 0 else '')) -%}
+          {%- set texto = textos.get(l.cuil) if l.cuil in textos else (((l.cuota | miles) if l.cuota and l.cuota > 0 else '')) -%}
           <tr>
             <td class="td-mono">{{ l.cuil }}</td>
             <td class="td-fuerte">{{ l.nombre or '' }}</td>
             <td>{{ ui.estado('Nómina' if l.fuente == 'manual' else fuentes[l.fuente], fuente_tipo[l.fuente]) }}
               {% if l.fuente == 'alta' and l.fecha_alta %}<div class="chico muted">desde el {{ l.fecha_alta.strftime('%d/%m/%Y') }} · en revisión</div>{% endif %}</td>
-            <td class="td-right"><input type="text" name="rem_{{ l.cuil }}" class="importe-celda" inputmode="decimal"
-                                        autocomplete="off" value="{{ texto }}" placeholder="0,00" aria-label="Remuneración de {{ l.nombre or l.cuil }}"></td>
-            <td class="td-right td-fuerte" data-cuota>—</td>
+            <td class="td-right"><input type="text" name="cuota_{{ l.cuil }}" class="importe-celda" inputmode="decimal"
+                                        autocomplete="off" value="{{ texto }}" placeholder="0,00" aria-label="Cuota de {{ l.nombre or l.cuil }}"></td>
           </tr>
           {% endfor %}
           <tr class="total-row">
             <td></td><td class="td-fuerte">Total</td><td></td>
-            <td class="td-right td-fuerte" id="tot-rem">—</td>
             <td class="td-right td-fuerte" id="tot-cuota">—</td>
           </tr>
         </tbody>
@@ -74,10 +72,9 @@
 </div>
 
 <script>
-// Total y cuota mientras se escribe: el mismo criterio que el servidor
+// Total mientras se escribe: el mismo criterio que el servidor
 // (pagos_datos.leer_importe): con coma, el punto es de miles.
 (function () {
-  var ALICUOTA = {{ plan.alicuota | float }};
   function leer(t) {
     t = (t || '').replace(/\s|\$/g, '');
     if (!t) return 0;
@@ -88,17 +85,15 @@
   }
   function pesos(n) { return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function recalcular() {
-    var tr = 0, tc = 0;
+    var tc = 0, mal = false;
     document.querySelectorAll('#frm-manual input.importe-celda').forEach(function (inp) {
-      var v = leer(inp.value), celda = inp.closest('tr').querySelector('[data-cuota]');
+      var v = leer(inp.value);
       inp.classList.toggle('invalido', isNaN(v));
-      if (isNaN(v)) { celda.textContent = '¿?'; return; }
-      var c = Math.round(v * ALICUOTA) / 100;
-      celda.textContent = v ? pesos(c) : '—';
-      tr += v; tc += c;
+      if (isNaN(v)) { mal = true; return; }
+      tc += Math.round(v * 100) / 100;
     });
-    var r = document.getElementById('tot-rem'), c = document.getElementById('tot-cuota');
-    if (r) { r.textContent = pesos(tr); c.textContent = pesos(tc); }
+    var c = document.getElementById('tot-cuota');
+    if (c) c.textContent = mal ? '¿?' : pesos(tc);
   }
   document.addEventListener('input', function (e) { if (e.target.classList.contains('importe-celda')) recalcular(); });
   recalcular();

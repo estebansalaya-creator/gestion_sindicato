@@ -35,9 +35,9 @@
 {% if control.error %}
   {{ ui.aviso('No se pudo controlar contra la DDJJ de OSEDA (' ~ control.error ~ ').', 'warning') }}
 {% elif control.con_diferencia %}
-  {{ ui.aviso(control.con_diferencia ~ ' afiliado(s) con una remuneración distinta de la de su DDJJ de OSEDA: en total $ ' ~ (control.diferencia | miles) ~ ' (cuota $ ' ~ (control.cuota_diferencia | miles) ~ '). Mirá la columna Diferencia: ' ~ ('la cargó a mano la empresa.' if manual else 'el archivo es un texto y se puede editar antes de subirlo.'), 'danger') }}
+  {{ ui.aviso(control.con_diferencia ~ ' afiliado(s) con una remuneración distinta de la de su DDJJ de OSEDA: en total $ ' ~ (control.diferencia | miles) ~ ' (cuota $ ' ~ (control.cuota_diferencia | miles) ~ '). Mirá la columna Diferencia: ' ~ ('la empresa cargó la cuota a mano y la remuneración sale de ella.' if manual else 'el archivo es un texto y se puede editar antes de subirlo.'), 'danger') }}
 {% elif control.con_ddjj %}
-  {{ ui.aviso('Las ' ~ control.con_ddjj ~ ' remuneraciones que están en la DDJJ de OSEDA de este CUIT coinciden con ' ~ ('lo cargado a mano.' if manual else 'el archivo.'), 'ok') }}
+  {{ ui.aviso('Las ' ~ control.con_ddjj ~ ' remuneraciones que están en la DDJJ de OSEDA de este CUIT coinciden con ' ~ ('las que salen de las cuotas cargadas a mano.' if manual else 'el archivo.'), 'ok') }}
 {% else %}
   {{ ui.aviso('Ningún afiliado ' ~ ('de la planilla' if manual else 'del archivo') ~ ' está en la DDJJ de OSEDA de este CUIT: no hay contra qué controlar (otra obra social o DDJJ todavía no procesada).', 'info') }}
 {% endif %}
@@ -56,11 +56,11 @@
       {% if not manual %}{{ dato('Trabajadores en el archivo', plan.trabajadores) }}
       {{ dato('No afiliados', plan.no_afiliados) }}{% endif %}
       {{ dato('Activos de la empresa', plan.activos) }}
-      {{ dato('Activos con remuneración' if manual else 'Activos en el archivo', plan.en_archivo) }}
+      {{ dato('Activos con cuota cargada' if manual else 'Activos en el archivo', plan.en_archivo) }}
       {% if plan.altas %}{{ dato('Altas informadas (pendientes)', plan.altas) }}{% endif %}
       {% if not manual %}{{ dato('En el archivo sin relación laboral', plan.fuera_nomina - (plan.altas or 0)) }}{% endif %}
       {{ dato('Afiliados con cuota', plan.afiliados) }}
-      {{ dato('Remuneración', '$ ' ~ ((plan.remuneracion or 0) | miles), mono=True) }}
+      {{ dato('Remuneración (calculada por la cuota)' if manual else 'Remuneración', '$ ' ~ ((plan.remuneracion or 0) | miles), mono=True) }}
       {{ dato('Cuota', '$ ' ~ ((plan.importe or 0) | miles), mono=True) }}
       {% if plan.retenido is not none %}{{ dato('Retenido en los recibos', '$ ' ~ (plan.retenido | miles), mono=True) }}{% endif %}
       {{ dato('Vencimiento', plan.vencimiento.strftime('%d/%m/%Y')) }}

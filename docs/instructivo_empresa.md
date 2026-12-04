@@ -8,7 +8,7 @@ Con este enlace la empresa presenta todos los meses la cuota sindical de {sigla}
 - **Es el mismo todos los meses.** Guárdenlo en favoritos.
 - **Si lo pierden o deja de funcionar**, pidan uno nuevo al sindicato. Al generar uno nuevo, el anterior deja de andar.
 
-**Confidencialidad.** Por el enlace circulan datos personales, remuneraciones y afiliación sindical, que es un dato sensible (Ley 25.326, art. 2). El sindicato los usa solamente para liquidar y fiscalizar la cuota sindical (Ley 23.551, art. 38) y no los cede a terceros.
+**Confidencialidad.** Por el enlace circulan datos personales, remuneraciones (las del archivo del Libro de Sueldos Digital) y afiliación sindical, que es un dato sensible (Ley 25.326, art. 2). El sindicato los usa solamente para liquidar y fiscalizar la cuota sindical (Ley 23.551, art. 38) y no los cede a terceros.
 
 ## Qué van a ver al entrar
 
@@ -17,7 +17,7 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 | Bloque | Para qué sirve |
 | --- | --- |
 | Pago de la cuota y consultas | La cuenta donde se paga la cuota y a quién consultar. |
-| Presentar la cuota sindical de un mes | Subir el archivo del Libro de Sueldos Digital o cargar las remuneraciones a mano. |
+| Presentar la cuota sindical de un mes | Subir el archivo del Libro de Sueldos Digital o cargar la cuota de cada afiliado a mano. |
 | Nómina | Ver qué afiliados tiene el sindicato trabajando en la empresa e informar una baja. |
 | Informar un alta | Agregar a un afiliado que no figura en la nómina, con su ficha de afiliación. |
 | Altas y bajas informadas | Seguir el estado de lo que informaron: en revisión, aprobada o rechazada. |
@@ -39,28 +39,28 @@ Es la forma recomendada: el sistema arma solo la planilla con el archivo que la 
 
 ## Presentar la cuota sin el archivo: carga a mano
 
-Si no tienen el archivo, cargan la remuneración de cada afiliado y el sistema calcula la cuota igual.
+Si no tienen el archivo, cargan directamente la cuota sindical de cada afiliado, ya calculada. Por privacidad de los datos no se carga ni se muestra la remuneración.
 
-1. En el bloque **Presentar la cuota sindical de un mes**, parte «Sin el archivo», elijan el mes y toquen **Cargar las remuneraciones**.
+1. En el bloque **Presentar la cuota sindical de un mes**, parte «Sin el archivo», elijan el mes y toquen **Cargar las cuotas**.
 2. Aparece la nómina de ese mes y las altas que hayan informado, con una casilla por persona.
-3. Escriban la remuneración sujeta a aportes del mes, la misma que declaran en el F.931. Usen coma para los centavos: `1.250.000,50`.
+3. Escriban la cuota del mes de cada uno: la alícuota del sindicato (hoy {alicuota}) sobre su remuneración sujeta a aportes, la misma que declaran en el F.931. Es lo que le retienen en el recibo de sueldo con el concepto «Cuota Sindical». Usen coma para los centavos: `31.250,50`.
 4. Si alguien no cobró en el mes, dejen su casilla vacía.
-5. El total y la cuota se calculan mientras escriben. Toquen **Armar la planilla**.
-6. Revisen la planilla. Con **Corregir las remuneraciones** vuelven a la carga; si está bien, toquen **Presentar**.
+5. El total se calcula mientras escriben. Toquen **Armar la planilla**.
+6. Revisen la planilla. Con **Corregir las cuotas** vuelven a la carga; si está bien, toquen **Presentar**.
 
 - **Falta alguien:** informen el alta (ver «Cómo informar un alta») y vuelvan a cargar el mes; ya aparece en la lista.
 - **Volver a entrar a un mes** trae lo último que cargaron, para no escribirlo de nuevo.
 
 ## Revisar la planilla antes de presentar
 
-La planilla tiene un renglón por afiliado, con su remuneración y la cuota a la alícuota del sindicato (hoy {alicuota}). Arriba figuran el total a pagar y la fecha de vencimiento.
+La planilla tiene un renglón por afiliado con su cuota, a la alícuota del sindicato (hoy {alicuota}); con el archivo, también su remuneración. Arriba figuran el total a pagar y la fecha de vencimiento.
 
 | Columna | Qué indica |
 | --- | --- |
 | Origen | «En el archivo»; «No está en el archivo» (afiliado de su nómina que no figura, va en cero); «Cargada a mano»; «Alta informada» (en revisión, ya paga desde su fecha de alta). |
 | Activo de la empresa | Si el padrón del sindicato lo tiene trabajando en la empresa. |
-| Remuneración | La del archivo (Remuneración imponible 5) o la que cargaron a mano. |
-| Cuota | Remuneración × alícuota. |
+| Remuneración | Solo con el archivo: la Remuneración imponible 5 del registro 04. En la carga a mano no figura. |
+| Cuota | Con el archivo, remuneración × alícuota; en la carga a mano, la que escribieron. |
 | Retenido en el recibo | Solo con el archivo: lo retenido con el concepto «Cuota Sindical», para comparar. |
 
 - Si alguien de «No está en el archivo» ya no trabaja en la empresa, informen la baja.
@@ -114,7 +114,7 @@ Cada alta o baja informada aparece en **Altas y bajas informadas** con su estado
 
 **Presenté un mes con un error.** Vuelvan a presentarlo, con el archivo o a mano: la última presentación del mes reemplaza a la anterior.
 
-**El archivo da error.** Lean los mensajes: dicen qué falla y en qué renglón. Si no lo pueden resolver, carguen las remuneraciones a mano.
+**El archivo da error.** Lean los mensajes: dicen qué falla y en qué renglón. Si no lo pueden resolver, carguen las cuotas a mano.
 
 **Alguien de la nómina ya no trabaja en la empresa.** Informen la baja desde su renglón de la nómina.
 

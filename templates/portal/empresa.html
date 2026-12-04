@@ -8,7 +8,7 @@
     0. Pago de la cuota y consultas: la cuenta, el contacto y el instructivo
        en PDF (portal/_pago.html; los datos, de Datos del Sindicato).
     1. Presentar la cuota de un mes: subir el archivo del Libro de Sueldos
-       Digital, o cargar las remuneraciones a mano (fisca_lsd.manual).
+       Digital, o cargar las cuotas a mano (fisca_lsd.manual).
     2. La nómina: los afiliados que según el padrón trabajan en la empresa, con
        «Informar baja» en cada renglón.
     3. Informar un alta: CUIL, apellido y nombre, fecha y la ficha de afiliación.
@@ -60,9 +60,9 @@
       </form>
     </div>
     <div class="bloque">
-      <div class="bloque-titulo">Sin el archivo: cargar las remuneraciones a mano</div>
-      <p>Si no tienen el archivo, carguen la remuneración del mes de cada afiliado de su nómina (la remuneración sujeta a
-         aportes, la misma que declaran en el F.931). Después revisan la planilla y la presentan igual que con el archivo.</p>
+      <div class="bloque-titulo">Sin el archivo: cargar las cuotas a mano</div>
+      <p>Si no tienen el archivo, carguen la cuota sindical del mes de cada afiliado de su nómina (la que le
+         retienen en el recibo). Después revisan la planilla y la presentan igual que con el archivo.</p>
       <form method="get" action="{{ url_for('portal.manual', token=token) }}">
         <div class="campos">
           <div class="campo" style="--span:3">
@@ -72,7 +72,7 @@
           </div>
         </div>
         <div class="form-acciones">
-          {{ ui.boton('Cargar las remuneraciones', 'secondary', submit=True, icono_='editar') }}
+          {{ ui.boton('Cargar las cuotas', 'secondary', submit=True, icono_='editar') }}
         </div>
       </form>
     </div>

@@ -309,38 +309,52 @@ def _totales(cuit: str, periodo: str, salida: list[dict], activos: dict, no_afil
         "no_afiliados": no_afiliados,
         "activos": len(activos),
         "en_archivo": sum(1 for l in salida if l["activo"] and l["fuente"] in ("lsd", "manual")
-                          and (l["fuente"] == "lsd" or l["remuneracion"] > 0)),
+                          and (l["fuente"] == "lsd" or l["cuota"] > 0)),
         "altas": sum(1 for l in salida if l["fuente"] == "alta"),
         "fuera_nomina": sum(1 for l in salida if not l["activo"]),
         "afiliados": sum(1 for l in salida if l["cuota"] > 0),
-        "remuneracion": sum((l["remuneracion"] for l in salida), Decimal("0")),
+        "remuneracion": sum((l["remuneracion"] or 0 for l in salida), Decimal("0")),
         "importe": sum((l["cuota"] for l in salida), Decimal("0")),
         "retenido": sum(retenidos, Decimal("0")) if retenidos else None,
     }
 
 
-def armar_planilla_manual(cuit: str, periodo: str, remuneraciones: dict, padron: dict, alicuota: Decimal,
+def _remuneracion_de_cuota(cuota, alicuota: Decimal) -> Decimal:
+    """La remuneración que corresponde a una cuota cargada a mano: cuota × 100 /
+    alícuota, al centavo (sin alícuota, cero)."""
+    cuota, alicuota = Decimal(str(cuota or 0)), Decimal(str(alicuota or 0))
+    if cuota <= 0 or alicuota <= 0:
+        return Decimal("0.00")
+    return (cuota * 100 / alicuota).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def armar_planilla_manual(cuit: str, periodo: str, cuotas: dict, padron: dict, alicuota: Decimal,
                           altas: dict | None = None) -> dict:
     """
     La planilla de una carga A MANO (sin el archivo del Libro de Sueldos
     Digital): un renglón por afiliado activo de la empresa en el período (su
-    nómina según el padrón), con la remuneración que cargó la empresa (fuente
+    nómina según el padrón), con la CUOTA que cargó la empresa (fuente
     «manual»; sin cargar, cero), y uno por cada alta pendiente que cuenta en el
-    período (fuente «alta»). `remuneraciones`: {cuil: Decimal}. Sin base de datos.
+    período (fuente «alta»). `cuotas`: {cuil: Decimal}. Sin base de datos.
+
+    La empresa carga la cuota, no la remuneración (pedido del 04/12/2026: que
+    la empresa no la vea en el portal). La remuneración de cada renglón se
+    calcula: cuota × 100 / alícuota, al centavo; es la que se graba y se ve
+    adentro (y la que se controla contra la DDJJ de OSEDA).
     """
     del_periodo = FL.afiliados_del_periodo(periodo, padron)
     activos = FL.activos_por_empleador(periodo, padron, del_periodo).get(cuit, {})
     altas = _altas_del_periodo(altas, periodo, activos)
     salida = []
     for cuil, a in activos.items():
-        rem = Decimal(str(remuneraciones.get(cuil) or 0))
         salida.append({"cuil": cuil, "id_afiliado": a["id_afiliado"], "nombre": a["apellido_nombres"],
-                       "remuneracion": rem, "fuente": "manual", "activo": True, "retenido": None,
+                       "remuneracion": None, "fuente": "manual", "activo": True, "retenido": None,
                        "fecha_alta": a["fecha_alta"], "fecha_baja": a["fecha_baja"]})
     for cuil, alta in altas.items():
-        salida.append(_linea_alta(cuil, alta, Decimal(str(remuneraciones.get(cuil) or 0))))
+        salida.append(_linea_alta(cuil, alta, None))
     for l in salida:
-        l["cuota"] = _cuota(l["remuneracion"], alicuota) if l["remuneracion"] > 0 else Decimal("0.00")
+        l["cuota"] = Decimal(str(cuotas.get(l["cuil"]) or 0)).quantize(CENT, rounding=ROUND_HALF_UP)
+        l["remuneracion"] = _remuneracion_de_cuota(l["cuota"], alicuota)
     salida.sort(key=lambda l: (l["fuente"] == "alta", (l["nombre"] or "").upper(), l["cuil"]))
     return _totales(cuit, periodo, salida, activos, 0, len(salida))
 
@@ -373,24 +387,24 @@ def calcular(cur, lectura: dict) -> dict:
     return {**armar_planilla(lectura, padron, par["alicuota"], altas), **par, "carga": "archivo"}
 
 
-def calcular_manual(cur, cuit: str, periodo: str, remuneraciones: dict) -> dict:
+def calcular_manual(cur, cuit: str, periodo: str, cuotas: dict) -> dict:
     par = FL.parametros(cur)
     padron = FL.leer_padron(cur, *FL.limites(periodo))
     altas = NOV.altas_pendientes(cur, cuit)
-    return {**armar_planilla_manual(cuit, periodo, remuneraciones, padron, par["alicuota"], altas), **par,
+    return {**armar_planilla_manual(cuit, periodo, cuotas, padron, par["alicuota"], altas), **par,
             "carga": "manual"}
 
 
-def remuneraciones_de(cur, id_pres: int) -> dict:
-    cur.execute("SELECT cuil, remuneracion FROM fisca_lsd_manual WHERE id_presentacion = %s", (id_pres,))
-    return {f["cuil"]: f["remuneracion"] for f in cur.fetchall()}
+def cuotas_de(cur, id_pres: int) -> dict:
+    cur.execute("SELECT cuil, cuota FROM fisca_lsd_manual WHERE id_presentacion = %s", (id_pres,))
+    return {f["cuil"]: f["cuota"] for f in cur.fetchall()}
 
 
 def plan_actual(cur, pres: dict) -> dict:
     """La planilla de una presentación con el padrón de hoy: del archivo o de
     lo cargado a mano."""
     if pres.get("carga") == "manual":
-        return calcular_manual(cur, pres["cuit"], pres["periodo"], remuneraciones_de(cur, pres["id"]))
+        return calcular_manual(cur, pres["cuit"], pres["periodo"], cuotas_de(cur, pres["id"]))
     return calcular(cur, _leer(pres["archivo"], pres["cuit"]))
 
 
@@ -432,13 +446,13 @@ def guardar_borrador(cur, contenido: bytes, nombre: str, origen: str, cuit_esper
     return cur.lastrowid
 
 
-MAX_REMUNERACION = Decimal("999999999.99")
+MAX_CUOTA = Decimal("999999999.99")
 
 
-def leer_remuneraciones(form, prefijo: str = "rem_") -> tuple[dict, list[str]]:
-    """{cuil: Decimal} de los campos «rem_<cuil>» del formulario de la carga a
+def leer_cuotas(form, prefijo: str = "cuota_") -> tuple[dict, list[str]]:
+    """{cuil: Decimal} de los campos «cuota_<cuil>» del formulario de la carga a
     mano, y los errores. Vacío es cero."""
-    rems, errores = {}, []
+    cuotas, errores = {}, []
     for k in form:
         if not k.startswith(prefijo):
             continue
@@ -447,28 +461,28 @@ def leer_remuneraciones(form, prefijo: str = "rem_") -> tuple[dict, list[str]]:
         if len(cuil) != 11 or not texto:
             continue
         v = leer_importe(texto)
-        if v is None or v < 0 or Decimal(str(v)) > MAX_REMUNERACION:
-            errores.append(f"CUIL {cuil}: «{texto}» no es una remuneración.")
+        if v is None or v < 0 or Decimal(str(v)) > MAX_CUOTA:
+            errores.append(f"CUIL {cuil}: «{texto}» no es un importe de cuota.")
             continue
-        rems[cuil] = Decimal(str(v)).quantize(CENT)
-    return rems, errores
+        cuotas[cuil] = Decimal(str(v)).quantize(CENT)
+    return cuotas, errores
 
 
-def guardar_borrador_manual(cur, cuit: str, periodo: str, remuneraciones: dict, origen: str,
+def guardar_borrador_manual(cur, cuit: str, periodo: str, cuotas: dict, origen: str,
                             id_enlace: int | None, id_usuario: int | None, ip: str | None) -> int:
     """La carga a mano: arma la planilla y la guarda sin presentar, con las
-    remuneraciones en fisca_lsd_manual. Devuelve el id."""
+    cuotas en fisca_lsd_manual (la remuneración sale de la cuota). Devuelve el id."""
     periodo = FL.periodo_valido(periodo)
     if not periodo:
         raise ErrorPresentacion("Elijan el mes (período) de la cuota.")
     if FL.limites(periodo)[0] > datetime.date.today():
         raise ErrorPresentacion(f"El período {periodo[:4]}-{periodo[4:]} todavía no empezó.")
-    plan = calcular_manual(cur, cuit, periodo, remuneraciones)
+    plan = calcular_manual(cur, cuit, periodo, cuotas)
     if not plan["lineas"]:
         raise ErrorPresentacion("En el período no hay afiliados activos en la empresa ni altas informadas: no hay "
                                 "nada que cargar. Si alguien falta, informen el alta.")
-    if not any(l["remuneracion"] > 0 for l in plan["lineas"]):
-        raise ErrorPresentacion("Carguen la remuneración de al menos un afiliado.")
+    if not any(l["cuota"] > 0 for l in plan["lineas"]):
+        raise ErrorPresentacion("Carguen la cuota de al menos un afiliado.")
     cur.execute("DELETE FROM fisca_lsd_presentacion WHERE cuit = %s AND estado = 'borrador'", (cuit,))
     cur.execute("""INSERT INTO fisca_lsd_presentacion
                      (cuit, periodo, carga, archivo_nombre, trabajadores, no_afiliados, afiliados_activos,
@@ -477,8 +491,8 @@ def guardar_borrador_manual(cur, cuit: str, periodo: str, remuneraciones: dict, 
                 (cuit, periodo, len(plan["lineas"]), plan["activos"], plan["en_archivo"], plan["afiliados"],
                  plan["remuneracion"], plan["importe"], origen, id_enlace, id_usuario, (ip or "")[:45] or None))
     id_pres = cur.lastrowid
-    cur.executemany("INSERT INTO fisca_lsd_manual (id_presentacion, cuil, remuneracion) VALUES (%s, %s, %s)",
-                    [(id_pres, l["cuil"], l["remuneracion"]) for l in plan["lineas"]])
+    cur.executemany("INSERT INTO fisca_lsd_manual (id_presentacion, cuil, cuota) VALUES (%s, %s, %s)",
+                    [(id_pres, l["cuil"], l["cuota"]) for l in plan["lineas"]])
     return id_pres
 
 
@@ -523,9 +537,10 @@ TOLERANCIA_DDJJ = Decimal("1.00")     # el redondeo del recibo mueve centavos
 
 def control_ddjj(plan: dict) -> dict:
     """Compara la remuneración de cada renglón con la Remuneración imponible 5 de
-    la DDJJ de OSEDA de ese CUIL y ese CUIT en el período. Agrega a cada línea
-    `ddjj` (None si no está en la DDJJ de este CUIT) y `dif` (archivo − DDJJ).
-    Devuelve {"error"} si Railway no responde, o los contadores."""
+    la DDJJ de OSEDA de ese CUIL y ese CUIT en el período (en la carga a mano, la
+    calculada desde la cuota). Agrega a cada línea `ddjj` (None si no está en la
+    DDJJ de este CUIT) y `dif` (presentado − DDJJ). Devuelve {"error"} si
+    Railway no responde, o los contadores."""
     try:
         filas = contable_oseda.ddjj_del_periodo(plan["periodo"], [l["cuil"] for l in plan["lineas"]])
     except contable_oseda.ContableNoDisponible as e:
@@ -534,6 +549,9 @@ def control_ddjj(plan: dict) -> dict:
     for f in filas:
         if FL._digitos(f["cuit"]) == plan["cuit"]:
             rem[f["cuil"]] = rem.get(f["cuil"], Decimal("0")) + Decimal(str(f["rem5"] or 0))
+    # Una cuota cargada a mano mueve hasta medio centavo: × 100 / alícuota son unos 20 centavos de remuneración.
+    tolerancia = TOLERANCIA_DDJJ if plan.get("carga") != "manual" else max(
+        TOLERANCIA_DDJJ, (Decimal("0.5") / Decimal(str(plan["alicuota"] or 1))).quantize(CENT))
     con, dif, suma = 0, 0, Decimal("0")
     for l in plan["lineas"]:
         l["ddjj"] = rem.get(l["cuil"])
@@ -542,7 +560,7 @@ def control_ddjj(plan: dict) -> dict:
             continue
         con += 1
         l["dif"] = Decimal(str(l["remuneracion"] or 0)) - l["ddjj"]
-        if abs(l["dif"]) >= TOLERANCIA_DDJJ:
+        if abs(l["dif"]) >= tolerancia:
             dif += 1
             suma += l["dif"]
     return {"error": None, "con_ddjj": con, "con_diferencia": dif, "diferencia": suma,
@@ -552,7 +570,7 @@ def control_ddjj(plan: dict) -> dict:
 def _nota(pres: dict, plan: dict, aeda: dict | None) -> str:
     quien = "la empresa" if pres["origen"] == "empresa" else "el sindicato"
     if pres.get("carga") == "manual":
-        partes = [f"Liquidada con las remuneraciones que cargó a mano {quien} el {datetime.date.today():%d/%m/%Y}, "
+        partes = [f"Liquidada con las cuotas que cargó a mano {quien} el {datetime.date.today():%d/%m/%Y}, "
                   f"sin el Libro de Sueldos Digital (presentación {pres['id']})."]
     else:
         partes = [f"Liquidada con el Libro de Sueldos Digital que presentó {quien} el "
@@ -560,7 +578,7 @@ def _nota(pres: dict, plan: dict, aeda: dict | None) -> str:
                   f"presentación {pres['id']})."]
     if plan["activos"] and not plan["en_archivo"]:
         partes.append("Ningún afiliado activo del empleador "
-                      + ("tiene remuneración cargada." if pres.get("carga") == "manual" else "figura en el archivo."))
+                      + ("tiene cuota cargada." if pres.get("carga") == "manual" else "figura en el archivo."))
     if plan.get("altas"):
         partes.append(f"{plan['altas']} alta(s) informada(s) por la empresa, pendiente(s) de aprobación.")
     if plan["fuera_nomina"] - plan.get("altas", 0) > 0:
@@ -614,7 +632,7 @@ def presentar(cur, id_pres: int, id_usuario: int | None, cuit: str | None = None
                              (id_liquidacion, cuil, id_afiliado, apellido_nombres, remuneracion, cuota, fuente, activo)
                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                         [(id_liq, l["cuil"], l["id_afiliado"], (l["nombre"] or None) and l["nombre"][:100],
-                          l["remuneracion"], l["cuota"], l["fuente"], 1 if l["activo"] else 0)
+                          l["remuneracion"] or 0, l["cuota"], l["fuente"], 1 if l["activo"] else 0)
                          for l in plan["lineas"]])
     cur.execute("""UPDATE fisca_lsd_presentacion SET estado = 'reemplazada'
                     WHERE cuit = %s AND periodo = %s AND estado = 'presentada' AND id <> %s""",
@@ -683,7 +701,7 @@ def _aaaamm(f) -> str:
     return f.strftime("%Y%m") if f else ""
 
 
-def planilla_xlsx(pres: dict, plan: dict, inst: dict | None = None) -> bytes:
+def planilla_xlsx(pres: dict, plan: dict, inst: dict | None = None, portal: bool = False) -> bytes:
     """La planilla en Excel, con el formato de la de aportes del art. 38 (la que
     lee Importar Cuotas): CUIT, período y empresa en la fila 3, renglones desde la 5."""
     nombre = pres.get("razon_social") or ""
@@ -694,6 +712,7 @@ def planilla_xlsx(pres: dict, plan: dict, inst: dict | None = None) -> bytes:
         f"Vence el {plan['vencimiento']:%d/%m/%Y} · Total a pagar $ {_pesos(plan['importe'])}",
         f"Cuit: {pres['cuit']}   Período: {plan['periodo']}   Empresa: {nombre}   ",
     ]
+    manual = portal and plan.get("carga") == "manual"     # a la empresa no se le muestra la remuneración
     columnas = [{"titulo": "CUIL", "tipo": "t"}, {"titulo": "Beneficiario"}, {"titulo": "Período", "tipo": "t"},
                 {"titulo": "Remuneración", "tipo": "n"}, {"titulo": "Cuota", "tipo": "n"},
                 {"titulo": "Alta", "tipo": "t"}, {"titulo": "Baja", "tipo": "t"},
@@ -705,10 +724,11 @@ def planilla_xlsx(pres: dict, plan: dict, inst: dict | None = None) -> bytes:
             obs.append("Activo de la empresa que no está en el archivo")
         elif not l["activo"]:
             obs.append("Sin relación laboral con la empresa en el padrón")
-        filas.append([l["cuil"], l["nombre"] or "", plan["periodo"], _pesos(l["remuneracion"]), _pesos(l["cuota"]),
+        filas.append([l["cuil"], l["nombre"] or "", plan["periodo"],
+                      "" if manual else _pesos(l["remuneracion"]), _pesos(l["cuota"]),
                       _aaaamm(l.get("fecha_alta")), _aaaamm(l.get("fecha_baja")),
                       _pesos(l["retenido"]) if l.get("retenido") is not None else "", "; ".join(obs)])
-    filas.append(["", "Total", "", _pesos(plan["remuneracion"]), _pesos(plan["importe"]), "", "",
+    filas.append(["", "Total", "", "" if manual else _pesos(plan["remuneracion"]), _pesos(plan["importe"]), "", "",
                   _pesos(plan["retenido"]) if plan.get("retenido") is not None else "", ""])
     return xlsx(f"Cuota {plan['periodo']}", columnas, filas, encabezado=encabezado)
 
@@ -909,19 +929,19 @@ def retirar_novedad(token, id_nov):
 
 # ── Cuota cargada a mano, sin el archivo ────────────────────────────────────
 
-def _remuneraciones_previas(cur, cuit: str, periodo: str) -> dict:
+def _cuotas_previas(cur, cuit: str, periodo: str) -> dict:
     """Lo último que se cargó a mano para ese mes (el borrador o lo presentado),
     para no volver a escribirlo."""
     cur.execute("""SELECT id FROM fisca_lsd_presentacion
                     WHERE cuit = %s AND periodo = %s AND carga = 'manual' AND estado IN ('borrador', 'presentada')
                     ORDER BY estado = 'borrador' DESC, id DESC LIMIT 1""", (cuit, periodo))
     f = cur.fetchone()
-    return remuneraciones_de(cur, f["id"]) if f else {}
+    return cuotas_de(cur, f["id"]) if f else {}
 
 
 @portal_bp.route("/<token>/manual", methods=["GET", "POST"])
 def manual(token):
-    """La planilla para cargar a mano las remuneraciones del mes: la nómina del
+    """La planilla para cargar a mano la cuota del mes de cada uno: la nómina del
     período y las altas informadas. Guardarla la deja sin presentar, como un archivo."""
     periodo = FL.periodo_valido(request.values.get("periodo"))
     errores, rems = [], {}
@@ -935,7 +955,7 @@ def manual(token):
                 flash("!Elijan el mes de la cuota.")
                 return redirect(url_for("portal.empresa", token=token))
             if request.method == "POST":
-                rems, errores = leer_remuneraciones(request.form)
+                rems, errores = leer_cuotas(request.form)
                 if not errores:
                     try:
                         conn.begin()
@@ -947,18 +967,21 @@ def manual(token):
                         conn.rollback()
                         errores = e.lista()
             else:
-                rems = _remuneraciones_previas(cur, enlace["cuit"], periodo)
+                rems = _cuotas_previas(cur, enlace["cuit"], periodo)
             plan = calcular_manual(cur, enlace["cuit"], periodo, rems)
-    textos = {k[4:]: v for k, v in request.form.items() if k.startswith("rem_")} if request.method == "POST" else {}
+    textos = {k[6:]: v for k, v in request.form.items() if k.startswith("cuota_")} if request.method == "POST" else {}
     return render_template("portal/manual.html", enlace=enlace, token=token, plan=plan, periodo=periodo,
                            textos=textos, errores=errores, fuentes=FL.FUENTES, fuente_tipo=FL.FUENTE_TIPO,
                            confidencialidad=CONFIDENCIALIDAD, inst=_institucion()), (422 if errores else 200)
 
 
 def falta_esquema_manual(cur) -> bool:
+    """Sin la columna `carga` o sin la `cuota` de fisca_lsd_manual
+    (sql/fisca_lsd_manual_cuota_20261204.sql) la carga a mano no se ofrece."""
     cur.execute("""SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE()
-                      AND table_name = 'fisca_lsd_presentacion' AND column_name = 'carga'""")
-    return not (cur.fetchone() or {}).get("n")
+                      AND ((table_name = 'fisca_lsd_presentacion' AND column_name = 'carga')
+                        OR (table_name = 'fisca_lsd_manual' AND column_name = 'cuota'))""")
+    return (cur.fetchone() or {}).get("n", 0) < 2
 
 
 @portal_bp.route("/<token>/instructivo.pdf")
@@ -1035,7 +1058,7 @@ def planilla_portal(token, id_pres):
             if not pres:
                 abort(404)
             plan = planilla_de(cur, pres)
-    return send_file(io.BytesIO(planilla_xlsx(pres, plan, _institucion())), as_attachment=True,
+    return send_file(io.BytesIO(planilla_xlsx(pres, plan, _institucion(), portal=True)), as_attachment=True,
                      download_name=_nombre_planilla(pres),
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
