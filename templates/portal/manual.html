@@ -96,6 +96,16 @@
     if (c) c.textContent = mal ? '¿?' : pesos(tc);
   }
   document.addEventListener('input', function (e) { if (e.target.classList.contains('importe-celda')) recalcular(); });
+  // Enter no envía el formulario: pasa a la cuota siguiente (Shift+Enter, a la anterior).
+  // Después de la última, el foco va al botón «Armar la planilla».
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !e.target.classList.contains('importe-celda')) return;
+    e.preventDefault();
+    var celdas = Array.prototype.slice.call(document.querySelectorAll('#frm-manual input.importe-celda'));
+    var i = celdas.indexOf(e.target) + (e.shiftKey ? -1 : 1);
+    var destino = celdas[i] || (i >= celdas.length ? document.querySelector('#frm-manual button[type=submit]') : null);
+    if (destino) { destino.focus(); if (destino.select) destino.select(); }
+  });
   recalcular();
 })();
 </script>
