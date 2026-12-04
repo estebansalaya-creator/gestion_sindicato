@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 
 import anulaciones
+import cc_proveedores
 import movimientos_fondos as mf
 from numeracion import nro_orden_visible, sql_nro_orden_visible
 
@@ -54,10 +55,21 @@ def anular(cur, id_pago: int, motivo: str, id_usuario: int | None = None) -> dic
     ap = _fila(cur, "SELECT COUNT(*) AS n, COALESCE(SUM(importe_aplicado), 0) AS imp "
                     "FROM c_pasivo_aplicacion WHERE id_pago = %s", (id_pago,))
     r["aplicaciones"], r["importe_desaplicado"] = ap["n"] or 0, ap["imp"] or 0
+    # Las liquidaciones que el pago tocaba, antes de borrarle las aplicaciones.
+    # Después cada expediente queda como dicen las aplicaciones que le quedan
+    # (`cc_proveedores.recalcular_estado`, la misma regla que el pago y que
+    # desaplicar). Con cuotas no alcanzaba mirar `me_expedientes.id_pago`: si
+    # la cuota 2 lo había cancelado, anular la 1 lo dejaba «pagado» y apuntando
+    # a la 2, con saldo e invisible para una orden nueva.
+    cur.execute("""SELECT DISTINCT a.id_liq_debito AS id FROM c_pasivo_aplicacion a
+                    WHERE a.id_pago = %s
+                   UNION
+                   SELECT l.id FROM c_pasivo_liquidacion l
+                     JOIN me_expedientes e ON e.id = l.id_expediente
+                    WHERE e.id_pago = %s""", (id_pago, id_pago))
+    ids_liq = [f["id"] for f in cur.fetchall()]
     cur.execute("DELETE FROM c_pasivo_aplicacion WHERE id_pago = %s", (id_pago,))
-    cur.execute("UPDATE me_expedientes SET estado = 'liquidado', id_pago = NULL "
-                "WHERE id_pago = %s AND estado = 'pagado'", (id_pago,))
-    r["expedientes"] = cur.rowcount
+    r["expedientes"] = len(cc_proveedores.recalcular_estado(cur, ids_liq))
     cur.execute("UPDATE pago_ordenes_sueldos_det SET id_pago = NULL WHERE id_pago = %s", (id_pago,))
     r["renglones_sueldos"] = cur.rowcount
     cur.execute("""UPDATE pago_retenciones SET anulado = 1, fecha_anulacion = NOW(), id_usuario_anulacion = %s
