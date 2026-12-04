@@ -1406,7 +1406,11 @@ RNOS y código de OS. Pantalla: Administración del Sistema → Datos del Sindic
   `c_cuentas_de_fondos`: se elige una cuenta bancaria habilitada de Tesorería; banco, número, CBU y alias se
   corrigen allá; la ya elegida vale aunque se deshabilite), `cuota_pago_indicaciones` (hasta 500, respeta los
   renglones), `cuota_consultas_email` y `cuota_consultas_telefono` (vacíos: `email` y `telefono` generales). Titular
-  y CUIT son los de Identificación. Lo ven las empresas en su enlace y en el instructivo (`institucion.pago_cuota`).
+  y CUIT son los de Identificación. Lo ven las empresas en su enlace, en el instructivo y en el PDF de la planilla
+  (`institucion.pago_cuota`). **Cargado en Railway el 04/12/2026**: la cuenta es la 5, BANCO NACION RECAUD II
+  (5743801, CBU 0110599520000057438014, sin alias; la que recibe la mayor parte de la cuota sindical) y el CUIT
+  30-65793727-0. Faltan las indicaciones de pago y el correo y el teléfono de consultas: sin ellos el portal no muestra
+  contacto.
 - El logo va a `SIND_ADJUNTOS/institucion/logo.<ext>`: es la carpeta en la que el pool ya escribe.
   Un SVG se ve en pantalla pero reportlab no lo dibuja en los PDF.
 
