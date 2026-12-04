@@ -7,10 +7,10 @@
   Portal de la empresa (fisca_lsd.empresa), un bloque debajo del otro:
     0. Pago de la cuota y consultas: la cuenta, el contacto y el instructivo
        en PDF (portal/_pago.html; los datos, de Datos del Sindicato).
-    1. La cuota de cada mes según su DDJJ de OSEDA (pedido del 04/12/2026):
-       al entrar se liquida con la DDJJ (fisca_lsd.actualizar_con_ddjj) y se
-       muestra con lo pagado y el saldo (cuotas_empresa); el ojo abre el mes
-       (portal/cuota.html). Sin la remuneración: solo la cuota.
+    1. La cuota del período según su DDJJ de OSEDA (pedido del 04/12/2026,
+       «solo la del período»: el mes anterior). Al entrar se liquida con la
+       DDJJ (fisca_lsd.actualizar_con_ddjj) y se muestra con sus afiliados, lo
+       pagado y el saldo (cuota_del_mes). Sin la remuneración: solo la cuota.
     2. Presentar la cuota de un mes: subir el archivo del Libro de Sueldos
        Digital, o cargar las cuotas a mano (fisca_lsd.manual). Para ese mes
        reemplaza a la DDJJ.
@@ -35,74 +35,92 @@
 {{ ui.aviso(confidencialidad, 'info') }}
 
 <!-- ── 0. Pago de la cuota y consultas ───────────────────────────────────── -->
-{{ pago_ui.bloque(pago_cuota_portal(), token, 'La cuota de cada mes se paga en esta cuenta hasta su vencimiento, el mismo día que el F.931. El instructivo explica todo el enlace.') }}
+{{ pago_ui.bloque(pago_cuota_portal(), token, 'La cuota del mes se paga en esta cuenta hasta su vencimiento, el mismo día que el F.931. El instructivo explica todo el enlace.') }}
 
-<!-- ── 1. La cuota de cada mes según su DDJJ ──────────────────────────────── -->
-{% set alic = ('%.2f' | format(cuotas.alicuota | float)).replace('.', ',') if cuotas.alicuota else '' %}
-<div class="card" id="cuotas">
-  {{ ui.card_head('Cuota sindical de cada mes', nota='Sale de la DDJJ (F.931) que presentan a ARCA y recibe OSEDA: la Remuneración imponible 5 de cada afiliado por el ' ~ alic ~ ' %. La de un mes aparece acá cuando OSEDA recibe la DDJJ, unos días después de presentarla.') }}
+<!-- ── 1. La cuota del período según su DDJJ ─────────────────────────────── -->
+{% set alic = ('%.2f' | format(alicuota | float)).replace('.', ',') %}
+{% set liq = cuota.liq if cuota else None %}
+<div class="card resumen" id="cuota">
+  {{ ui.card_head('Cuota sindical de ' ~ (periodo_cuota | periodo), nota='Sale de la DDJJ (F.931) que presentan a ARCA y recibe OSEDA: la Remuneración imponible 5 de cada afiliado por el ' ~ alic ~ ' %.') }}
+  {% if ddjj and ddjj.aviso %}<div class="card-body">{{ ui.aviso(ddjj.aviso, 'warning') }}</div>{% endif %}
+  {% if not liq %}
   <div class="card-body">
-    {% if ddjj and ddjj.aviso %}{{ ui.aviso(ddjj.aviso, 'warning') }}{% endif %}
-    {% if not cuotas.falta_esquema %}
-    <div class="kpi-row">
-      <div class="kpi-card"><div class="kpi-ico {{ 'warn' if cuotas.deuda > 0 else 'ok' }}">{{ ui.icono('dinero', 20) }}</div>
-        <div><div class="kpi-lbl">Saldo a pagar</div><div class="kpi-val monto">$ {{ (cuotas.deuda or 0) | miles }}</div></div></div>
-      <div class="kpi-card"><div class="kpi-ico {{ 'danger' if cuotas.vencido > 0 else 'ok' }}">{{ ui.icono('calendario', 20) }}</div>
-        <div><div class="kpi-lbl">Vencido</div><div class="kpi-val monto">$ {{ (cuotas.vencido or 0) | miles }}</div></div></div>
-      {% if ddjj and ddjj.con_ddjj %}
-      <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('libro', 20) }}</div>
-        <div><div class="kpi-lbl">Última DDJJ en OSEDA</div><div class="kpi-val monto">{{ ddjj.con_ddjj[-1] | periodo }}</div></div></div>
-      {% endif %}
-    </div>
-    {% if not (cuotas.cuotas | selectattr('periodo', 'equalto', periodo_sugerido) | list) %}
-    <p class="muted chico">La cuota de {{ periodo_sugerido | periodo }} todavía no figura: aparece cuando OSEDA recibe su DDJJ de ese mes.</p>
-    {% endif %}
-    {% endif %}
+    <p class="muted">Todavía no figura: aparece acá cuando OSEDA recibe su DDJJ de {{ periodo_cuota | periodo }}, unos días después de presentarla.</p>
   </div>
-  {% if not cuotas.falta_esquema %}
-  <div class="data-table-wrap">
-    <table class="data-table" id="tbl-cuotas">
-      <thead><tr>
-        <th class="col-acciones">Ver</th>
-        <th>Mes</th><th>Calculada con</th><th class="th-right">Afiliados</th><th class="th-right">Cuota</th>
-        <th>Vence</th><th class="th-right">Pagado</th><th class="th-right">Saldo</th><th>Estado</th>
-      </tr></thead>
-      <tbody>
-        {% for c in cuotas.cuotas %}
-        {% set o = origenes_cuota.get(c.origen, (c.origen, 'neutro')) %}
-        <tr>
-          <td><div class="acciones">{{ ui.accion('ver', href=url_for('portal.cuota', token=token, periodo=c.periodo), titulo='Ver la cuota del mes') }}</div></td>
-          <td class="td-mono">{{ c.periodo | periodo }}</td>
-          <td>{{ ui.estado(o[0], o[1]) }}
-            {% if c.escala %}<div class="chico muted">{{ c.escala }} por la escala del convenio</div>{% endif %}</td>
-          <td class="td-right">{{ c.afiliados }}</td>
-          <td class="td-right">{{ (c.importe or 0) | miles }}</td>
-          <td class="td-mono">{{ c.vencimiento.strftime('%d/%m/%Y') if c.vencimiento else '—' }}</td>
-          <td class="td-right">{{ (c.aplicado or 0) | miles }}</td>
-          <td class="td-right td-fuerte">{{ (c.saldo or 0) | miles }}</td>
-          <td>{{ ui.estado(c.estado_txt, c.estado_tipo) }}</td>
-        </tr>
-        {% else %}
-        <tr class="no-data-row"><td colspan="9" class="no-data">Todavía no hay cuotas calculadas para la empresa.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% else %}
+  {% set o = origenes_cuota.get(liq.origen, (liq.origen, 'neutro')) %}
   <div class="card-body">
-    <p class="muted chico">«Pagado» es lo que el sindicato ya registró con sus recibos: un pago reciente aparece cuando se emite el recibo.
-      Se muestran los últimos 12 meses y los anteriores que tienen saldo.</p>
-    {% if cuotas.cuotas | selectattr('escala') | list %}
-    <p class="muted chico">«Por la escala del convenio»: afiliados de su nómina que no están en su DDJJ de OSEDA (por ejemplo, porque
-      tienen otra obra social). Se calculan con el sueldo de la escala del convenio según su antigüedad. Si quieren que se tome
-      lo que cobraron, presenten ese mes con el archivo del Libro de Sueldos Digital o carguen la cuota a mano (más abajo).</p>
-    {% endif %}
+    <div class="resumen-fila"><span>Calculada con</span><strong>{{ o[0] }}</strong></div>
+    <div class="resumen-fila"><span>Afiliados</span><strong>{{ liq.afiliados }}</strong></div>
+    <div class="resumen-fila"><span>Vence</span><strong>{{ liq.vencimiento.strftime('%d/%m/%Y') if liq.vencimiento else '—' }}</strong></div>
+    <div class="resumen-fila"><span>Cuota</span><strong>$ {{ (liq.importe or 0) | miles }}</strong></div>
+    {% if liq.aplicado > 0 %}<div class="resumen-fila"><span>Pagado</span><strong>$ {{ (liq.aplicado or 0) | miles }}</strong></div>{% endif %}
+    <div class="resumen-fila resumen-total"><span>A pagar</span><strong>$ {{ (liq.saldo if liq.saldo > 0 else 0) | miles }}</strong></div>
+    <div class="resumen-fila"><span>Estado</span><strong>{{ ui.estado(liq.estado_txt, liq.estado_tipo) }}</strong></div>
   </div>
   {% endif %}
 </div>
 
+{% if liq %}
+<div class="card">
+  {{ ui.card_head('Afiliados de ' ~ (periodo_cuota | periodo), nota=('La cuota de cada uno sale de su DDJJ.' if liq.origen == 'ddjj' else 'La cuota de cada uno es la que presentaron para este mes.' if liq.origen == 'lsd' else None)) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-cuota">
+      <thead><tr>
+        <th>CUIL</th><th>Apellido y nombres</th><th>De dónde sale</th><th class="th-right">Cuota</th>
+      </tr></thead>
+      <tbody>
+        {% for l in cuota.lineas %}
+        {% set f = fuentes_cuota.get(l.fuente, (l.fuente, 'neutro')) %}
+        <tr>
+          <td class="td-mono">{{ l.cuil }}</td>
+          <td class="td-fuerte">{{ l.nombre or '' }}</td>
+          <td>{{ ui.estado(f[0], f[1]) }}
+            {% if l.fuente == 'escala' %}<div class="chico muted">{{ l.antiguedad or 0 }} año(s) de antigüedad</div>
+            {% elif l.fuente == 'ddjj' and not l.activo %}<div class="chico muted">No figura en su nómina del sindicato</div>{% endif %}</td>
+          <td class="td-right">{{ (l.cuota or 0) | miles }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="4" class="no-data">La cuota del mes no tiene afiliados.</td></tr>
+        {% endfor %}
+        {% if cuota.lineas %}
+        <tr class="total-row">
+          <td></td><td class="td-fuerte">Total</td><td></td>
+          <td class="td-right td-fuerte">{{ (liq.importe or 0) | miles }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% set hay_escala = cuota.lineas | selectattr('fuente', 'equalto', 'escala') | list %}
+  {% set hay_sin = cuota.lineas | selectattr('fuente', 'in', ['sin_ddjj', 'sin_lsd']) | list %}
+  {% set fuera = cuota.lineas | selectattr('fuente', 'equalto', 'ddjj') | rejectattr('activo') | list %}
+  <div class="card-body">
+    {% if cuota.pagos %}
+    <p class="muted chico">Pagos registrados: {% for a in cuota.pagos %}{{ a.fecha_cobro.strftime('%d/%m/%Y') if a.fecha_cobro else '' }} recibo {{ a.nro_recibo or a.nro_orden or '—' }} por $ {{ (a.importe or 0) | miles }}{{ '; ' if not loop.last else '.' }}{% endfor %}</p>
+    {% else %}
+    <p class="muted chico">Un pago aparece acá cuando el sindicato emite el recibo.</p>
+    {% endif %}
+    {% if hay_escala %}
+    <p class="muted chico">«Por la escala del convenio»: afiliados de su nómina que no están en su DDJJ de OSEDA (por ejemplo, porque tienen
+      otra obra social). Se calculan con el sueldo de la escala del convenio según su antigüedad con la empresa. Si quieren que se tome
+      lo que cobraron, presenten este mes con el archivo del Libro de Sueldos Digital o carguen la cuota a mano (más abajo).</p>
+    {% endif %}
+    {% if hay_sin %}
+    <p class="muted chico">«No está en su DDJJ» / «No está en el archivo»: afiliados que en el padrón del sindicato trabajan en la empresa y no
+      figuran en lo declarado. Si ya no trabajan ahí, <a href="#nomina">informen la baja</a>.</p>
+    {% endif %}
+    {% if fuera %}
+    <p class="muted chico">«No figura en su nómina del sindicato»: lo declaran en su DDJJ y es afiliado, pero el padrón del sindicato no
+      lo tiene trabajando en la empresa. Si trabaja ahí, <a href="#alta">informen el alta</a>.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 <!-- ── 2. Presentar la cuota ─────────────────────────────────────────────── -->
 <div class="card" id="presentar">
-  {{ ui.card_head('Presentar la cuota sindical de un mes', nota='No hace falta si la cuota de arriba está bien: sale de su DDJJ. Presenten un mes cuando algún afiliado no está en su DDJJ de OSEDA (tiene otra obra social) o para corregirlo: lo que presenten reemplaza a la DDJJ en ese mes.') }}
+  {{ ui.card_head('Presentar la cuota sindical de un mes', nota='No hace falta si la cuota del mes está bien: sale de su DDJJ. Presenten un mes cuando algún afiliado no está en su DDJJ de OSEDA (tiene otra obra social) o para corregirlo: lo que presenten reemplaza a la DDJJ en ese mes.') }}
   <div class="card-body">
     {% if error_en == 'archivo' %}{{ ui.mensajes(errores_bloque) }}{% endif %}
     <div class="bloque">

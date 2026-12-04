@@ -220,8 +220,8 @@ repetiría en la URL lo que dice el dominio.
                              /tipos/asignar POST; /envios (?origen_tipo=&origen_id=&codigo=&estado=&q=&pagina=)
 /fiscalizacion/escalas       vigencias; /<desde> ficha de la escala; /nueva (?base=AAAAMM) GET/POST;
                              /<desde>/editar GET/POST, /<desde>/eliminar POST (solo las cargadas acá)
-/empresas/<token>            PORTAL de la empresa, sin sesión (al entrar liquida con su DDJJ de OSEDA);
-                             /cuota/<periodo> la cuota de un mes; /subir POST; /presentacion/<id> (+ /confirmar,
+/empresas/<token>            PORTAL de la empresa, sin sesión (al entrar liquida el mes anterior con su DDJJ de
+                             OSEDA y lo muestra); /subir POST; /presentacion/<id> (+ /confirmar,
                              /descartar POST, /planilla.xlsx); /manual?periodo= (GET y POST: la cuota a mano);
                              /alta, /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf (en el navegador)
 /login /logout /menu   /menu: el panel de inicio con los accesos directos (sin ninguno, al Panel de Fiscalización)
@@ -693,10 +693,10 @@ Lo que cada empleador tiene que pagar por período: `fisca_liquidacion` (una por
   `python fisca_liquidacion.py 202401 202609 [--simular] [--usuario mail@…]`. Sin Railway no se liquida nada.
 - **Liquidar de nuevo** rehace el detalle con lo de hoy y anula, con la nota, la de un empleador que se quedó sin
   base.
-- **Un empleador solo, al entrar por su enlace** (`liquidar_cuit`, pedido del 04/12/2026): su DDJJ de los últimos 12
-  meses cerrados (`periodos_enlace`, `contable_oseda.ddjj_de_cuit`, una consulta por CUIT), y `generar(solo_cuit=)`
-  en los meses en que la presentó y la liquidación falta o cambió (`hay_que_liquidar`: importe, afiliados, activos,
-  activos con DDJJ, origen). Lo presentado («lsd») no se toca; los meses sin DDJJ de ese CUIT, tampoco. Observaciones:
+- **Un empleador solo, al entrar por su enlace** (`liquidar_cuit`, pedido del 04/12/2026): su DDJJ del mes anterior
+  (`contable_oseda.ddjj_de_cuit`, una consulta por CUIT), y `generar(solo_cuit=)` si la presentó y la liquidación
+  falta o cambió (`hay_que_liquidar`: importe, afiliados, activos,
+  activos con DDJJ, origen). Lo presentado («lsd») no se toca; sin DDJJ de ese CUIT, nada. Observaciones:
   «Liquidada con su DDJJ de OSEDA al entrar la empresa…». Con `solo_cuit`, `generar` bloquea solo esa fila. El último período suele tener la DDJJ incompleta (202610 tenía 1.719 filas contra ≈2.420): se reliquida
   cuando se complete.
 - **Lo presentado con el Libro de Sueldos Digital no se reliquida por DDJJ** (origen «lsd», ver «Presentación del
@@ -772,19 +772,19 @@ empresas suban el archivo de liquidación del Libro de Sueldos Digital y se comp
 sindical con los afiliados activos. Reemplaza a la planilla que generaba el sistema viejo, que se mandaba por mail y
 el empleador completaba a mano («no era nada seguro»).
 
-- **La cuota según la DDJJ de OSEDA** (pedido del 04/12/2026: «que AEDA lea las DDJJ de OSEDA y cuando el empleador
-  entra al link vea las cuotas según su DDJJ presentada»; test: `python tests/test_enlace_ddjj.py`, sin base; probado
-  de punta a punta en MariaDB con los datos de WAY COMEX: los 11 meses ya liquidados dieron lo mismo que «Liquidar»).
-  Al entrar (GET `/empresas/<token>`, no al volver a dibujar con un error), `actualizar_con_ddjj` liquida con su DDJJ
+- **La cuota del período según la DDJJ de OSEDA** (pedido del 04/12/2026: «que AEDA lea las DDJJ de OSEDA y cuando el
+  empleador entra al link vea las cuotas según su DDJJ presentada» y «solo la del período»; test:
+  `python tests/test_enlace_ddjj.py`, sin base; probado de punta a punta en MariaDB con los datos de WAY COMEX). El
+  período es el mes anterior (`periodo_anterior`), el que la empresa está pagando; otros meses no se muestran. Al
+  entrar (GET `/empresas/<token>`, no al volver a dibujar con un error), `actualizar_con_ddjj` lo liquida con su DDJJ
   (`FL.liquidar_cuit`) en su propia transacción; si Railway no responde o algo falla, la página sale igual con lo ya
-  liquidado y un aviso. El bloque «Cuota sindical de cada mes» (`cuotas_empresa`): los últimos 12 meses y los
-  anteriores con saldo, con de dónde sale (`ORIGENES_CUOTA`), afiliados, cuota, vencimiento, lo pagado (lo aplicado,
-  `fisca_aplicaciones.liquidaciones_de`), saldo y estado (`estado_cuota`: Pagada, A pagar, Vencida, Pago parcial); arriba
-  el saldo a pagar, lo vencido y la última DDJJ recibida. `/empresas/<token>/cuota/<periodo>` (`cuota_del_mes`,
-  `portal/cuota.html`): cada afiliado con su cuota y de dónde sale (`FUENTES_PORTAL`; «Por la escala del convenio»
-  con su antigüedad), **sin la remuneración** (la decisión del 04/12/2026), y los recibos aplicados. Presentar el
-  archivo o cargar a mano sigue igual y para ese mes reemplaza a la DDJJ: es lo que hace falta cuando un afiliado
-  tiene otra obra social (no está en la DDJJ de OSEDA y va por la escala).
+  liquidado y un aviso. El bloque «Cuota sindical de AAAA-MM» (`cuota_del_mes`): de dónde sale (`ORIGENES_CUOTA`),
+  afiliados, vencimiento, cuota, lo pagado (lo aplicado de los recibos), lo que falta y el estado (`estado_cuota`:
+  Pagada, A pagar, Vencida, Pago parcial); debajo cada afiliado con su cuota y de dónde sale (`FUENTES_PORTAL`; «Por la
+  escala del convenio» con su antigüedad), **sin la remuneración** (la decisión del 04/12/2026). Sin DDJJ todavía,
+  dice que aparece cuando OSEDA la recibe. Presentar el archivo o cargar a mano sigue igual y para ese mes reemplaza a
+  la DDJJ: es lo que hace falta cuando un afiliado tiene otra obra social (no está en la DDJJ de OSEDA y va por la
+  escala).
 - **Acceso: enlace personal por empresa** (decidido el 12/11/2026), `/empresas/<token>`, sin usuario ni clave. Se
   genera en Empleadores, solapa «Cuota sindical» (`fisca_lsd.enlace`), y se manda por mail desde ahí (abre el correo
   de quien lo manda, a los mails de la ficha y de los contactos: la app no envía mails). De `fisca_enlace_empresa` se

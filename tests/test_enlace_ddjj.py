@@ -1,6 +1,6 @@
 """
 test_enlace_ddjj.py — la cuota según la DDJJ de OSEDA en el enlace de la empresa
-(fisca_liquidacion.liquidar_cuit, fisca_lsd.cuotas_empresa; pedido del
+(fisca_liquidacion.liquidar_cuit, fisca_lsd.estado_cuota; pedido del
 04/12/2026), con datos inventados: sin base ni red.
 
     python tests/test_enlace_ddjj.py
@@ -55,13 +55,6 @@ PADRON = {
 def ddjj(cuit, cuil, periodo, rem):
     return {"cuit": cuit, "cuil": cuil, "periodo": periodo, "rem5": D(rem)}
 
-
-print("\nPeríodos del enlace")
-p = FL.periodos_enlace(datetime.date(2026, 12, 4))
-ok(len(p) == 12 and p[0] == "202512" and p[-1] == "202611", f"diciembre: {p[0]} a {p[-1]}")
-p = FL.periodos_enlace(datetime.date(2027, 1, 31))
-ok(p[0] == "202601" and p[-1] == "202612", f"enero: {p[0]} a {p[-1]}")
-ok(FL.periodos_enlace(datetime.date(2026, 3, 1), meses=3) == ["202512", "202601", "202602"], "cruza el año")
 
 print("\nLa DDJJ de un CUIT da lo mismo que la del período entero")
 filas = [ddjj(CUIT, "20111111112", "202611", "1000000"), ddjj(CUIT, "27222222223", "202611", "800000.50"),
@@ -125,8 +118,7 @@ try:
          "afiliados": 1, "afiliados_activos": 3, "activos_con_ddjj": 1},     # presentada: no se toca
     ]
     cur = CursorFalso(existentes)
-    r = FL.liquidar_cuit(cur, CUIT, periodos=FL.periodos_enlace(datetime.date(2026, 12, 4)),
-                         ddjj=ddjj_cuit, nota="al entrar")
+    r = FL.liquidar_cuit(cur, CUIT, periodos=["202609", "202610", "202611"], ddjj=ddjj_cuit, nota="al entrar")
     ok(r["con_ddjj"] == ["202609", "202610", "202611"], f"meses con DDJJ: {r['con_ddjj']}")
     ok(r["iguales"] == ["202609"] and r["por_lsd"] == ["202610"] and r["liquidados"] == ["202611"],
        f"iguales {r['iguales']}, presentados {r['por_lsd']}, liquidados {r['liquidados']}")
@@ -136,6 +128,11 @@ try:
     llamadas.clear()
     r = FL.liquidar_cuit(CursorFalso([]), CUIT, periodos=["202611"], ddjj=[ddjj(OTRO, "20444444445", "202611", "1")])
     ok(r["con_ddjj"] == [] and not llamadas, "sin DDJJ propia no toca nada")
+
+    llamadas.clear()
+    r = FL.liquidar_cuit(CursorFalso([]), CUIT, periodos=["202611"], ddjj=ddjj_cuit)
+    ok(r["con_ddjj"] == ["202611"] and [x[0] for x in llamadas] == ["202611"],
+       "el enlace pasa un solo período: liquida solo ése")
 finally:
     FL.leer_padron, FL.leer_escalas, FL.parametros, FL.generar = orig
 

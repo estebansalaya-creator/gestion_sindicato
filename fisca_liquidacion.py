@@ -59,9 +59,9 @@ Se liquida un período o un rango (`generar_rango`: las DDJJ de todo el rango se
 leen de Railway de una vez, cada período se graba en su transacción). Volver a
 liquidar rehace el detalle de cada empleador con lo que hay hoy y anula la
 liquidación de un empleador que se quedó sin base, con la nota.
-Además, cuando una empresa entra por su enlace se liquida ella sola con su DDJJ de
-los últimos 12 meses (`liquidar_cuit`, pedido del 04/12/2026): así ve la cuota del
-mes apenas OSEDA recibe la DDJJ, sin esperar a que se liquide el período entero.
+Además, cuando una empresa entra por su enlace se liquida ella sola el mes que
+está pagando con su DDJJ (`liquidar_cuit`, pedido del 04/12/2026): así ve la cuota
+apenas OSEDA recibe la DDJJ, sin esperar a que se liquide el período entero.
 
 LO DE AEDA (cambiado el 12/11/2026): se reliquida por DDJJ como lo demás
 (pedido: «todos los períodos desde 202401»). La liquidación de AEDA no se pierde
@@ -504,25 +504,15 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
 # ─────────────────────────────────────────────────────────────────────────────
 # Un empleador con su DDJJ: el enlace de la empresa (pedido del 04/12/2026)
 # ─────────────────────────────────────────────────────────────────────────────
-# «Que AEDA lea las DDJJ de OSEDA y cuando el empleador entra al link vea las
-# cuotas según su DDJJ presentada.» Al entrar la empresa por su enlace
-# (fisca_lsd.empresa) se lee su DDJJ de OSEDA de los últimos MESES_ENLACE meses
-# cerrados y se liquida con ella, con la misma regla que «Liquidar» (armar +
-# generar), cada mes en que la presentó y la liquidación falta o cambió (una
-# DDJJ nueva o rectificada, el padrón). Lo que la empresa presentó con su
-# archivo o a mano (origen «lsd») no se toca: manda lo presentado. Los meses
-# sin DDJJ de ese CUIT quedan como están: el mes en curso se liquida cuando
-# OSEDA recibe la DDJJ, y lo viejo sin DDJJ ya lo liquidó «Liquidar» (por la
-# escala, si hay activos). Lo de los demás empleadores no se toca.
-
-MESES_ENLACE = 12
-
-
-def periodos_enlace(hoy: datetime.date | None = None, meses: int = MESES_ENLACE) -> list[str]:
-    """Los últimos `meses` períodos cerrados, del más viejo al mes anterior a hoy."""
-    hoy = hoy or datetime.date.today()
-    fin = hoy.year * 12 + hoy.month - 2                  # el mes anterior
-    return [f"{m // 12:04d}{m % 12 + 1:02d}" for m in range(fin - meses + 1, fin + 1)]
+# «Que AEDA lea las DDJJ de OSEDA y cuando el empleador entra al link vea la
+# cuota según su DDJJ presentada», solo la del período (el mes anterior, el que
+# está pagando). Al entrar la empresa por su enlace (fisca_lsd.empresa) se lee
+# su DDJJ de OSEDA de ese mes y se liquida con ella, con la misma regla que
+# «Liquidar» (armar + generar), si la presentó y la liquidación falta o cambió
+# (una DDJJ nueva o rectificada, el padrón). Lo que la empresa presentó con su
+# archivo o a mano (origen «lsd») no se toca: manda lo presentado. Sin DDJJ de
+# ese CUIT, nada: la cuota aparece cuando OSEDA la recibe. Lo de los demás
+# empleadores no se toca.
 
 
 def hay_que_liquidar(ya: dict | None, e: dict | None) -> bool:
@@ -540,17 +530,17 @@ def hay_que_liquidar(ya: dict | None, e: dict | None) -> bool:
             or ya["activos_con_ddjj"] != e["con_ddjj"])
 
 
-def liquidar_cuit(cur, cuit: str, periodos: list[str] | None = None, id_usuario: int | None = None,
+def liquidar_cuit(cur, cuit: str, periodos: list[str], id_usuario: int | None = None,
                   ddjj: list[dict] | None = None, nota: str | None = None) -> dict:
     """
     Liquida (o reliquida) con su DDJJ de OSEDA los `periodos` de un empleador
-    (por defecto, periodos_enlace) en que la presentó. No hace commit: lo hace
-    quien llama. Sin Railway levanta ErrorLiquidacion.
+    en que la presentó (el enlace pasa uno: el mes anterior). No hace commit:
+    lo hace quien llama. Sin Railway levanta ErrorLiquidacion.
 
     {"con_ddjj": [períodos con DDJJ], "liquidados": [...], "iguales": [...],
      "por_lsd": [...]}
     """
-    periodos = sorted(periodos or periodos_enlace())
+    periodos = sorted({p for p in periodos if p})
     if ddjj is None:
         try:
             ddjj = contable_oseda.ddjj_de_cuit(cuit, periodos)
