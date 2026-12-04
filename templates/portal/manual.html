@@ -8,7 +8,8 @@
   período y por cada alta informada, con la CUOTA a cargar: por privacidad no
   se pide la remuneración (04/12/2026). «Armar la planilla» la guarda sin
   presentar y lleva a revisarla, como con el archivo. El total se recalcula en
-  la pantalla mientras se escribe; el que vale es el del servidor.
+  la pantalla mientras se escribe; el que vale es el del servidor. Se recorre
+  como una planilla: Enter y las flechas ↑ ↓ pasan de una cuota a otra.
 #}
 {% block content %}
 <div class="page-header">
@@ -96,14 +97,22 @@
     if (c) c.textContent = mal ? '¿?' : pesos(tc);
   }
   document.addEventListener('input', function (e) { if (e.target.classList.contains('importe-celda')) recalcular(); });
-  // Enter no envía el formulario: pasa a la cuota siguiente (Shift+Enter, a la anterior).
-  // Después de la última, el foco va al botón «Armar la planilla».
+  // Como en una planilla: Enter y la flecha abajo pasan a la cuota siguiente; Shift+Enter
+  // y la flecha arriba, a la anterior. Enter no envía el formulario: después de la última
+  // cuota el foco va al botón «Armar la planilla» (las flechas se quedan en la grilla).
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' || !e.target.classList.contains('importe-celda')) return;
+    if (!e.target.classList || !e.target.classList.contains('importe-celda')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var paso;
+    if (e.key === 'Enter') paso = e.shiftKey ? -1 : 1;
+    else if (e.key === 'ArrowDown' || e.key === 'Down') paso = 1;
+    else if (e.key === 'ArrowUp' || e.key === 'Up') paso = -1;
+    else return;
     e.preventDefault();
     var celdas = Array.prototype.slice.call(document.querySelectorAll('#frm-manual input.importe-celda'));
-    var i = celdas.indexOf(e.target) + (e.shiftKey ? -1 : 1);
-    var destino = celdas[i] || (i >= celdas.length ? document.querySelector('#frm-manual button[type=submit]') : null);
+    var i = celdas.indexOf(e.target) + paso;
+    var destino = celdas[i] || (e.key === 'Enter' && i >= celdas.length
+                                ? document.querySelector('#frm-manual button[type=submit]') : null);
     if (destino) { destino.focus(); if (destino.select) destino.select(); }
   });
   recalcular();
