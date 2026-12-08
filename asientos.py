@@ -18,8 +18,10 @@ EJERCICIO Y PERÍODOS
   ingresos y movimientos de esas fechas.
 
 EL ASIENTO
-- Borrador → confirmado; anulado (en gestion_adm, Contabilidad › Anulaciones;
-  acá todavía no). El borrador se edita y se elimina; el confirmado ya no.
+- Borrador → confirmado → anulado (Contabilidad › Anulaciones, o «Anular» en
+  el asiento). El borrador se edita y se elimina; el confirmado ya no: se
+  anula, con motivo, si su período está abierto. El anulado conserva sus
+  renglones (para revisar después por qué se anuló) y deja de sumar.
 - Partida doble: al menos dos renglones, cada uno con debe o haber (no los
   dos), cuentas imputables y activas, y debe = haber al centavo.
 - El período sale de la FECHA (no se elige aparte, como en gestion_adm, donde
@@ -229,10 +231,19 @@ def borrar_ejercicio(cur, id_ej) -> None:
     cur.execute("DELETE FROM c_ejercicios WHERE id_ejercicio = %s", (id_ej,))
 
 
-def cerrar_ejercicio(cur, id_ej, usuario) -> int:
-    """Cierra el ejercicio y todos sus períodos. No genera el asiento de cierre
-    (refundición de resultados): eso lo hacía sp_cerrar_ejercicio de gestion_adm
-    y acá queda para después. Devuelve cuántos períodos cerró."""
+def cerrar_ejercicio(cur, id_ej, usuario) -> dict:
+    """Cierra el ejercicio y todos sus períodos, como sp_cerrar_ejercicio y
+    «Emitir cierre» del Balance General de gestion_adm: guarda el resultado
+    del ejercicio (c_ejercicios.resultado_ejercicio), el registro del cierre
+    (c_cierres, en el último período) y la foto del Balance General
+    (c_balance_general). No genera el asiento de cierre (refundición): ni
+    gestion_adm lo hace; se carga a mano, de tipo «cierre», antes de cerrar.
+    Devuelve {cerrados, resultado}."""
+    import balances as B
+    cur.execute("SELECT * FROM c_ejercicios WHERE id_ejercicio = %s FOR UPDATE", (id_ej,))
+    ej = cur.fetchone()
+    if not ej:
+        raise ErrorContable("No existe ese ejercicio.")
     cur.execute("""SELECT COUNT(*) AS n FROM c_asientos a JOIN c_periodos p ON p.id_periodo = a.id_periodo
                     WHERE p.id_ejercicio = %s AND a.estado = 'borrador'""", (id_ej,))
     n = cur.fetchone()["n"]
@@ -240,14 +251,29 @@ def cerrar_ejercicio(cur, id_ej, usuario) -> int:
         raise ErrorContable(f"Tiene {n} asiento(s) en borrador: confirmalos o eliminalos antes de cerrar.")
     cur.execute("UPDATE c_periodos SET estado = 'cerrado' WHERE id_ejercicio = %s AND estado = 'abierto'", (id_ej,))
     cerrados = cur.rowcount
-    cur.execute("""UPDATE c_ejercicios SET estado = 'cerrado', usuario_cierre = %s, fecha_cierre_real = NOW()
-                    WHERE id_ejercicio = %s""", (usuario, id_ej))
-    return cerrados
+    resultado = B.resultado_del_ejercicio(cur, ej)
+    cur.execute("""UPDATE c_ejercicios SET estado = 'cerrado', resultado_ejercicio = %s, usuario_cierre = %s,
+                          fecha_cierre_real = NOW()
+                    WHERE id_ejercicio = %s""", (resultado, usuario, id_ej))
+    cur.execute("SELECT id_periodo FROM c_periodos WHERE id_ejercicio = %s ORDER BY fecha_fin DESC LIMIT 1", (id_ej,))
+    ultimo = cur.fetchone()
+    if ultimo:
+        cur.execute("""INSERT INTO c_cierres (id_periodo, id_ejercicio, fecha_cierre, resultado_ejercicio, usuario)
+                       VALUES (%s, %s, NOW(), %s, %s)
+                       ON DUPLICATE KEY UPDATE id_ejercicio = VALUES(id_ejercicio), fecha_cierre = NOW(),
+                                               resultado_ejercicio = VALUES(resultado_ejercicio),
+                                               usuario = VALUES(usuario)""",
+                    (ultimo["id_periodo"], id_ej, resultado, usuario))
+        B.guardar_balance_general(cur, ej, ultimo["id_periodo"])
+    return {"cerrados": cerrados, "resultado": resultado}
 
 
 def reabrir_ejercicio(cur, id_ej) -> None:
-    """Vuelve a abrir el ejercicio (sus períodos quedan como estaban: se abren de a uno)."""
-    cur.execute("""UPDATE c_ejercicios SET estado = 'abierto', usuario_cierre = NULL, fecha_cierre_real = NULL
+    """Vuelve a abrir el ejercicio (sus períodos quedan como estaban: se abren
+    de a uno). El registro del cierre y la foto del balance quedan: el próximo
+    cierre los reemplaza."""
+    cur.execute("""UPDATE c_ejercicios SET estado = 'abierto', resultado_ejercicio = NULL, usuario_cierre = NULL,
+                          fecha_cierre_real = NULL
                     WHERE id_ejercicio = %s""", (id_ej,))
 
 
@@ -449,6 +475,51 @@ def confirmar(cur, id_asiento) -> dict:
 def eliminar_borrador(cur, id_asiento) -> dict:
     a = _bloquear_borrador(cur, id_asiento)
     cur.execute("DELETE FROM c_asientos WHERE id_asiento = %s", (id_asiento,))   # el detalle va en cascada
+    return a
+
+
+def motivos_para_no_anular(cur, id_asiento) -> list[str]:
+    """Por qué no se puede anular un asiento (vacía: se puede). Las reglas de
+    gestion_adm/anulaciones.py para 'asiento': confirmado y en un período
+    abierto (el período del asiento, no el de la fecha de hoy)."""
+    cur.execute("""SELECT a.estado, a.numero, p.estado AS estado_periodo, p.nombre AS periodo
+                     FROM c_asientos a JOIN c_periodos p ON p.id_periodo = a.id_periodo
+                    WHERE a.id_asiento = %s""", (id_asiento,))
+    a = cur.fetchone()
+    if not a:
+        return ["no existe ese asiento"]
+    return impedimentos(a)
+
+
+def impedimentos(a: dict) -> list[str]:
+    """Lo mismo sobre una fila que ya trae estado y estado_periodo (la grilla)."""
+    out = []
+    if a["estado"] != "confirmado":
+        out.append(f"está {a['estado']}" + (" (un borrador se elimina)" if a["estado"] == "borrador" else ""))
+    if a.get("estado_periodo") in ("cerrado", "bloqueado"):
+        out.append(f"el período {a.get('periodo') or ''} está {a['estado_periodo']}".replace("  ", " "))
+    return out
+
+
+def anular(cur, id_asiento, motivo, id_usuario=None) -> dict:
+    """Anula un asiento confirmado. El motivo es obligatorio; los renglones
+    NO se borran (como en gestion_adm): el estado alcanza para que deje de
+    sumar en el Mayor y en los balances, y el asiento se puede revisar."""
+    motivo = re.sub(r"\s+", " ", str(motivo or "")).strip()[:250]
+    if not motivo:
+        raise ErrorContable("Para anular hay que decir por qué.")
+    cur.execute("""SELECT a.*, p.estado AS estado_periodo, p.nombre AS periodo FROM c_asientos a
+                     JOIN c_periodos p ON p.id_periodo = a.id_periodo WHERE a.id_asiento = %s FOR UPDATE""",
+                (id_asiento,))
+    a = cur.fetchone()
+    if not a:
+        raise ErrorContable("No existe ese asiento.")
+    imp = impedimentos(a)
+    if imp:
+        raise ErrorContable(f"El asiento N° {a['numero']} no se puede anular: {'; '.join(imp)}.")
+    cur.execute("""UPDATE c_asientos SET estado = 'anulado', fecha_anulacion = NOW(), motivo_anulacion = %s,
+                          id_usuario_anulacion = %s
+                    WHERE id_asiento = %s""", (motivo, id_usuario, id_asiento))
     return a
 
 

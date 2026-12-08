@@ -1,0 +1,32 @@
+{#
+  El pedido de motivo para anular un asiento (cont_anul.anular). Lo usan
+  Anulaciones y la ficha del asiento. abrirAnular(boton) lee data-id,
+  data-numero y data-desc del botón.
+#}
+{% import "_ui.html" as ui %}
+<div class="modal" id="modal-anular">
+  <form method="post" action="{{ url_for('cont_anul.anular') }}" class="modal-caja">
+    <input type="hidden" name="id" id="anular-id">
+    <input type="hidden" name="volver" value="{{ request.full_path }}">
+    <div class="modal-titulo">Anular el asiento N° <span id="anular-numero"></span></div>
+    <div class="modal-texto" id="anular-desc"></div>
+    {{ ui.aviso('Queda en el Diario, tachado y con el motivo, y deja de sumar en el Mayor y en los balances. No se deshace.', 'warning') }}
+    <div class="campos">
+      <div class="campo" style="--span:12;"><label for="anular-motivo">Por qué se anula <span class="req">*</span></label>
+        <textarea id="anular-motivo" name="motivo" rows="3" maxlength="250" required></textarea></div>
+    </div>
+    <div class="modal-acciones">
+      {{ ui.boton('Cancelar', 'secondary', onclick="cerrarModal('modal-anular')") }}
+      {{ ui.boton('Anular el asiento', 'danger', submit=True, icono_='baja') }}
+    </div>
+  </form>
+</div>
+<script>
+function abrirAnular(b) {
+  document.getElementById('anular-id').value = b.dataset.id;
+  document.getElementById('anular-numero').textContent = b.dataset.numero;
+  document.getElementById('anular-desc').textContent = b.dataset.desc || '';
+  document.getElementById('anular-motivo').value = '';
+  abrirModal('modal-anular');
+}
+</script>

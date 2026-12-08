@@ -71,7 +71,7 @@
       <div class="campo" style="--span:3;"><span class="campo-label">Asientos</span>
         <div class="campo-valor">{{ ficha.asientos }}{% if ficha.borradores %} · {{ ficha.borradores }} en borrador{% endif %}</div></div>
       {% if ficha.usuario_cierre %}
-      <div class="campo" style="--span:12;"><small class="campo-ayuda">Cerrado por {{ ficha.usuario_cierre }}{% if ficha.fecha_cierre_real %} el {{ ficha.fecha_cierre_real.strftime('%d/%m/%Y %H:%M') }}{% endif %}.</small></div>
+      <div class="campo" style="--span:12;"><small class="campo-ayuda">Cerrado por {{ ficha.usuario_cierre }}{% if ficha.fecha_cierre_real %} el {{ ficha.fecha_cierre_real.strftime('%d/%m/%Y %H:%M') }}{% endif %}{% if ficha.resultado_ejercicio is not none %} · resultado: {{ 'ganancia' if ficha.resultado_ejercicio >= 0 else 'pérdida' }} de $ {{ ficha.resultado_ejercicio|abs|miles }}{% endif %}.</small></div>
       {% endif %}
     </div>
     <div class="form-acciones">
@@ -80,12 +80,13 @@
   </form>
   <div class="card-body fila">
     {% if puede_diario %}{{ ui.boton('Ver su Libro Diario', 'secondary', chico=True, href=url_for('cont_diario.diario', ejercicio=ficha.id_ejercicio)) }}{% endif %}
+    {% if puede_balance %}{{ ui.boton('Balance General', 'secondary', chico=True, href=url_for('cont_inf.balance_general', ejercicio=ficha.id_ejercicio)) }}{% endif %}
     {% if not ficha.activo %}
     <form method="post"><input type="hidden" name="accion" value="activar"><input type="hidden" name="id" value="{{ ficha.id_ejercicio }}">
       {{ ui.boton('Hacerlo el ejercicio de trabajo', 'secondary', chico=True, submit=True) }}</form>
     {% endif %}
     {% if ficha.estado == 'abierto' %}
-    <form method="post" onsubmit="return confirm('¿Cerrar el ejercicio {{ ficha.nombre }}? Se cierran todos sus períodos: no admiten asientos y Tesorería no anula comprobantes de esas fechas.');">
+    <form method="post" onsubmit="return confirm('¿Cerrar el ejercicio {{ ficha.nombre }}? Se cierran todos sus períodos: no admiten asientos y Tesorería no anula comprobantes de esas fechas. Se guardan el resultado y el Balance General. El asiento de cierre (refundición), si corresponde, se carga antes.');">
       <input type="hidden" name="accion" value="cerrar"><input type="hidden" name="id" value="{{ ficha.id_ejercicio }}">
       {{ ui.boton('Cerrar el ejercicio', 'secondary', chico=True, submit=True) }}</form>
     {% else %}

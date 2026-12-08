@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Anulaciones contables{% endblock %}
+
+{#
+  Anulaciones (cont_anul.anulaciones): los asientos confirmados, con el
+  motivo por el que alguno no se puede anular (período cerrado o bloqueado).
+  Anular pide el motivo; el asiento conserva sus renglones y deja de sumar.
+  Abajo, los últimos anulados con su motivo.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Anulaciones contables</h1>
+    <p>Asientos confirmados que se pueden anular: {{ anulables }} de {{ filas|length }}{{ ' (los ' ~ tope ~ ' más nuevos)' if excedido }}.</p>
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+{{ ui.aviso('Anular no borra: el asiento queda en el Diario, tachado y con el motivo, y deja de sumar en el Mayor y en los balances. Un período cerrado o bloqueado no admite anulaciones: se reabre en Ejercicios. Un borrador no se anula, se elimina.', 'info') }}
+
+<div class="card">
+  <form method="get" action="{{ url_for('cont_anul.anulaciones') }}" class="filter-bar">
+    {% call ui.filtro('Ejercicio') %}<select name="ejercicio" class="filtro" onchange="this.form.periodo.value=''; this.form.submit()">
+      <option value="todos" {{ 'selected' if not f.ejercicio }}>Todos</option>
+      {% for e in ejercicios %}<option value="{{ e.id_ejercicio }}" {{ 'selected' if f.ejercicio == e.id_ejercicio|string }}>{{ e.nombre }}{{ ' (de trabajo)' if e.activo }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Período') %}<select name="periodo" class="filtro" onchange="this.form.submit()">
+      <option value="">Todos</option>
+      {% for p in periodos %}<option value="{{ p.id_periodo }}" {{ 'selected' if f.periodo == p.id_periodo|string }}>{{ p.nombre }}{{ ' · ' ~ p.estado if p.estado != 'abierto' }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Desde') %}<input type="date" name="desde" class="filtro" value="{{ f.desde }}">{% endcall %}
+    {% call ui.filtro('Hasta') %}<input type="date" name="hasta" class="filtro" value="{{ f.hasta }}">{% endcall %}
+    {% call ui.filtro('Número, descripción o referencia') %}<input type="text" name="q" class="filtro" value="{{ f.q }}">{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Filtrar</button>
+    <a href="{{ url_for('cont_anul.anulaciones') }}" class="btn btn-secondary btn-sm">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+  </form>
+</div>
+
+<div class="card">
+  {% call ui.barra_filtros('Filtrar en la grilla…', tam_pagina=50) %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-anulables" data-exportar="Asientos confirmados">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th class="th-right" data-tipo="n">N°</th><th class="th-center" data-orden="desc">Fecha</th><th>Período</th>
+        <th>Descripción</th><th>Tipo</th><th>Referencia</th><th class="th-right">Importe</th><th>Se puede anular</th>
+      </tr></thead>
+      <tbody>
+        {% for a in filas %}
+        <tr class="{{ 'fila-apagada' if a.impedimentos }}">
+          <td><div class="acciones">
+            {{ ui.accion('ver', href=url_for('cont_diario.asiento', id_asiento=a.id_asiento, volver=request.full_path), titulo='Ver el asiento') }}
+            {{ ui.accion('baja', titulo='Anular' if not a.impedimentos else 'No se puede: ' ~ a.impedimentos|join('; '), deshabilitado=a.impedimentos|length > 0, onclick='abrirAnular(this)', datos={'id': a.id_asiento, 'numero': a.numero, 'desc': a.descripcion}) }}
+          </div></td>
+          <td class="td-right td-mono td-fuerte">{{ a.numero }}</td>
+          <td class="td-center" data-valor="{{ a.fecha.isoformat() }}">{{ a.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="chico">{{ a.periodo }}</td>
+          <td class="td-wrap">{{ a.descripcion }}</td>
+          <td class="chico">{{ tipos.get(a.tipo, a.tipo) }}</td>
+          <td class="td-mono chico">{{ a.referencia or '—' }}</td>
+          <td class="td-right" data-num="{{ a.total }}">{{ (a.total or 0)|miles }}</td>
+          <td class="td-wrap">{% if a.impedimentos %}<span class="td-motivo">{{ a.impedimentos|join('; ') }}</span>{% else %}{{ ui.estado('Sí', 'ok') }}{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="9" class="no-data">No hay asientos confirmados con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<div class="card">
+  {{ ui.card_head('Últimos anulados', nota=anulados|length ~ ' (hasta 50)') }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-anulados" data-exportar="Asientos anulados">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th class="th-right" data-tipo="n">N°</th><th class="th-center">Fecha</th><th>Período</th><th>Descripción</th>
+        <th class="th-center">Anulado el</th><th>Motivo</th>
+      </tr></thead>
+      <tbody>
+        {% for a in anulados %}
+        <tr class="fila-baja">
+          <td><div class="acciones">{{ ui.accion('ver', href=url_for('cont_diario.asiento', id_asiento=a.id_asiento, volver=request.full_path), titulo='Ver el asiento') }}</div></td>
+          <td class="td-right td-mono td-fuerte">{{ a.numero }}</td>
+          <td class="td-center">{{ a.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="chico">{{ a.periodo }}</td>
+          <td class="td-wrap">{{ a.descripcion }}</td>
+          <td class="td-center">{{ a.fecha_anulacion.strftime('%d/%m/%Y %H:%M') if a.fecha_anulacion else '—' }}</td>
+          <td class="td-wrap">{{ a.motivo_anulacion or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="7" class="no-data">No hay asientos anulados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% include "contabilidad/_modal_anular.html" %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  gestion_admTable('tbl-anulables', { pageSize: 50 });
+});
+</script>
+{% endblock %}

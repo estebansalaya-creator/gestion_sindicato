@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "contabilidad/_informes.html" as inf %}
+{% block title %}Balance General{% endblock %}
+
+{#
+  Balance General (cont_inf.balance_general): activo, pasivo (corriente y no
+  corriente) y patrimonio neto al cierre del período elegido, con el
+  resultado del ejercicio y, si los hay, los resultados de ejercicios
+  anteriores que no tienen asiento de cierre. Se consulta; el cierre del
+  ejercicio (que guarda esta foto en c_balance_general) está en Ejercicios.
+#}
+
+{% macro seccion(s) -%}
+<div class="card">
+  {{ ui.card_head(s.nombre, nota='$ ' ~ (s.total|miles)) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-bg-{{ s.clave }}" data-sin-orden>
+      <thead><tr><th style="width:170px;">Cuenta</th><th>Nombre</th><th class="th-right" style="width:180px;">Saldo</th></tr></thead>
+      <tbody>
+        {% for g in s.rubros %}
+        {% if g.nombre != s.nombre %}<tr class="fila-grupo-cc"><td colspan="3" class="td-fuerte">{{ g.nombre }}</td></tr>{% endif %}
+        {% for f in g.filas %}
+        <tr>
+          <td class="td-mono">{% if puede_mayor and f.id_cuenta %}<a href="{{ url_for('cont_inf.mayor', ejercicio=args.ejercicio, per_hasta=args.per_hasta, cuenta=f.id_cuenta) }}">{{ f.codigo }}</a>{% else %}{{ f.codigo }}{% endif %}</td>
+          <td class="td-sangria">{{ f.nombre }}</td>
+          <td class="td-right {{ 'importe-danger' if f.saldo < 0 }}">{{ f.saldo|miles }}</td>
+        </tr>
+        {% endfor %}
+        {% if s.rubros|length > 1 %}<tr class="fila-saldo-anterior"><td></td><td>Total {{ g.nombre }}</td><td class="td-right">{{ g.total|miles }}</td></tr>{% endif %}
+        {% endfor %}
+      <tr class="total-row"><td></td><td>Total {{ s.nombre|lower }}</td><td class="td-right">{{ s.total|miles }}</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Balance General</h1>
+    <p>{{ titulo }}</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if puede_ej and c.ej %}{{ ui.boton('Ejercicio', 'secondary', href=url_for('cont_ej.ejercicios', ver=c.ej.id_ejercicio), icono_='calendario') }}{% endif %}
+    {% if bg %}{{ inf.exportar('cont_inf.balance_general', args) }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+{{ inf.sin_ejercicio(c) }}
+{% call inf.filtros(c, 'cont_inf.balance_general', solo_hasta=True) %}{% endcall %}
+
+{% if bg %}
+{% if c.ej.estado != 'abierto' and c.ej.resultado_ejercicio is not none %}
+  {{ ui.aviso('Ejercicio cerrado' ~ (' el ' ~ c.ej.fecha_cierre_real.strftime('%d/%m/%Y') if c.ej.fecha_cierre_real else '') ~ ' con un resultado de $ ' ~ (c.ej.resultado_ejercicio|miles) ~ '. El balance de esa fecha quedó guardado; lo de abajo se calcula con los asientos de hoy.', 'info') }}
+{% endif %}
+{% if bg.diferencia %}
+  {{ ui.aviso('No cuadra: el activo ($ ' ~ (bg.activo|miles) ~ ') no es igual al pasivo más el patrimonio neto ($ ' ~ (bg.pasivo_pn|miles) ~ '). Diferencia: $ ' ~ (bg.diferencia|miles) ~ '. Revisá los asientos sin clase de cuenta.', 'danger') }}
+{% endif %}
+{% if bg.anteriores %}
+  {{ ui.aviso('Hay resultados de ejercicios anteriores sin asiento de cierre ($ ' ~ (bg.anteriores|miles) ~ '): van en su renglón dentro de Resultados. Con los asientos de cierre y apertura cargados, ese renglón desaparece.', 'info') }}
+{% endif %}
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico info">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Activo</div><div class="kpi-val">$ {{ bg.activo|miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico warn">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Pasivo</div><div class="kpi-val">$ {{ bg.pasivo|miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('libro', 20) }}</div>
+    <div><div class="kpi-lbl">Patrimonio neto</div><div class="kpi-val">$ {{ bg.pn|miles }}</div><div class="kpi-sub">con los resultados</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico {{ 'ok' if bg.resultado >= 0 else 'danger' }}">{{ ui.icono('libro', 20) }}</div>
+    <div><div class="kpi-lbl">Resultado del ejercicio</div><div class="kpi-val">$ {{ bg.resultado|miles }}</div><div class="kpi-sub">{{ 'ganancia' if bg.resultado >= 0 else 'pérdida' }} a la fecha</div></div></div>
+</div>
+
+{% for s in bg.secciones if s.rubros %}{{ seccion(s) }}{% endfor %}
+
+<div class="card">
+  {{ ui.card_head('Totales') }}
+  <div class="data-table-wrap">
+    <table class="data-table" data-sin-orden>
+      <tbody>
+        <tr><td>Total del activo</td><td class="td-right td-fuerte">{{ bg.activo|miles }}</td></tr>
+        <tr><td>Total del pasivo</td><td class="td-right">{{ bg.pasivo|miles }}</td></tr>
+        <tr><td>Patrimonio neto (con resultados)</td><td class="td-right">{{ bg.pn|miles }}</td></tr>
+        <tr class="total-row"><td>Pasivo + patrimonio neto</td><td class="td-right">{{ bg.pasivo_pn|miles }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -28,9 +28,10 @@ asientos.py. Diferencias con gestion_adm:
 - Lo importado desde un archivo queda en BORRADOR (en gestion_adm el aviso
   decía borrador y lo grababa confirmado); «Confirmar los borradores» confirma
   los del filtro de una vez.
-- Anular un asiento confirmado está en Contabilidad › Anulaciones en
-  gestion_adm; acá todavía no hay esa pantalla. Tampoco el «Libro de trabajo»
-  (los asientos que generarían las operaciones): pendiente.
+- Anular un asiento confirmado: Contabilidad › Anulaciones
+  (contabilidad_anulaciones.py), o «Anular» en la ficha del asiento. El
+  «Libro de trabajo» de gestion_adm (los asientos que generarían las
+  operaciones) no se trajo: es de la obra social.
 """
 
 from __future__ import annotations
@@ -179,7 +180,8 @@ def asiento(id_asiento):
         flash("!No existe ese asiento.")
         return redirect(url_for("cont_diario.diario"))
     return render_template("contabilidad/asiento.html", a=a, estados=A.ESTADOS, tipos=A.TIPOS_TXT,
-                           puede_carga=puede(URL_CARGA), volver=_volver_seguro(request.args.get("volver")))
+                           puede_carga=puede(URL_CARGA), puede_anular=puede("/contabilidad/anulaciones"),
+                           volver=_volver_seguro(request.args.get("volver")))
 
 
 def _volver_seguro(v) -> str:

@@ -51,6 +51,15 @@
     {% endif %}
   </div>
   {% endif %}
+  {% if puede_anular and a.estado == 'confirmado' %}
+  <div class="form-acciones">
+    {% if a.estado_periodo == 'abierto' %}
+    {{ ui.boton('Anular el asiento', 'danger', icono_='baja', onclick='abrirAnular(this)', datos={'id': a.id_asiento, 'numero': a.numero, 'desc': a.descripcion}) }}
+    {% else %}
+    <span class="campo-ayuda">El período {{ a.periodo }} está {{ a.estado_periodo }}: para anular el asiento, reabrilo en Ejercicios.</span>
+    {% endif %}
+  </div>
+  {% endif %}
 </div>
 
 <div class="card">
@@ -77,4 +86,5 @@
     </table>
   </div>
 </div>
+{% if puede_anular and a.estado == 'confirmado' and a.estado_periodo == 'abierto' %}{% include "contabilidad/_modal_anular.html" %}{% endif %}
 {% endblock %}

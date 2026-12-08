@@ -6,9 +6,10 @@ MODULO = "Contabilidad"
 INTRO = """
 <p>El <b>plan de cuentas</b> (vino de AEDA y se completa acá), los <b>ejercicios</b> con sus períodos
 mensuales, la <b>carga de asientos</b> y el <b>Libro Diario</b>, con las mismas opciones que el de la obra
-social: exportar los asientos, el libro en Excel y PDF, la exportación al sistema contable externo, el
-modelo y la importación de asientos, y la renumeración. Los asientos que generó AEDA se traen con un
-importador. El Libro Mayor todavía no tiene pantalla.</p>
+social, más el resto del módulo contable de la obra social: <b>Libro Mayor</b>, <b>Balance de Sumas y
+Saldos</b>, <b>Estado de Resultados</b> y <b>Balance General</b> (en pantalla, Excel y PDF), la
+<b>anulación</b> de asientos, las plantillas de <b>asientos automáticos</b>, los <b>índices de inflación</b>
+y el <b>RECPAM</b>. Solo los asientos confirmados suman en los informes.</p>
 """
 
 CIRCUITO = [
@@ -16,7 +17,8 @@ CIRCUITO = [
     ("Ejercicio", "Se abre con sus períodos mensuales; uno es el de trabajo."),
     ("Asiento", "Se carga en borrador, balanceado, en un período abierto."),
     ("Confirmado", "Queda en el Libro Diario y en lo que se exporta."),
-    ("Cierre", "Un período o ejercicio cerrado no admite asientos."),
+    ("Informes", "Mayor, sumas y saldos, resultados y balance, con los confirmados."),
+    ("Cierre", "Un período o ejercicio cerrado no admite asientos ni anulaciones."),
 ]
 
 SECCIONES = [
@@ -74,8 +76,13 @@ SECCIONES = [
     "los suyos. Un período con asientos en borrador no se cierra: primero se confirman o se eliminan."},
    {"tipo": "aviso", "html":
     "Un período cerrado o bloqueado <b>no admite asientos</b>, y Tesorería <b>no anula</b> pagos, ingresos ni "
-    "movimientos de esas fechas. Cerrar el ejercicio todavía no genera el asiento de cierre. Un ejercicio con "
-    "asientos no se elimina."},
+    "movimientos de esas fechas. Un ejercicio con asientos no se elimina."},
+   {"tipo": "campos", "items": [
+     ("Cerrar el ejercicio", "Cierra los períodos y guarda el <b>resultado del ejercicio</b>, el registro del "
+      "cierre y una foto del <b>Balance General</b>. No genera el asiento de cierre (refundición de resultados): "
+      "si corresponde, se carga antes, a mano, de tipo «cierre». Pide que no queden borradores."),
+     ("Reabrir", "Vuelve a abrir el ejercicio y borra su resultado; los períodos se abren de a uno."),
+   ]},
  ]},
 
 {
@@ -95,7 +102,7 @@ SECCIONES = [
    {"tipo": "criterio", "html":
     "El <b>período sale de la fecha</b> y tiene que estar abierto. El <b>número</b> es el siguiente del "
     "ejercicio. Hacen falta al menos dos renglones y el debe igual al haber, al centavo. Un borrador se "
-    "corrige o se elimina; un confirmado ya no (la anulación todavía no tiene pantalla)."},
+    "corrige o se elimina; un confirmado ya no: se anula (Contabilidad › Anulaciones o «Anular» en su ficha)."},
    {"tipo": "campos", "items": [
      ("Copiar en uno nuevo", "Desde la ficha de un asiento: arma uno nuevo con los mismos renglones y la fecha de hoy."),
    ]},
@@ -125,8 +132,174 @@ SECCIONES = [
    {"tipo": "aviso", "html":
     "Los asientos de AEDA (pagos, pases, ingresos, depósitos) se traen con <b>importar_aeda_asientos.py</b>: "
     "con su número y referencia de AEDA, confirmados si balancean. Los pagos de reintegros, que AEDA deja sin "
-    "cuenta, se imputan al gasto del concepto del reintegro. Todavía no tienen pantalla la anulación de un "
-    "asiento confirmado ni el libro de trabajo (los asientos que generarían las operaciones)."},
+    "cuenta, se imputan al gasto del concepto del reintegro. Un asiento anulado se ve tachado, con su motivo en "
+    "la ficha. El libro de trabajo de la obra social (los asientos que generarían las operaciones) no se trajo."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_mayor",
+ "titulo": "Libro Mayor",
+ "url": "/contabilidad/mayor",
+ "endpoints": ["cont_inf.mayor"],
+ "resumen": "Los movimientos de cada cuenta con su saldo corrido.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "Elegí el ejercicio y el rango de períodos (sin elegir, el período de hoy).",
+     "Una cuenta, o un rango de códigos (código desde / hasta), o todas.",
+     "<b>Ver</b>. Por cuenta: el <b>saldo anterior</b> al rango, cada renglón con su saldo y los totales. El "
+     "número del asiento abre su ficha. <b>Excel</b> y <b>PDF</b> exportan lo que se ve.",
+   ]},
+   {"tipo": "criterio", "html":
+    "Saldo = debe − haber: <b>D</b> deudor, <b>A</b> acreedor. Solo los asientos <b>confirmados</b>. Las cuentas "
+    "de resultado (ingresos y egresos) arrancan en cero cada ejercicio; las de activo, pasivo y patrimonio traen "
+    "lo de antes: desde el último ejercicio con asiento de <b>apertura</b>, o desde el primer asiento si no hay "
+    "ninguno (como lo importado de AEDA, que no tiene aperturas)."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_sumas",
+ "titulo": "Balance de Sumas y Saldos",
+ "url": "/contabilidad/sumas_saldos",
+ "endpoints": ["cont_inf.sumas_saldos"],
+ "resumen": "Por cuenta: saldo anterior, debe y haber del rango y saldo final, con el control de que cuadra.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Agrupado por clase, con el total de cada una. Arriba dice si <b>cuadra</b>: el debe igual al haber y los "
+    "saldos deudores iguales a los acreedores. Se puede ver una sola clase. El código de la cuenta abre su Mayor."},
+   {"tipo": "campos", "items": [
+     ("Saldo anterior", "Lo que la cuenta traía al día anterior al rango (con la misma regla que el Mayor)."),
+     ("Resultados de ejercicios anteriores sin asiento de cierre", "Lo que ganaron o perdieron los ejercicios "
+      "anteriores y sigue en las cuentas de resultado porque no hubo refundición. Va en su renglón para que el "
+      "balance cuadre; con los asientos de cierre y apertura cargados, no aparece."),
+   ]},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_resultados",
+ "titulo": "Estado de Resultados",
+ "url": "/contabilidad/estado_resultados",
+ "endpoints": ["cont_inf.estado_resultados"],
+ "resumen": "Ingresos menos egresos del rango, por rubro.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Los ingresos (haber − debe) y los egresos (debe − haber) de los asientos confirmados del rango, agrupados por "
+    "<b>rubro</b> (el título de nivel 2: 4-1 VENTAS, 5-4 GASTOS FINANCIEROS…; lo que cuelga directo de la clase, "
+    "aparte), y el resultado: ganancia o pérdida."},
+   {"tipo": "aviso", "html":
+    "No cuenta los asientos de tipo <b>cierre</b>: la refundición deja las cuentas de resultado en cero y el "
+    "estado mostraría un resultado nulo."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_balance",
+ "titulo": "Balance General",
+ "url": "/contabilidad/balance_general",
+ "endpoints": ["cont_inf.balance_general"],
+ "resumen": "Activo, pasivo y patrimonio neto al cierre de un período, con el resultado del ejercicio.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Elegí el ejercicio y el período de corte (sin elegir, el de hoy). Activo y pasivo se separan en corriente "
+    "y no corriente según la marca de cada cuenta en el plan; los saldos se agrupan por rubro. Al pie, los "
+    "totales: el activo tiene que ser igual al pasivo más el patrimonio neto con los resultados."},
+   {"tipo": "campos", "items": [
+     ("Resultado del ejercicio", "Ingresos − egresos desde el inicio del ejercicio hasta la fecha de corte."),
+     ("Resultados de ejercicios anteriores sin asiento de cierre", "Ver Sumas y Saldos."),
+     ("Diferencia", "Si no cuadra, la pantalla lo dice con la diferencia: suele ser una cuenta sin clase."),
+   ]},
+   {"tipo": "aviso", "html":
+    "Acá se consulta. El <b>cierre</b> (que guarda el resultado y la foto del balance) se hace en "
+    "Contabilidad › Ejercicios."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_anulaciones",
+ "titulo": "Anulaciones",
+ "url": "/contabilidad/anulaciones",
+ "endpoints": ["cont_anul.anulaciones"],
+ "resumen": "Anular un asiento confirmado, con el motivo.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "Buscá el asiento (ejercicio, período, fechas, número o texto). La última columna dice si se puede anular.",
+     "El botón de anular pide <b>por qué</b> (obligatorio).",
+     "El asiento queda <b>anulado</b>: tachado en el Diario, con el motivo en su ficha, y deja de sumar en el "
+     "Mayor y los balances. Abajo, los últimos anulados.",
+   ]},
+   {"tipo": "aviso", "html":
+    "Solo se anula un asiento <b>confirmado</b> de un período <b>abierto</b>. Un borrador no se anula: se "
+    "elimina. Los renglones no se borran y la anulación no se deshace. También se anula desde la ficha del "
+    "asiento («Anular el asiento»)."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_automaticos",
+ "titulo": "Asientos Automáticos",
+ "url": "/contabilidad/automaticos",
+ "endpoints": ["cont_aju.automaticos"],
+ "resumen": "Plantillas para los asientos que se repiten, y generarlos en borrador.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "<b>Nueva plantilla</b>: nombre, tipo de asiento, frecuencia (es una etiqueta: nada se genera solo).",
+     "Los renglones: la cuenta, cómo sale el importe y a qué lado va (debe, haber o según el signo).",
+     "En la grilla, <b>Generar</b>: elegí el período (abierto) y escribí los importes manuales. El asiento queda "
+     "en <b>borrador</b> con fecha el último día del período; se revisa y se confirma en el Diario.",
+   ]},
+   {"tipo": "campos", "items": [
+     ("Importe fijo", "El que dice la plantilla."),
+     ("% del saldo de otra cuenta", "Un porcentaje de lo que la cuenta base movió (confirmado) en ese período."),
+     ("Se escribe al generar", "Lo pide la pantalla de generar."),
+   ]},
+   {"tipo": "aviso", "html":
+    "El asiento tiene que <b>balancear</b>: si con esos importes no cierra, avisa y no se graba. Los renglones "
+    "que dan cero se omiten. Generar pide además la opción «Asientos»."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_indices",
+ "titulo": "Índices de Inflación",
+ "url": "/contabilidad/indices",
+ "endpoints": ["cont_aju.indices"],
+ "resumen": "Los índices (IPC…) y su valor en cada período, para el RECPAM.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "<b>Nuevo índice</b> (por ejemplo, IPC INDEC).",
+     "Elegí el índice y el ejercicio: aparecen sus períodos. Cada valor se escribe y se guarda en su renglón.",
+     "O <b>Traer el IPC de INDEC</b> (la API de series de tiempo de datos.gob.ar, IPC nacional nivel general) "
+     "para todo el ejercicio, o <b>Importar archivo</b> con el modelo (fecha o período y valor).",
+   ]},
+   {"tipo": "criterio", "html":
+    "Un valor por período; la <b>variación</b> contra el período anterior se calcula sola. En el archivo, el "
+    "valor va con coma decimal o con punto decimal (nunca de miles). El último mes suele publicarse a "
+    "mediados del siguiente."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_recpam",
+ "titulo": "RECPAM",
+ "url": "/contabilidad/recpam",
+ "endpoints": ["cont_aju.recpam"],
+ "resumen": "El resultado por exposición a la inflación de cada período, y su asiento en borrador.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Por período del ejercicio: el índice del período anterior y el del período, el coeficiente, la "
+    "<b>posición monetaria neta</b> al empezar (activos − pasivos de las cuentas marcadas monetarias, con lo "
+    "que traen de antes) y el RECPAM = − PMN × (coeficiente − 1). Negativo es <b>pérdida</b>."},
+   {"tipo": "pasos", "items": [
+     "Elegí el ejercicio, el índice, la cuenta RECPAM y la contrapartida (por defecto AJUSTE DE CAPITAL). <b>Calcular</b>.",
+     "Marcá los períodos y <b>Generar los asientos en borrador</b>: uno de ajuste por período, con fecha el fin "
+     "del período (abierto). Pérdida: RECPAM al debe; ganancia, al haber.",
+   ]},
+   {"tipo": "aviso", "html":
+    "<b>Para revisar con el contador</b>: que las cuentas monetarias estén bien marcadas en el plan y la "
+    "contrapartida. En la obra social la posición monetaria sumaba activos y pasivos con el mismo signo y el "
+    "asiento tenía un solo renglón; acá se corrigió. Generar pide además la opción «Asientos»."},
  ]},
 
 ]

@@ -1,0 +1,42 @@
+{#
+  _informes.html — lo común de Libro Mayor, Sumas y Saldos, Estado de
+  Resultados y Balance General (contabilidad_informes.py): la barra de
+  filtros (ejercicio y rango de períodos, más lo propio de cada informe con
+  `call`) y los botones de exportar.
+
+    {% import "contabilidad/_informes.html" as inf %}
+    {% call inf.filtros(c, 'cont_inf.mayor') %} …campos propios… {% endcall %}
+    {{ inf.exportar('cont_inf.mayor', args) }}
+#}
+{% import "_ui.html" as ui %}
+
+{% macro filtros(c, endpoint, solo_hasta=False) -%}
+<div class="card">
+  <form method="get" action="{{ url_for(endpoint) }}" class="filter-bar">
+    {% call ui.filtro('Ejercicio') %}<select name="ejercicio" class="filtro"
+        onchange="if (this.form.per_desde) this.form.per_desde.value=''; this.form.per_hasta.value=''; this.form.submit()">
+      {% for e in c.ejercicios %}<option value="{{ e.id_ejercicio }}" {{ 'selected' if c.ej and c.ej.id_ejercicio == e.id_ejercicio }}>{{ e.nombre }}{{ ' (de trabajo)' if e.activo }}{{ ' · cerrado' if e.estado != 'abierto' }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% if not solo_hasta %}
+    {% call ui.filtro('Desde el período') %}<select name="per_desde" class="filtro">
+      {% for p in c.periodos %}<option value="{{ p.id_periodo }}" {{ 'selected' if c.per_desde and c.per_desde.id_periodo == p.id_periodo }}>{{ p.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% endif %}
+    {% call ui.filtro('Hasta el período' if not solo_hasta else 'Al cierre del período') %}<select name="per_hasta" class="filtro">
+      {% for p in c.periodos %}<option value="{{ p.id_periodo }}" {{ 'selected' if c.per_hasta and c.per_hasta.id_periodo == p.id_periodo }}>{{ p.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% if caller is defined %}{{ caller() }}{% endif %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Ver</button>
+    <a href="{{ url_for(endpoint) }}" class="btn btn-secondary btn-sm">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+  </form>
+</div>
+{%- endmacro %}
+
+{% macro exportar(endpoint, args) -%}
+{{ ui.boton('Excel', 'excel', chico=True, icono_='planilla', href=url_for(endpoint, formato='xlsx', **args)) }}
+{{ ui.boton('PDF', 'pdf', chico=True, icono_='pdf', blank=True, href=url_for(endpoint, formato='pdf', **args)) }}
+{%- endmacro %}
+
+{% macro sin_ejercicio(c) -%}
+{% if not c.ej %}{{ ui.aviso('Todavía no hay ejercicios contables: se abren en Contabilidad › Ejercicios.', 'warning') }}{% endif %}
+{%- endmacro %}

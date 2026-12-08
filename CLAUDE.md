@@ -100,6 +100,12 @@ gestion_sindicato/
   contabilidad_ejercicios.py  Contabilidad › Ejercicios: abrir (con sus períodos mensuales), de trabajo, cerrar
   contabilidad_diario.py  Contabilidad › Asientos (carga) y Libro Diario (consulta, exportaciones, importar, renumerar)
   exportar_contable_externo.py  el formato del sistema contable externo (copia del de gestion_adm)
+  balances.py             Mayor, Sumas y Saldos, Estado de Resultados y Balance General: las cuentas, sin Flask
+  contabilidad_informes.py  Contabilidad › Libro Mayor, Sumas y Saldos, Estado de Resultados, Balance General (+ Excel/PDF)
+  contabilidad_anulaciones.py  Contabilidad › Anulaciones: anular un asiento confirmado, con motivo
+  asientos_automaticos.py plantillas de asientos (c_asientos_automaticos): las reglas, sin Flask
+  ajuste_inflacion.py     índices de inflación (archivo, API de INDEC) y RECPAM: las reglas, sin Flask
+  contabilidad_ajustes.py Contabilidad › Asientos Automáticos, Índices de Inflación y RECPAM
   pagos.py                circuito de pagos: órdenes, aprobación, emisión, anulación, certificados, ABM de config
   pagos_datos.py          capa de datos de pagos: armar órdenes, niveles de aprobación, ejecutar el pago
   pagos_pdf.py            PDF de la orden de pago y del certificado de retención
@@ -300,6 +306,16 @@ repetiría en la URL lo que dice el dominio.
                             /<id> el asiento; /accion POST (confirmar, borrar, confirmar_todos); /exportar ?formato=
                             xlsx|csv; /libro ?formato=xlsx|pdf; /externo ?desde&hasta; /modelo; /importar,
                             /renumerar POST
+/contabilidad/mayor         ?ejercicio, ?per_desde, ?per_hasta (por defecto el período de hoy), ?cuenta o ?cod_desde
+                            &cod_hasta; ?formato=xlsx|pdf
+/contabilidad/sumas_saldos  ?ejercicio, ?per_desde, ?per_hasta (por defecto del 1.° al de hoy), ?clase; ?formato=
+/contabilidad/estado_resultados  ?ejercicio, ?per_desde, ?per_hasta; ?formato=xlsx|pdf
+/contabilidad/balance_general    ?ejercicio, ?per_hasta (corte: fin de ese período); ?formato=xlsx|pdf
+/contabilidad/anulaciones   ?ejercicio, ?periodo, ?desde, ?hasta, ?q; /anular POST (id, motivo, volver)
+/contabilidad/automaticos   ?edit=ID, ?nuevo=1, ?generar=ID; POST accion=guardar|borrar|generar
+/contabilidad/indices       ?indice, ?ejercicio, ?edit, ?nuevo; POST accion=guardar_indice|borrar_indice|guardar_valor
+                            |borrar_valor|importar|indec; /modelo (el .csv de ejemplo)
+/contabilidad/recpam        ?ejercicio, ?indice, ?cuenta_recpam, ?contrapartida; POST periodos (genera borradores)
 /pagos/ordenes              órdenes de pago; /nueva (proveedores con saldo), /nueva/<id_proveedor>,
                             /anticipo/nueva, /concepto/nueva
 /pagos/ordenes/<id>         ficha: aprobación, pago y anulación; /aprobacion, /pagar, /anular POST; /pdf
@@ -2049,7 +2065,7 @@ nueva que cubre la fecha. Los códigos se comparan normalizados a tres dígitos 
 ## Contabilidad: plan de cuentas
 
 Menú Contabilidad (90): Plan de Cuentas (91) en `contabilidad.py`; Ejercicios (92), Asientos (93) y Libro Diario
-(94) en la sección siguiente; el Libro Mayor (95) todavía no tiene pantalla. Portado de `gestion_adm/contable.py`
+(94) en la sección siguiente; Libro Mayor (95) y lo demás en «Contabilidad: informes…». Portado de `gestion_adm/contable.py`
 sin la importación desde Excel: el plan viene de AEDA y se completa en la pantalla.
 
 ```
@@ -2096,10 +2112,11 @@ armada con estas tablas (alta, edición, confirmación, cierre, renumeración, i
   (`empresa_id` queda NULL: el sindicato no es un registro de `p_empresas`). No se superponen. Uno es el **de
   trabajo** (`c_ejercicios.activo`): el que muestran el Diario y la carga (el primero que se abre queda activo).
 - **Cerrar**: el período (de a uno, desde la ficha: cerrado o bloqueado) o el ejercicio (cierra todos los suyos).
-  No con borradores. Cerrar el ejercicio **no genera el asiento de cierre** (`sp_cerrar_ejercicio`): pendiente. Un
-  período cerrado no admite asientos y **Tesorería no anula** comprobantes de esas fechas
+  No con borradores. Cerrar el ejercicio guarda el resultado, `c_cierres` y la foto del Balance General (ver la
+  sección siguiente); **no genera el asiento de cierre** (refundición): ni gestion_adm lo hace. Un
+  período cerrado no admite asientos ni anulaciones y **Tesorería no anula** comprobantes de esas fechas
   (`anulaciones._fuera_de_periodo` ya miraba `c_periodos`).
-- **Asiento**: borrador → confirmado (anulado: la pantalla de anulación de gestion_adm todavía no se trajo). El
+- **Asiento**: borrador → confirmado → anulado (Contabilidad › Anulaciones, 08/12/2026). El
   **período sale de la fecha** y tiene que estar abierto (en gestion_adm se elegía aparte). Partida doble: dos
   renglones o más, cada uno al debe o al haber, cuentas imputables y activas, debe = haber al centavo. **Número
   correlativo por ejercicio** (`proximo_numero`, con la fila del ejercicio bloqueada; en gestion_adm la carga
@@ -2123,8 +2140,55 @@ armada con estas tablas (alta, edición, confirmación, cierre, renumeración, i
   importar_aeda_cc_afiliados.py), con aviso. Confirmado si balancea; si no (12 en AEDA), en borrador. Se puede
   volver a correr (lo importado no se toca); no entra en períodos cerrados ni en fechas sin ejercicio:
   `--crear-ejercicios` abre los que falten por año calendario.
-- **Pendiente**: Libro Mayor, anulación de asientos, asiento de cierre, libro de trabajo (los asientos que
-  generarían las operaciones; en gestion_adm `libro_trabajo.py`, que es de la obra social).
+- **No se trajo**: el libro de trabajo (los asientos que generarían las operaciones; en gestion_adm
+  `libro_trabajo.py`, que es de la obra social). El asiento de cierre se carga a mano (tipo «cierre»).
+
+## Contabilidad: informes, anulaciones y ajuste por inflación
+
+Pedido del 08/12/2026: «copiar módulo [el contable de gestion_adm] pero no importar asientos de ningún lado
+todavía». Lo que faltaba de `gestion_adm/contable.py` (mayor, balance_sumas_saldos, estado_resultados,
+balance_general y sus exportaciones, anulaciones, asientos_automaticos, indices_inflacion, recpam): menús 95 a 99 y
+110 a 112 (`sql/menu_contabilidad_20261208.sql`, sin tablas nuevas: ya estaban; los permisos se copian de quien
+tiene el Diario o la carga). No se importó ningún asiento ni se trajo el libro de trabajo. Tests:
+`python tests/test_contabilidad_informes.py` (sin base); además se probó de punta a punta contra una MariaDB con
+las tablas de contabilidad (tres ejercicios sin aperturas, anulación, cierre, plantillas, índices, RECPAM, todas
+las pantallas y exportaciones).
+
+- **Solo confirmados**: borradores y anulados no suman en ningún informe.
+- **Saldos que vienen de antes** (`balances.py`): lo de AEDA no tiene asientos de apertura ni de cierre (un solo
+  ejercicio de AEDA repartido por año). Las cuentas **patrimoniales** (1, 2, 3) acumulan desde el inicio del
+  último ejercicio con un asiento de **apertura** confirmado, o desde el primer asiento; las de **resultado** (4,
+  5), desde el inicio del ejercicio. En gestion_adm el Mayor sumaba todo lo previo y el Balance General solo el
+  ejercicio: con lo de AEDA no cerraba.
+- **Resultados de ejercicios anteriores sin asiento de cierre**: un renglón propio en Sumas y Saldos y en el
+  Balance General (en patrimonio, junto al resultado del ejercicio), para que cuadre. Con cierre y apertura
+  cargados da cero y no sale.
+- **Libro Mayor**: por cuenta, saldo anterior, renglones con saldo corrido (D/A) y totales; una cuenta, un rango
+  de códigos o todas. **Sumas y Saldos**: saldo anterior, debe, haber, saldo deudor/acreedor por clase, y si
+  cuadra. **Estado de Resultados**: por rubro (título de nivel 2), sin los asientos de tipo cierre.
+  **Balance General**: activo/pasivo corriente y no corriente según `c_plan_de_cuentas.corriente`, por rubro
+  (título de nivel 3), a la fecha de corte; avisa la diferencia si no cuadra. Excel (`exportar.xlsx`) y PDF
+  (`pagos_pdf._Doc`) de cada uno.
+- **Cierre del ejercicio** (`asientos.cerrar_ejercicio`, desde Ejercicios): además de cerrar los períodos, guarda
+  `c_ejercicios.resultado_ejercicio` (ingresos − egresos sin los de cierre), una fila en `c_cierres` (el último
+  período; lo que hacía `sp_cerrar_ejercicio`) y la foto en `c_balance_general` (lo que hacía «Emitir cierre» del
+  Balance General de gestion_adm, que acá solo consulta). Reabrir borra el resultado; el próximo cierre reemplaza
+  el registro y la foto.
+- **Anulación** (`asientos.anular`): confirmado y período abierto (las reglas de 'asiento' de
+  `gestion_adm/anulaciones.py`), motivo obligatorio, `fecha_anulacion`, `motivo_anulacion`,
+  `id_usuario_anulacion`. Los renglones quedan. También desde la ficha del asiento.
+- **Asientos automáticos** (`asientos_automaticos.py`): plantilla y renglones (fijo, % del saldo que la cuenta
+  base movió en el período, o manual; debe, haber o según el signo). Generar arma un **borrador** al último día
+  del período; tiene que balancear (gestion_adm grababa lo que saliera). La frecuencia es una etiqueta.
+- **Índices** (`ajuste_inflacion.py`): un valor por período (único), variación recalculada en Python (allá con
+  LAG). Importar .csv/.xlsx (fecha, AAAA-MM o nombre del período; el punto sin coma es decimal) o la API de series
+  de tiempo de datos.gob.ar (IPC nacional INDEC, serie 148.3_INIVELNAL_DICI_M_26), que sale a internet.
+- **RECPAM**: coeficiente = índice del período / del anterior en el calendario; PMN = saldo de las cuentas
+  `es_monetario` (activos − pasivos, con lo que traen de antes); RECPAM = − PMN × (coef − 1), negativo = pérdida.
+  Un asiento de ajuste en **borrador** por período: RECPAM contra una contrapartida (por defecto 3-1-2-00-010
+  AJUSTE DE CAPITAL). En gestion_adm la PMN sumaba activos y pasivos con el mismo signo, arrancaba en cero y el
+  asiento tenía un solo renglón. **A revisar con el contador** (y las cuentas monetarias del plan) antes de usarlo.
+- Generar (plantillas, RECPAM) pide además la opción «Asientos» (93).
 
 ## Estado de la base
 

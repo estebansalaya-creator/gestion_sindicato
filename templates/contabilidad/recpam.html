@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}RECPAM{% endblock %}
+
+{#
+  RECPAM (cont_aju.recpam): por período del ejercicio, el coeficiente del
+  índice, la posición monetaria neta al empezar y el RECPAM = − PMN ×
+  (coef − 1); negativo es pérdida. Generar arma un asiento de ajuste en
+  borrador por período marcado (cuenta RECPAM contra la contrapartida).
+  Reglas y diferencias con gestion_adm: ajuste_inflacion.py.
+#}
+
+{% macro pesos(v) -%}{% if v is none %}<span class="td-muted">—</span>{% else %}<span class="{{ 'importe-danger' if v < 0 else ('importe-ok' if v > 0 else '') }}">{{ v|miles }}</span>{% endif %}{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>RECPAM</h1>
+    <p>Resultado por exposición a la inflación{{ (' · ' ~ ej.nombre) if ej }}{{ (' · ' ~ ind.nombre) if ind }}</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if puede_ind %}{{ ui.boton('Índices', 'secondary', href=url_for('cont_aju.indices', indice=ind.id_indice if ind else None, ejercicio=ej.id_ejercicio if ej else None), icono_='planilla') }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+{{ ui.aviso('Para revisar con el contador antes de confirmar: la posición monetaria sale de las cuentas marcadas «monetaria» en el plan (' ~ monetarias ~ ' imputables hoy). Lo generado queda en borrador.', 'warning') }}
+{% if not indices %}{{ ui.aviso('No hay índices activos: cargalos en Contabilidad › Índices de Inflación.', 'info') }}{% endif %}
+
+<form method="get" action="{{ url_for('cont_aju.recpam') }}" class="card">
+  <div class="filter-bar">
+    {% call ui.filtro('Ejercicio') %}<select name="ejercicio" class="filtro" onchange="this.form.submit()">
+      {% for e in ejercicios %}<option value="{{ e.id_ejercicio }}" {{ 'selected' if ej and ej.id_ejercicio == e.id_ejercicio }}>{{ e.nombre }}{{ ' (de trabajo)' if e.activo }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Índice') %}<select name="indice" class="filtro" onchange="this.form.submit()">
+      {% for i in indices %}<option value="{{ i.id_indice }}" {{ 'selected' if ind and ind.id_indice == i.id_indice }}>{{ i.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta RECPAM') %}<select name="cuenta_recpam" class="filtro">{{ ui.opciones_grupo(cuentas, cta_recpam, vacio='— Cuenta —') }}</select>{% endcall %}
+    {% call ui.filtro('Contrapartida') %}<select name="contrapartida" class="filtro">{{ ui.opciones_grupo(cuentas, cta_contra, vacio='— Cuenta —') }}</select>{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Calcular</button>
+  </div>
+</form>
+
+{% if calc %}
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico {{ 'danger' if calc.total < 0 else 'ok' }}">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">RECPAM del ejercicio</div><div class="kpi-val">$ {{ calc.total|miles }}</div>
+      <div class="kpi-sub">{{ 'pérdida' if calc.total < 0 else 'ganancia' }} (períodos con índice)</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico {{ 'warn' if calc.sin_indice else 'ok' }}">{{ ui.icono('alerta' if calc.sin_indice else 'ok', 20) }}</div>
+    <div><div class="kpi-lbl">Períodos sin índice</div><div class="kpi-val">{{ calc.sin_indice }}</div>
+      <div class="kpi-sub">les falta el valor del período o del anterior</div></div></div>
+</div>
+
+<form method="post" class="card" onsubmit="return confirm('¿Generar en borrador un asiento de RECPAM por cada período marcado?');">
+  <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}"><input type="hidden" name="indice" value="{{ ind.id_indice }}">
+  <input type="hidden" name="cuenta_recpam" value="{{ cta_recpam or '' }}"><input type="hidden" name="contrapartida" value="{{ cta_contra or '' }}">
+  {{ ui.card_head('Por período', nota='PMN: posición monetaria neta al empezar el período (activos − pasivos monetarios)') }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-recpam" data-sin-orden>
+      <thead><tr>
+        <th class="col-acciones"><input type="checkbox" title="Marcar todos" onclick="document.querySelectorAll('.chk-per:not(:disabled)').forEach(c => c.checked = this.checked)"></th>
+        <th>Período</th><th class="th-right">Índice anterior</th><th class="th-right">Índice</th><th class="th-right">Coeficiente</th>
+        <th class="th-right">Variación</th><th class="th-right">PMN</th><th class="th-right">RECPAM</th>
+      </tr></thead>
+      <tbody>
+        {% for f in calc.filas %}
+        <tr class="{{ 'fila-apagada' if f.falta }}">
+          <td><input type="checkbox" name="periodos" value="{{ f.id_periodo }}" class="chk-per" {{ 'disabled' if not f.recpam or f.estado != 'abierto' }}></td>
+          <td class="td-fuerte">{{ f.nombre }}{% if f.estado != 'abierto' %} <span class="chip">{{ f.estado }}</span>{% endif %}{% if f.falta %}<span class="td-motivo">falta {{ f.falta }}</span>{% endif %}</td>
+          <td class="td-right td-mono">{{ ('%.4f'|format(f.ipc_ini)).replace('.', ',') if f.ipc_ini else '—' }}</td>
+          <td class="td-right td-mono">{{ ('%.4f'|format(f.ipc_fin)).replace('.', ',') if f.ipc_fin else '—' }}</td>
+          <td class="td-right td-mono">{{ ('%.6f'|format(f.coef)).replace('.', ',') if f.coef else '—' }}</td>
+          <td class="td-right">{{ (('%.2f'|format(f.variacion)).replace('.', ',') ~ ' %') if f.variacion is not none else '—' }}</td>
+          <td class="td-right">{{ f.pmn|miles }}</td>
+          <td class="td-right td-fuerte">{{ pesos(f.recpam) }}</td>
+        </tr>
+        {% endfor %}
+      <tr class="total-row"><td></td><td colspan="6">Total</td><td class="td-right">{{ calc.total|miles }}</td></tr></tbody>
+    </table>
+  </div>
+  <div class="form-acciones">
+    {% if not puede_carga %}<span class="campo-ayuda">Generar pide además la opción «Asientos» (la de cargar).</span>{% endif %}
+    {% if not cta_recpam or not cta_contra %}<span class="campo-ayuda">Elegí la cuenta RECPAM y la contrapartida y tocá Calcular.</span>{% endif %}
+    {{ ui.boton('Generar los asientos en borrador', 'ok', submit=True, icono_='ok') }}
+  </div>
+</form>
+{% endif %}
+{% endblock %}

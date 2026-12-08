@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "contabilidad/_informes.html" as inf %}
+{% block title %}Estado de Resultados{% endblock %}
+
+{#
+  Estado de Resultados (cont_inf.estado_resultados): ingresos (haber − debe)
+  y egresos (debe − haber) del rango, por rubro, y el resultado. Sin los
+  asientos de tipo cierre (la refundición dejaría todo en cero). balances.py.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Estado de Resultados</h1>
+    <p>{{ titulo }}</p>
+  </div>
+  <div class="page-header-acciones">{% if er %}{{ inf.exportar('cont_inf.estado_resultados', args) }}{% endif %}</div>
+</div>
+
+{{ ui.mensajes() }}
+{{ inf.sin_ejercicio(c) }}
+{% call inf.filtros(c, 'cont_inf.estado_resultados') %}{% endcall %}
+
+{% if er %}
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Ingresos</div><div class="kpi-val">$ {{ er.ingresos|miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico danger">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Egresos</div><div class="kpi-val">$ {{ er.egresos|miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico {{ 'ok' if er.resultado >= 0 else 'danger' }}">{{ ui.icono('libro', 20) }}</div>
+    <div><div class="kpi-lbl">{{ 'Ganancia' if er.resultado >= 0 else 'Pérdida' }}</div><div class="kpi-val">$ {{ (er.resultado|abs)|miles }}</div>
+      <div class="kpi-sub">ingresos − egresos</div></div></div>
+</div>
+
+{% for lado in er.lados %}
+<div class="card">
+  {{ ui.card_head(lado.nombre, nota='$ ' ~ (lado.total|miles)) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-er-{{ lado.clase }}" data-sin-orden>
+      <thead><tr><th style="width:170px;">Cuenta</th><th>Nombre</th><th class="th-right" style="width:180px;">Importe</th></tr></thead>
+      <tbody>
+        {% for g in lado.rubros %}
+        <tr class="fila-grupo-cc"><td colspan="3" class="td-fuerte">{{ g.nombre }}</td></tr>
+        {% for f in g.filas %}
+        <tr>
+          <td class="td-mono">{% if puede_mayor %}<a href="{{ url_for('cont_inf.mayor', ejercicio=args.ejercicio, per_desde=args.per_desde, per_hasta=args.per_hasta, cuenta=f.id_cuenta) }}">{{ f.codigo }}</a>{% else %}{{ f.codigo }}{% endif %}</td>
+          <td class="td-sangria">{{ f.nombre }}</td>
+          <td class="td-right {{ 'importe-danger' if f.importe < 0 }}">{{ f.importe|miles }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="fila-saldo-anterior"><td></td><td class="td-fuerte">Total {{ g.nombre }}</td><td class="td-right td-fuerte">{{ g.total|miles }}</td></tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="3" class="no-data">Sin movimientos en el rango.</td></tr>
+        {% endfor %}
+      <tr class="total-row"><td></td><td>Total {{ lado.nombre|lower }}</td><td class="td-right">{{ lado.total|miles }}</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

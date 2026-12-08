@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Índices de Inflación{% endblock %}
+
+{#
+  Índices de inflación (cont_aju.indices): los índices (IPC, CER…) y su
+  valor en cada período del ejercicio elegido, con la variación contra el
+  anterior. Se cargan a mano, desde un archivo (el modelo) o desde la API de
+  datos.gob.ar (IPC nacional de INDEC). Los usa el RECPAM. Reglas:
+  ajuste_inflacion.py.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Índices de Inflación</h1>
+    <p>{{ (sel.nombre ~ ' · ') if sel }}{{ ej.nombre if ej else 'Sin ejercicios' }}</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Nuevo índice', 'secondary', href=url_for('cont_aju.indices', nuevo=1, ejercicio=ej.id_ejercicio if ej else None), icono_='agregar') }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+{% set ed = editar %}
+{% if nuevo or ed %}
+<form method="post" class="card">
+  <input type="hidden" name="accion" value="guardar_indice">
+  {% if ed %}<input type="hidden" name="id_indice" value="{{ ed.id_indice }}">{% endif %}
+  <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio if ej else '' }}">
+  {{ ui.card_head(('Índice: ' ~ ed.nombre) if ed else 'Nuevo índice') }}
+  <div class="card-body">
+    <div class="campos">
+      <div class="campo" style="--span:3;"><label for="i-nombre">Nombre <span class="req">*</span></label>
+        <input type="text" id="i-nombre" name="nombre" maxlength="100" required value="{{ ed.nombre if ed else 'IPC INDEC' }}"></div>
+      <div class="campo" style="--span:6;"><label for="i-desc">Descripción</label>
+        <input type="text" id="i-desc" name="descripcion" maxlength="255" value="{{ (ed.descripcion or '') if ed else 'Índice de precios al consumidor, nivel general nacional' }}"></div>
+      <div class="campo" style="--span:3;"><span class="campo-label">&nbsp;</span>
+        <label class="campo-check"><input type="checkbox" name="activo" value="1" {{ 'checked' if (ed.activo if ed else 1) }}> Activo (se usa en el RECPAM)</label></div>
+    </div>
+  </div>
+  <div class="form-acciones">
+    {{ ui.boton('Cancelar', 'secondary', href=url_for('cont_aju.indices', indice=sel.id_indice if sel else None, ejercicio=ej.id_ejercicio if ej else None)) }}
+    {{ ui.boton('Guardar', submit=True, icono_='guardar') }}
+  </div>
+</form>
+{% endif %}
+
+<div class="card">
+  <form method="get" action="{{ url_for('cont_aju.indices') }}" class="filter-bar">
+    {% call ui.filtro('Índice') %}<select name="indice" class="filtro" onchange="this.form.submit()">
+      {% for i in indices %}<option value="{{ i.id_indice }}" {{ 'selected' if sel and sel.id_indice == i.id_indice }}>{{ i.nombre }}{{ ' (inactivo)' if not i.activo }} · {{ i.valores }} valores</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Ejercicio') %}<select name="ejercicio" class="filtro" onchange="this.form.submit()">
+      {% for e in ejercicios %}<option value="{{ e.id_ejercicio }}" {{ 'selected' if ej and ej.id_ejercicio == e.id_ejercicio }}>{{ e.nombre }}{{ ' (de trabajo)' if e.activo }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% if sel %}
+    {{ ui.boton('Editar el índice', 'secondary', chico=True, icono_='editar', href=url_for('cont_aju.indices', indice=sel.id_indice, ejercicio=ej.id_ejercicio if ej else None, edit=sel.id_indice)) }}
+    {% endif %}
+  </form>
+</div>
+
+{% if sel and ej %}
+<div class="card">
+  {% call ui.card_head('Cargar valores', nota='un valor por período; la variación se calcula sola') %}{% endcall %}
+  <div class="card-body fila">
+    <form method="post" onsubmit="return confirm('¿Traer el IPC nacional de INDEC para los períodos de {{ ej.nombre|e }}? Reemplaza los valores que ya estén cargados.');">
+      <input type="hidden" name="accion" value="indec"><input type="hidden" name="id_indice" value="{{ sel.id_indice }}">
+      <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}">
+      {{ ui.boton('Traer el IPC de INDEC', 'secondary', chico=True, icono_='descargar', submit=True) }}
+    </form>
+    {{ ui.boton('Modelo para importar', 'secondary', chico=True, icono_='descargar', href=url_for('cont_aju.modelo_indices')) }}
+    {{ ui.boton('Importar archivo', 'secondary', chico=True, icono_='subir', onclick="abrirModal('modal-importar')") }}
+    <form method="post" onsubmit="return confirm('¿Eliminar el índice {{ sel.nombre|e }} con todos sus valores?');">
+      <input type="hidden" name="accion" value="borrar_indice"><input type="hidden" name="id_indice" value="{{ sel.id_indice }}">
+      <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}">
+      {{ ui.boton('Eliminar el índice', 'danger', chico=True, icono_='borrar', submit=True) }}
+    </form>
+  </div>
+  <p class="campo-ayuda" style="padding: 0 18px 12px;">La API es la de series de tiempo de datos.gob.ar (serie {{ serie }}, IPC nivel general nacional de INDEC). El último mes suele publicarse a mediados del siguiente.</p>
+</div>
+
+<div class="card">
+  {{ ui.card_head(sel.nombre ~ ' · ' ~ ej.nombre) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-valores" data-sin-orden>
+      <thead><tr><th class="col-acciones">Acciones</th><th>Período</th><th class="th-right">Valor del índice</th><th class="th-right">Variación</th></tr></thead>
+      <tbody>
+        {% for v in valores %}
+        <tr>
+          <td><div class="acciones">
+            {% if v.id_indice_periodo %}
+            <form method="post" onsubmit="return confirm('¿Eliminar el valor de {{ v.nombre }}?');">
+              <input type="hidden" name="accion" value="borrar_valor"><input type="hidden" name="id_indice" value="{{ sel.id_indice }}">
+              <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}"><input type="hidden" name="id_indice_periodo" value="{{ v.id_indice_periodo }}">
+              {{ ui.accion('borrar', submit=True, titulo='Eliminar el valor') }}
+            </form>
+            {% endif %}
+          </div></td>
+          <td class="td-fuerte">{{ v.nombre }}</td>
+          <td class="td-right">
+            <form method="post" class="fila" style="justify-content:flex-end;">
+              <input type="hidden" name="accion" value="guardar_valor"><input type="hidden" name="id_indice" value="{{ sel.id_indice }}">
+              <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}"><input type="hidden" name="id_periodo" value="{{ v.id_periodo }}">
+              <input type="text" name="valor" inputmode="decimal" size="14" class="importe" value="{{ ('%.4f'|format(v.valor_indice)).replace('.', ',') if v.valor_indice else '' }}" placeholder="sin valor">
+              {{ ui.accion('editar', submit=True, titulo='Guardar el valor') }}
+            </form>
+          </td>
+          <td class="td-right {{ 'td-muted' if v.variacion_pct is none }}">{{ (('%.2f'|format(v.variacion_pct)).replace('.', ',') ~ ' %') if v.variacion_pct is not none else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="4" class="no-data">El ejercicio no tiene períodos.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal" id="modal-importar">
+  <form method="post" enctype="multipart/form-data" class="modal-caja">
+    <input type="hidden" name="accion" value="importar"><input type="hidden" name="id_indice" value="{{ sel.id_indice }}">
+    <input type="hidden" name="ejercicio" value="{{ ej.id_ejercicio }}">
+    <div class="modal-titulo">Importar valores de {{ sel.nombre }}</div>
+    <div class="modal-texto">Un .csv o .xlsx con las columnas «fecha_inicio» (o «periodo»: la fecha, AAAA-MM o el nombre, como «Enero 2026») y «valor_indice». Cada fila va al período que contiene la fecha, de cualquier ejercicio; reemplaza el valor que hubiera.</div>
+    <div class="campos">
+      <div class="campo" style="--span:12;"><label for="imp-archivo">Archivo <span class="req">*</span></label>
+        <input type="file" id="imp-archivo" name="archivo" accept=".xlsx,.csv" required></div>
+    </div>
+    <div class="modal-acciones">
+      {{ ui.boton('Cancelar', 'secondary', onclick="cerrarModal('modal-importar')") }}
+      {{ ui.boton('Importar', submit=True, icono_='subir') }}
+    </div>
+  </form>
+</div>
+{% elif not indices %}
+{{ ui.aviso('Todavía no hay índices: creá el primero (por ejemplo, IPC INDEC) y después traé sus valores.', 'info') }}
+{% endif %}
+{% endblock %}

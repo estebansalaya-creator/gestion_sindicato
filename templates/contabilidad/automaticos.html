@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Asientos Automáticos{% endblock %}
+
+{#
+  Asientos automáticos (cont_aju.automaticos): plantillas con sus renglones
+  (cuenta, cómo sale el importe, a qué lado va) y «Generar», que arma el
+  asiento en borrador en un período abierto. Reglas: asientos_automaticos.py.
+#}
+
+{% macro linea(l, n='') -%}
+<div class="renglon">
+  <span class="renglon-num">{{ n }}</span>
+  <span class="renglon-quitar">{{ ui.accion('borrar', onclick="quitarLinea(this)", titulo='Quitar renglón') }}</span>
+  <div class="campos">
+    <div class="campo" style="--span:5;"><label>Cuenta <span class="req">*</span></label>
+      <select name="l_id_cuenta">{{ ui.opciones_grupo(cuentas, l.id_cuenta, vacio='— Cuenta —') }}</select></div>
+    <div class="campo" style="--span:3;"><label>Importe</label>
+      <select name="l_tipo_importe" onchange="tipoImporte(this)">{% for k, t in tipos_importe.items() %}<option value="{{ k }}" {{ 'selected' if (l.tipo_importe or 'manual') == k }}>{{ t }}</option>{% endfor %}</select></div>
+    <div class="campo" style="--span:2;"><label>Lado</label>
+      <select name="l_lado">{% for k, t in lados.items() %}<option value="{{ k }}" {{ 'selected' if (l.lado or 'auto') == k }}>{{ t }}</option>{% endfor %}</select></div>
+    <div class="campo c-fijo" style="--span:2;"><label>Importe fijo</label>
+      <input type="text" name="l_importe_fijo" class="importe" inputmode="decimal" value="{{ (l.importe_fijo|miles) if l.importe_fijo else '' }}"></div>
+    <div class="campo c-pct" style="--span:2;"><label>Porcentaje</label>
+      <input type="text" name="l_porcentaje" inputmode="decimal" value="{{ l.porcentaje or '' }}" placeholder="%"></div>
+    <div class="campo c-pct" style="--span:5;"><label>Cuenta base (su saldo del período)</label>
+      <select name="l_id_cuenta_base">{{ ui.opciones_grupo(cuentas, l.id_cuenta_base, vacio='— Cuenta base —') }}</select></div>
+    <div class="campo" style="--span:5;"><label>Detalle del renglón</label>
+      <input type="text" name="l_descripcion" maxlength="200" value="{{ l.descripcion or '' }}"></div>
+  </div>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Asientos Automáticos</h1>
+    <p>Plantillas para los asientos que se repiten. Generar arma el asiento en borrador; nada se genera solo.</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if not (editar or nuevo) %}{{ ui.boton('Nueva plantilla', href=url_for('cont_aju.automaticos', nuevo=1), icono_='agregar') }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+{% if editar or nuevo %}
+<form method="post" class="card">
+  <input type="hidden" name="accion" value="guardar">
+  {% if editar %}<input type="hidden" name="id" value="{{ editar.id_asiento_auto }}">{% endif %}
+  {{ ui.card_head(('Plantilla: ' ~ editar.nombre) if editar else 'Nueva plantilla') }}
+  <div class="card-body">
+    <div class="campos">
+      <div class="campo" style="--span:4;"><label for="a-nombre">Nombre <span class="req">*</span></label>
+        <input type="text" id="a-nombre" name="nombre" maxlength="150" required value="{{ editar.nombre if editar else '' }}" placeholder="Amortización mensual de bienes de uso"></div>
+      <div class="campo" style="--span:4;"><label for="a-desc">Descripción</label>
+        <input type="text" id="a-desc" name="descripcion" maxlength="255" value="{{ (editar.descripcion or '') if editar else '' }}"></div>
+      <div class="campo" style="--span:2;"><label for="a-tipo">Tipo de asiento</label>
+        <select id="a-tipo" name="tipo_asiento">{% for k, t in tipos.items() %}<option value="{{ k }}" {{ 'selected' if (editar.tipo_asiento if editar else 'ajuste') == k }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="campo" style="--span:2;"><label for="a-frec">Frecuencia</label>
+        <select id="a-frec" name="frecuencia">{% for k, t in frecuencias.items() %}<option value="{{ k }}" {{ 'selected' if (editar.frecuencia if editar else 'manual') == k }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="campo" style="--span:2;"><label for="a-orden">Orden</label>
+        <input type="number" id="a-orden" name="orden" value="{{ editar.orden if editar else 0 }}"></div>
+      <div class="campo" style="--span:3;"><span class="campo-label">&nbsp;</span>
+        <label class="campo-check"><input type="checkbox" name="activo" value="1" {{ 'checked' if (editar.activo if editar else 1) }}> Activa (se puede generar)</label></div>
+    </div>
+  </div>
+  {% call ui.card_head('Renglones', nota='fijo: el importe; %: del saldo que la cuenta base movió en el período; manual: se escribe al generar') %}
+    {{ ui.boton('Agregar renglón', 'secondary', chico=True, icono_='agregar', onclick='agregarLinea()') }}
+  {% endcall %}
+  <div class="card-body" id="lineas">{% for l in lineas %}{{ linea(l, loop.index) }}{% endfor %}</div>
+  <div class="form-acciones">
+    {{ ui.boton('Cancelar', 'secondary', href=url_for('cont_aju.automaticos')) }}
+    {{ ui.boton('Guardar', submit=True, icono_='guardar') }}
+  </div>
+</form>
+<template id="tpl-linea">{{ linea({}) }}</template>
+{% endif %}
+
+{% if generar %}
+<form method="post" class="card">
+  <input type="hidden" name="accion" value="generar">
+  <input type="hidden" name="id" value="{{ generar.id_asiento_auto }}">
+  {{ ui.card_head('Generar: ' ~ generar.nombre, nota='queda en borrador, con fecha el último día del período') }}
+  <div class="card-body">
+    {% if not puede_carga %}{{ ui.aviso('Generar pide además la opción «Asientos» (la de cargar).', 'warning') }}{% endif %}
+    {% if not periodos %}{{ ui.aviso('El ejercicio de trabajo no tiene períodos abiertos.', 'warning') }}{% endif %}
+    <div class="campos">
+      <div class="campo" style="--span:3;"><label for="g-per">Período <span class="req">*</span></label>
+        <select id="g-per" name="id_periodo" required>{% for p in periodos %}<option value="{{ p.id_periodo }}" {{ 'selected' if per_sug and per_sug.id_periodo == p.id_periodo }}>{{ p.nombre }}</option>{% endfor %}</select></div>
+      {% for l in generar.lineas if l.tipo_importe == 'manual' %}
+      <div class="campo" style="--span:3;"><label for="m-{{ l.id_linea_auto }}">{{ l.codigo }} {{ l.cuenta }}{{ (' · ' ~ l.descripcion) if l.descripcion }}</label>
+        <input type="text" id="m-{{ l.id_linea_auto }}" name="manual_{{ l.id_linea_auto }}" class="importe" inputmode="decimal" placeholder="Importe ({{ lados[l.lado]|lower }})"></div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="form-acciones">
+    {{ ui.boton('Cancelar', 'secondary', href=url_for('cont_aju.automaticos')) }}
+    {{ ui.boton('Generar el asiento en borrador', 'ok', submit=True, icono_='ok') }}
+  </div>
+</form>
+{% endif %}
+
+<div class="card">
+  {% call ui.barra_filtros('Buscar plantilla…') %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-plantillas" data-exportar="Asientos automáticos">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th>Nombre</th><th>Tipo</th><th>Frecuencia</th><th class="th-right" data-tipo="n">Renglones</th><th class="th-right" data-tipo="n">Orden</th><th class="th-center">Estado</th>
+      </tr></thead>
+      <tbody>
+        {% for p in plantillas %}
+        <tr class="{{ 'fila-baja' if not p.activo }}">
+          <td><div class="acciones">
+            {{ ui.accion('editar', href=url_for('cont_aju.automaticos', edit=p.id_asiento_auto)) }}
+            {% if p.activo %}{{ ui.accion('auditar', href=url_for('cont_aju.automaticos', generar=p.id_asiento_auto), titulo='Generar el asiento') }}{% endif %}
+            <form method="post" onsubmit="return confirm('¿Eliminar la plantilla «{{ p.nombre|e }}»? Los asientos que ya generó quedan.');">
+              <input type="hidden" name="accion" value="borrar"><input type="hidden" name="id" value="{{ p.id_asiento_auto }}">
+              {{ ui.accion('borrar', submit=True) }}
+            </form>
+          </div></td>
+          <td class="td-fuerte td-wrap">{{ p.nombre }}{% if p.descripcion %}<div class="td-muted chico">{{ p.descripcion }}</div>{% endif %}</td>
+          <td class="chico">{{ tipos.get(p.tipo_asiento, p.tipo_asiento) }}</td>
+          <td class="chico">{{ frecuencias.get(p.frecuencia, p.frecuencia) }}</td>
+          <td class="td-right">{{ p.renglones }}</td>
+          <td class="td-right">{{ p.orden }}</td>
+          <td class="td-center">{{ ui.estado('Activa', 'ok') if p.activo else ui.estado('Inactiva', 'neutro') }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="7" class="no-data">Todavía no hay plantillas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<script>
+function tipoImporte(sel) {
+  var r = sel.closest('.renglon'), t = sel.value;
+  /* Se ocultan y no se deshabilitan: un campo deshabilitado no viaja y los
+     renglones se desalinearían (el servidor los arma por posición). */
+  r.querySelector('.c-fijo').style.display = t === 'fijo' ? '' : 'none';
+  r.querySelectorAll('.c-pct').forEach(function (e) { e.style.display = t === 'porcentaje' ? '' : 'none'; });
+}
+function numerar() {
+  document.querySelectorAll('#lineas .renglon').forEach(function (r, i) { r.querySelector('.renglon-num').textContent = i + 1; });
+}
+function agregarLinea() {
+  var r = document.getElementById('tpl-linea').content.firstElementChild.cloneNode(true);
+  document.getElementById('lineas').appendChild(r);
+  tipoImporte(r.querySelector('select[name=l_tipo_importe]'));
+  numerar();
+}
+function quitarLinea(b) {
+  b.closest('.renglon').remove();
+  numerar();
+}
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('select[name=l_tipo_importe]').forEach(tipoImporte);
+  gestion_admTable('tbl-plantillas', {});
+});
+</script>
+{% endblock %}

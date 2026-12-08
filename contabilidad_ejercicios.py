@@ -14,7 +14,10 @@ en una sola pantalla (pedido del 18/11/2026, junto con el Libro Diario):
 - El ejercicio de trabajo («Activar») es el que muestran el Diario y la carga
   por defecto; el primero que se abre queda activo.
 - Cerrar un ejercicio cierra sus períodos abiertos y pide que no queden
-  borradores. No genera el asiento de cierre (sp_cerrar_ejercicio): pendiente.
+  borradores; guarda el resultado, el registro del cierre (c_cierres) y la
+  foto del Balance General (c_balance_general), como sp_cerrar_ejercicio y
+  «Emitir cierre» de gestion_adm (asientos.cerrar_ejercicio). El asiento de
+  cierre (refundición) no se genera: se carga a mano, de tipo «cierre».
 - Los períodos se cierran, bloquean y reabren de a uno desde la ficha. Cerrado
   no admite asientos; Tesorería tampoco anula comprobantes de esas fechas.
 - Eliminar: solo sin asientos.
@@ -89,7 +92,8 @@ def ejercicios():
     return render_template("contabilidad/ejercicios.html", ejercicios=lista, ficha=ficha, periodos=pers,
                            nuevo=request.args.get("nuevo") == "1" or not lista,
                            propuesta=propuesta(datetime.date.today(), lista),
-                           inst=inst, estados=A.ESTADOS_PERIODO, puede_diario=puede("/contabilidad/diario"))
+                           inst=inst, estados=A.ESTADOS_PERIODO, puede_diario=puede("/contabilidad/diario"),
+                           puede_balance=puede("/contabilidad/balance_general"))
 
 
 def _post():
@@ -118,8 +122,11 @@ def _post():
                 A.activar_ejercicio(cur, id_ej)
                 msg = "Es el ejercicio de trabajo: el Diario y la carga de asientos lo muestran por defecto."
             elif accion == "cerrar" and id_ej:
-                n = A.cerrar_ejercicio(cur, id_ej, _usuario())
-                msg = f"Ejercicio cerrado ({n} período(s) que estaban abiertos)."
+                r = A.cerrar_ejercicio(cur, id_ej, _usuario())
+                res = r["resultado"]
+                msg = (f"Ejercicio cerrado ({r['cerrados']} período(s) que estaban abiertos). Resultado: "
+                       f"{'ganancia' if res >= 0 else 'pérdida'} de {A.pesos(abs(res))}; el Balance General "
+                       "quedó guardado.")
             elif accion == "reabrir" and id_ej:
                 A.reabrir_ejercicio(cur, id_ej)
                 msg = "Ejercicio reabierto. Los períodos siguen cerrados: se abren de a uno."

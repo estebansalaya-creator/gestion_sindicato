@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "contabilidad/_informes.html" as inf %}
+{% block title %}Libro Mayor{% endblock %}
+
+{#
+  Libro Mayor (cont_inf.mayor): por cuenta, el saldo anterior al rango, cada
+  renglón de los asientos confirmados con su saldo corrido y los totales.
+  Saldo = debe − haber: «D» deudor, «A» acreedor. De dónde sale el saldo
+  anterior: balances.py.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Libro Mayor</h1>
+    <p>{{ titulo }}</p>
+  </div>
+  <div class="page-header-acciones">{% if c.ej %}{{ inf.exportar('cont_inf.mayor', args) }}{% endif %}</div>
+</div>
+
+{{ ui.mensajes() }}
+{{ inf.sin_ejercicio(c) }}
+
+{% call inf.filtros(c, 'cont_inf.mayor') %}
+  {% call ui.filtro('Cuenta') %}<select name="cuenta" class="filtro">
+    <option value="">Todas (o el rango de códigos)</option>
+    {% for x in cuentas %}<option value="{{ x.id }}" {{ 'selected' if cuenta == x.id }}>{{ x.texto }}</option>{% endfor %}
+  </select>{% endcall %}
+  {% call ui.filtro('Código desde') %}<input type="text" name="cod_desde" class="filtro" size="13" placeholder="1-1-1-00-000" value="{{ cod_desde }}">{% endcall %}
+  {% call ui.filtro('Código hasta') %}<input type="text" name="cod_hasta" class="filtro" size="13" placeholder="1-1-9-99-999" value="{{ cod_hasta }}">{% endcall %}
+{% endcall %}
+
+{% if m.excedido %}{{ ui.aviso('Hay más renglones que los que se muestran: acotá por cuenta o por período.', 'warning') }}{% endif %}
+
+<div class="card">
+  {{ ui.card_head('Cuentas', nota=m.cuentas|length ~ ' cuentas · ' ~ m.renglones ~ ' renglones · debe $ ' ~ (m.debe|miles) ~ ' · haber $ ' ~ (m.haber|miles)) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-mayor" data-sin-orden>
+      <thead><tr>
+        <th class="th-center">Fecha</th><th class="th-right">N°</th><th>Descripción</th><th>Detalle</th>
+        <th class="th-right">Debe</th><th class="th-right">Haber</th><th class="th-right">Saldo</th>
+      </tr></thead>
+      <tbody>
+        {% for cta in m.cuentas %}
+        <tr class="fila-grupo-cc">
+          <td colspan="7" class="td-fuerte"><span class="td-mono">{{ cta.codigo }}</span> {{ cta.nombre }}</td>
+        </tr>
+        <tr class="fila-saldo-anterior">
+          <td></td><td></td><td colspan="4" class="td-muted">Saldo anterior</td>
+          <td class="td-right td-mono">{{ saldo_txt(cta.anterior) }}</td>
+        </tr>
+        {% for x in cta.movimientos %}
+        <tr>
+          <td class="td-center">{{ x.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="td-right td-mono">{% if puede_diario %}<a href="{{ url_for('cont_diario.asiento', id_asiento=x.id_asiento, volver=request.full_path) }}">{{ x.numero }}</a>{% else %}{{ x.numero }}{% endif %}</td>
+          <td class="td-wrap">{{ x.descripcion }}{% if x.referencia %} <span class="td-muted td-mono chico">{{ x.referencia }}</span>{% endif %}{% if x.tipo != 'operacion' %} <span class="chip">{{ tipos.get(x.tipo, x.tipo) }}</span>{% endif %}</td>
+          <td class="td-wrap td-muted chico">{{ x.detalle or '' }}</td>
+          <td class="td-right">{% if x.debe %}{{ x.debe|miles }}{% endif %}</td>
+          <td class="td-right">{% if x.haber %}{{ x.haber|miles }}{% endif %}</td>
+          <td class="td-right td-mono">{{ saldo_txt(x.saldo) }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="total-row">
+          <td colspan="4" class="td-right">{{ cta.codigo }} · totales y saldo final</td>
+          <td class="td-right">{{ cta.debe|miles }}</td>
+          <td class="td-right">{{ cta.haber|miles }}</td>
+          <td class="td-right td-mono">{{ saldo_txt(cta.saldo) }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="7" class="no-data">No hay movimientos ni saldos con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
