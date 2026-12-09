@@ -120,8 +120,11 @@ def _url(endpoint, **kw) -> str:
 
 
 def _pantallas() -> list[str]:
-    """Las URLs de este módulo que son opciones de menú."""
-    return ([_url("tes_mov.subdiario"), _url("tes_mov.orden_ingreso"), _url("tes_mov.anulaciones_lista")]
+    """Las URLs de este módulo que son opciones de menú, y las de Valores de
+    Terceros y Cheques Emitidos: las fichas del movimiento y de la orden de
+    ingreso son el origen y el destino de lo que muestran."""
+    return ([_url("tes_mov.subdiario"), _url("tes_mov.orden_ingreso"), _url("tes_mov.anulaciones_lista"),
+             "/tesoreria/valores", "/tesoreria/cheques_emitidos"]
             + [_url("tes_mov.movimiento_nuevo", operacion=o) for o in OPERACIONES])
 
 
@@ -495,11 +498,13 @@ def movimiento(id_movimiento):
                             WHERE m.c_movimiento_entre_cuentasId = %s AND dc.cheque_numero IS NOT NULL
                             ORDER BY dc.cheque_numero""", (id_movimiento,))
             cheques = cur.fetchall()
-            cur.execute("""SELECT DISTINCT v.*, b.nombre AS banco
+            # Los depositados con él o, si es el rechazo de un valor (valores_terceros.py), el rechazado.
+            cur.execute("""SELECT v.*, b.nombre AS banco, MAX(vm.estado_nuevo = 'rechazado') AS es_rechazo
                              FROM c_valores_de_terceros_movimientos vm
                              JOIN c_valores_de_terceros v ON v.id = vm.id_valor
                              LEFT JOIN c_codigo_de_banco b ON b.codigo = v.codigo_banco
-                            WHERE vm.id_movimiento_cuentas = %s ORDER BY v.fecha_vencimiento, v.id""", (id_movimiento,))
+                            WHERE vm.id_movimiento_cuentas = %s
+                            GROUP BY v.id ORDER BY v.fecha_vencimiento, v.id""", (id_movimiento,))
             valores = cur.fetchall()
             impedimentos = [] if mov["fecha_anulacion"] else anulaciones.motivos_para_no_anular(
                 cur, "movimiento", id_movimiento, mov["fecha_emision"])
@@ -508,7 +513,7 @@ def movimiento(id_movimiento):
     return render_template("tesoreria/movimiento.html", mov=mov, lineas=lineas, cheques=cheques, valores=valores,
                            tipo_txt=ETIQUETA_TIPO.get(mov["tipo_movimiento"], mov["tipo_movimiento"]),
                            impedimentos=impedimentos, puede_anular=puede(_url("tes_mov.anulaciones_lista")),
-                           puede_subdiario=puede(_url("tes_mov.subdiario")))
+                           puede_subdiario=puede(_url("tes_mov.subdiario")), puede_valores=puede("/tesoreria/valores"))
 
 
 # =============================================================================
@@ -713,7 +718,7 @@ def ingreso(id_orden):
         c["tipo_txt"] = TIPOS_CUENTA_TXT.get(c["tipo_de_cuenta"], "")
     return render_template("tesoreria/ingreso.html", orden=orden, motivos=motivos, cuentas=cuentas, valores=valores,
                            impedimentos=impedimentos, puede_anular=puede(_url("tes_mov.anulaciones_lista")),
-                           puede_subdiario=puede(_url("tes_mov.subdiario")))
+                           puede_subdiario=puede(_url("tes_mov.subdiario")), puede_valores=puede("/tesoreria/valores"))
 
 
 # =============================================================================
@@ -733,14 +738,28 @@ def _impedimentos_ingreso(cur, id_orden, fecha) -> list[str]:
     return motivos
 
 
+#: Un movimiento que ató valores de terceros no se anula si alguno ya siguió su
+#: camino: el depósito de un cheque que después se rechazó, o el rechazo de uno
+#: que ya no está rechazado. (consulta con {marcas}, texto con los campos)
+SQL_VALORES_SIGUIERON = """
+    SELECT DISTINCT vm.id_movimiento_cuentas AS id, v.nro_cheque, v.estado, vm.estado_nuevo
+      FROM c_valores_de_terceros_movimientos vm JOIN c_valores_de_terceros v ON v.id = vm.id_valor
+     WHERE vm.id_movimiento_cuentas IN ({marcas})
+       AND ((vm.estado_nuevo = 'depositado' AND v.estado <> 'depositado')
+         OR (vm.estado_nuevo = 'rechazado' AND v.estado <> 'rechazado'))"""
+
+
+def _texto_siguio(v) -> str:
+    if v["estado_nuevo"] == "rechazado":
+        return f"el valor {v['nro_cheque']} que rechazó ya no está rechazado ({v['estado']})"
+    return f"el cheque {v['nro_cheque']} ya está {v['estado']}"
+
+
 def _impedimentos_movimiento(cur, id_mov, fecha) -> list[str]:
     motivos = anulaciones.motivos_para_no_anular(cur, "movimiento", id_mov, fecha)
-    cur.execute("""SELECT DISTINCT v.nro_cheque, v.estado FROM c_valores_de_terceros_movimientos vm
-                     JOIN c_valores_de_terceros v ON v.id = vm.id_valor
-                    WHERE vm.id_movimiento_cuentas = %s AND vm.estado_nuevo = 'depositado' AND v.estado <> 'depositado'""",
-                (id_mov,))
+    cur.execute(SQL_VALORES_SIGUIERON.format(marcas="%s"), (id_mov,))
     for v in cur.fetchall():
-        motivos.append(f"el cheque {v['nro_cheque']} ya está {v['estado']}")
+        motivos.append(_texto_siguio(v))
     return motivos
 
 
@@ -767,18 +786,13 @@ def _impedimentos_lote(cur, filas: list[dict], admin: bool) -> None:
                               WHERE m.id_ingreso IN ({marcas}) AND m.estado_anterior IS NULL
                                 AND v.estado NOT IN ('en_cartera', 'anulado')""",
               "el valor {nro_cheque} ya no está en cartera ({estado})"),
-             ("movimiento", """SELECT DISTINCT vm.id_movimiento_cuentas AS id, v.nro_cheque, v.estado
-                                 FROM c_valores_de_terceros_movimientos vm
-                                 JOIN c_valores_de_terceros v ON v.id = vm.id_valor
-                                WHERE vm.id_movimiento_cuentas IN ({marcas}) AND vm.estado_nuevo = 'depositado'
-                                  AND v.estado <> 'depositado'""",
-              "el cheque {nro_cheque} ya está {estado}"))
+             ("movimiento", SQL_VALORES_SIGUIERON, _texto_siguio))
     for origen, sql, texto in extra:
         lista = {int(x["id"]): x for x in por_origen[origen]}
         for parte, marcas in anulaciones._tandas(list(lista)):
             cur.execute(sql.format(marcas=marcas), parte)
             for v in cur.fetchall():
-                lista[int(v["id"])]["impedimentos"].append(texto.format(**v))
+                lista[int(v["id"])]["impedimentos"].append(texto(v) if callable(texto) else texto.format(**v))
 
 
 def _filtros_anulaciones(args) -> dict:
@@ -926,6 +940,22 @@ def anular():
                                 WHERE vm.id_movimiento_cuentas = %s AND vm.estado_nuevo = 'depositado' FOR UPDATE""",
                             (id_ref,))
                 valores = [x["id"] for x in cur.fetchall()]
+                # Si es el RECHAZO de un valor (valores_terceros.rechazar_valor), anularlo lo
+                # deshace: el valor vuelve a «depositado», con la cuenta que tenía depositado (la
+                # cartera de su depósito vigente, como lo deja Depósitos Bancarios): así, si
+                # después se anula el depósito, vuelve a esa cartera.
+                cur.execute("""SELECT DISTINCT v.id, v.id_cuenta_fondos,
+                                      (SELECT d.id_cuenta_fondos FROM c_valores_de_terceros_movimientos vm2
+                                         JOIN c_movimiento_entre_cuentas mc2
+                                           ON mc2.id = vm2.id_movimiento_cuentas AND mc2.fecha_anulacion IS NULL
+                                         JOIN c_movimiento_entre_cuentas_det d ON d.id_movimiento = mc2.id AND d.haber > 0
+                                        WHERE vm2.id_valor = v.id AND vm2.estado_nuevo = 'depositado'
+                                        ORDER BY vm2.id DESC, d.id LIMIT 1) AS id_cartera
+                                 FROM c_valores_de_terceros v
+                                 JOIN c_valores_de_terceros_movimientos vm ON vm.id_valor = v.id
+                                WHERE vm.id_movimiento_cuentas = %s AND vm.estado_nuevo = 'rechazado' FOR UPDATE""",
+                            (id_ref,))
+                rechazados = cur.fetchall()
                 cur.execute("""UPDATE c_movimiento_entre_cuentas SET fecha_anulacion = NOW(), motivo_anulacion = %s,
                                       id_usuario_anulacion = %s WHERE id = %s""", (motivo, uid, id_ref))
                 mf.anular(cur, "movimiento", id_ref, motivo, uid)
@@ -939,7 +969,17 @@ def anular():
                                        (id_valor, estado_anterior, estado_nuevo, motivo, id_movimiento_cuentas, id_usuario)
                                    VALUES (%s, 'depositado', 'en_cartera', %s, %s, %s)""",
                                 (v, f"Anulación de MOV-{id_ref}: {motivo}"[:200], id_ref, uid))
-                msg = f"MOV-{id_ref} anulado." + (f" {len(valores)} valor(es) vuelven a cartera." if valores else "")
+                for v in rechazados:
+                    cur.execute("""UPDATE c_valores_de_terceros SET estado = 'depositado', id_cuenta_fondos = %s,
+                                          actualizado = NOW() WHERE id = %s""",
+                                (v["id_cartera"] or v["id_cuenta_fondos"], v["id"]))
+                    cur.execute("""INSERT INTO c_valores_de_terceros_movimientos
+                                       (id_valor, estado_anterior, estado_nuevo, motivo, id_movimiento_cuentas, id_usuario)
+                                   VALUES (%s, 'rechazado', 'depositado', %s, %s, %s)""",
+                                (v["id"], f"Anulación del rechazo MOV-{id_ref}: {motivo}"[:200], id_ref, uid))
+                msg = (f"MOV-{id_ref} anulado." + (f" {len(valores)} valor(es) vuelven a cartera." if valores else "")
+                       + (f" {len(rechazados)} valor(es) dejan de estar rechazados y vuelven a depositados."
+                          if rechazados else ""))
             else:
                 cur.execute("SELECT fecha, nro_orden FROM ingreso_ordenes WHERE id = %s AND estado <> 'anulado' FOR UPDATE",
                             (id_ref,))

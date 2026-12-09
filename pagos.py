@@ -308,7 +308,8 @@ def concepto_nueva():
 
 @pagos_bp.route("/ordenes/<int:id_orden>")
 def orden(id_orden):
-    salida = _guardia(*VEN_ORDENES)
+    # Cheques Emitidos lleva a la orden de cada cheque: verla (no operarla, que pide su pantalla).
+    salida = _guardia(*VEN_ORDENES, "cheques.lista")
     if salida:
         return salida
     with get_connection() as conn:
@@ -603,7 +604,7 @@ def certificado(id_cert):
 
 @pagos_bp.route("/ordenes/<int:id_orden>/pdf")
 def orden_pdf(id_orden):
-    salida = _guardia(*VEN_ORDENES)
+    salida = _guardia(*VEN_ORDENES, "cheques.lista")
     if salida:
         return salida
     import pagos_pdf

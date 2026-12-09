@@ -49,7 +49,7 @@
              'Transferencias sin archivo', transf.cant,
              ('$ ' ~ (transf.total | miles)) ~ ((' · ' ~ transf.sin_destino ~ ' sin CBU') if transf.sin_destino else '')
              ~ ((' · desde el ' ~ transf.desde.strftime('%d/%m')) if transf.desde else '')) }}
-  {{ tarjeta(url_deposito, 'planilla',
+  {{ tarjeta(url_cartera, 'planilla',
              'info' if cartera.cant else 'ok', 'Valores en cartera', cartera.cant,
              '$ ' ~ (cartera.total | miles) ~ ((' · ' ~ (cartera.para_depositar | int) ~ ' ya se pueden depositar') if cartera.para_depositar else '')) }}
 </div>

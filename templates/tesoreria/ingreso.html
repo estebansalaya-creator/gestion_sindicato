@@ -81,7 +81,9 @@
         <th class="th-right">Importe</th><th>Estado</th></tr></thead>
       <tbody>
         {% for v in valores %}
-        <tr><td>{{ v.tipo_valor | capitalize }}</td><td class="td-mono">{{ v.nro_cheque }}</td><td class="td-muted">{{ v.banco or '—' }}</td>
+        <tr><td>{{ v.tipo_valor | capitalize }}</td>
+          <td class="td-mono">{% if puede_valores %}<a href="{{ url_for('valores.ficha', id_valor=v.id) }}">{{ v.nro_cheque }}</a>{% else %}{{ v.nro_cheque }}{% endif %}</td>
+          <td class="td-muted">{{ v.banco or '—' }}</td>
           <td class="td-wrap">{{ v.razon_social_librador or '—' }}</td><td class="td-mono">{{ v.cuit_librador or '—' }}</td>
           <td>{{ v.fecha_vencimiento.strftime('%d/%m/%Y') if v.fecha_vencimiento else '—' }}</td><td>{{ v.cuenta or '—' }}</td>
           <td class="td-right" data-num="{{ v.importe }}">{{ (v.importe or 0) | miles }}</td>

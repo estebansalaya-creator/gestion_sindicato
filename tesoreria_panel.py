@@ -131,4 +131,5 @@ def panel():
         url_nueva_orden=_u("pagos.nueva", permiso="pagos.ordenes"),
         url_reintegros=_u("reintegros.ordenes"), url_transf=_u("transferencias.index"),
         url_subdiario=_u("tes_mov.subdiario"),
-        url_deposito=_u("tes_mov.movimiento_nuevo", operacion="deposito"), url_cuentas=_u("tesoreria.cuentas_fondos"))
+        # Los valores en cartera llevan a Valores de Terceros (de ahí se deposita) o, sin esa pantalla, al depósito.
+        url_cartera=_u("valores.lista") or _u("tes_mov.movimiento_nuevo", operacion="deposito"), url_cuentas=_u("tesoreria.cuentas_fondos"))

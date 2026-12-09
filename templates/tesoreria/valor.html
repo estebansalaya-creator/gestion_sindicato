@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% set tipo_txt = tipos.get(valor.tipo_valor, valor.tipo_valor) %}
+{% set est = estados.get(valor.estado, (valor.estado, 'neutro')) %}
+{% block title %}{{ tipo_txt }} {{ valor.nro_cheque or valor.id }}{% endblock %}
+
+{#
+  Ficha de un valor de terceros (valores.ficha): sus datos, de dónde vino y a
+  dónde fue, y la historia de estados con el comprobante que movió cada uno.
+  Si está depositado, el rechazo del banco (valores_terceros.rechazar_valor):
+  un movimiento propio del banco a la cartera, que se concilia contra el
+  débito del extracto. El depósito no se toca.
+#}
+{% macro dato(lbl, val, mono=False) -%}
+<div class="dato"><div class="dato-lbl">{{ lbl }}</div><div class="dato-val {{ 'mono' if mono }}">{{ val if val not in (None, '') else '—' }}</div></div>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ tipo_txt }} N° {{ valor.nro_cheque or valor.id }}</h1>
+    <p>{{ valor.razon_social_librador or 'Sin librador cargado' }}{% if valor.banco %} · {{ valor.banco }}{% endif %}</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Valores de terceros', 'secondary', href=url_for('valores.lista'), icono_='volver') }}
+    {% if valor.estado == 'en_cartera' and url_deposito %}{{ ui.boton('Depositar', 'secondary', href=url_deposito, icono_='dinero') }}{% endif %}
+    {{ ui.boton('Imprimir', 'secondary', onclick='window.print()', icono_='imprimir') }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+{% if valor.estado == 'rechazado' and valor.id_rechazo %}
+  {{ ui.aviso('El banco lo rechazó (MOV-' ~ valor.id_rechazo ~ '): volvió a ' ~ (valor.cuenta or 'la cartera') ~ '. Si fue un error, anular ese movimiento en Anulaciones lo devuelve a depositado.', 'danger') }}
+{% elif valor.estado == 'anulado' %}
+  {{ ui.aviso('Anulado: la orden de ingreso con que entró se anuló.', 'info') }}
+{% endif %}
+
+<div class="card">
+  {{ ui.card_head('Datos') }}
+  <div class="card-body">
+    <div class="datos">
+      <div class="dato"><div class="dato-lbl">Estado</div><div class="dato-val">{{ ui.estado(est[0], est[1]) }}</div></div>
+      {{ dato('Importe', '$ ' ~ ((valor.importe or 0) | miles), mono=True) }}
+      {{ dato('Emisión', valor.fecha_emision.strftime('%d/%m/%Y') if valor.fecha_emision) }}
+      <div class="dato"><div class="dato-lbl">Vencimiento</div><div class="dato-val">
+        {{ valor.fecha_vencimiento.strftime('%d/%m/%Y') if valor.fecha_vencimiento else '—' }}
+        {% if valor.aviso == 'vencido' %}{{ ui.estado('vencido hace ' ~ (-valor.dias) ~ ' d', 'danger') }}
+        {% elif valor.aviso == 'por_vencer' %}{{ ui.estado('vence hoy' if valor.dias == 0 else 'en ' ~ valor.dias ~ ' d', 'warn') }}{% endif %}
+      </div></div>
+      {{ dato('Librador', valor.razon_social_librador) }}
+      {{ dato('CUIT del librador', valor.cuit_librador, mono=True) }}
+      {{ dato('Banco', ((valor.codigo_banco or '') ~ (' · ' ~ valor.banco if valor.banco else '')) or None) }}
+      {{ dato('Sucursal / cuenta', ((valor.codigo_sucursal or '—') ~ ' / ' ~ (valor.numero_cuenta or '—')) if (valor.codigo_sucursal or valor.numero_cuenta) else None, mono=True) }}
+      {{ dato('Cruzado', ('Sí' if valor.cruzado else 'No') ~ (' · al portador' if valor.al_portador else '')) }}
+      {{ dato('Está en', valor.donde) }}
+      <div class="dato"><div class="dato-lbl">Entró con</div><div class="dato-val">
+        {% if valor.id_ingreso %}<a href="{{ valor.url_origen }}">{{ ('Recibo ' ~ valor.nro_recibo) if valor.nro_recibo else ('Orden de ingreso ' ~ valor.nro_ingreso) }}</a>{% else %}—{% endif %}
+      </div></div>
+      <div class="dato"><div class="dato-lbl">Depósito</div><div class="dato-val">
+        {% if valor.url_deposito %}<a href="{{ valor.url_deposito }}">MOV-{{ valor.id_deposito }}</a>
+          {% if valor.fecha_deposito %}<span class="chico muted">del {{ valor.fecha_deposito.strftime('%d/%m/%Y') }}</span>{% endif %}{% else %}—{% endif %}
+      </div></div>
+      {% if valor.observaciones %}
+      <div class="dato ancho"><div class="dato-lbl">Observaciones</div><div class="dato-val">{{ valor.observaciones }}</div></div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if rechazo %}
+{# El rechazo no anula el depósito: puede llevar varios cheques y ya puede
+   estar conciliado. Es un movimiento propio, del banco a la cartera (o la
+   caja), que se concilia contra el débito «RECHAZO» del extracto. #}
+<div class="card">
+  {{ ui.card_head('Registrar el rechazo del banco',
+                  nota='Depositado en ' ~ (rechazo.banco or 'el banco') ~ ' con MOV-' ~ rechazo.deposito.id_movimiento
+                       ~ (' el ' ~ rechazo.deposito.fecha.strftime('%d/%m/%Y') if rechazo.deposito.fecha else '')) }}
+  <div class="card-body">
+    <form method="post" action="{{ url_for('valores.rechazar', id_valor=valor.id) }}"
+          onsubmit="return confirm('¿Registrar el rechazo? Sale del banco y vuelve a la cuenta elegida como rechazado.');">
+      <div class="bloque">
+        <div class="campos">
+          <div class="campo" style="--span:12;">
+            <label>Débito del extracto <span class="campo-ayuda">(queda conciliado con el rechazo)</span></label>
+            <select name="id_extracto">
+              <option value="">— Sin conciliar ahora —</option>
+              {% for l in rechazo.lineas %}
+              <option value="{{ l.id }}"{{ ' selected' if loop.first }}>{{ l.fecham.strftime('%d/%m/%Y') }} · $ {{ (l.debito or 0) | miles }} · {{ l.concepto or '' }}{{ (' · ref. ' ~ l.ref_nro) if l.ref_nro }}</option>
+              {% endfor %}
+            </select>
+            {% if not rechazo.lineas %}
+            <small class="campo-ayuda">No hay en {{ rechazo.banco }} un débito sin conciliar por ese importe. Si el extracto todavía no se importó, registralo igual y vinculalo después en la conciliación.</small>
+            {% endif %}
+          </div>
+          <div class="campo" style="--span:3;">
+            <label>Fecha</label>
+            <input type="date" name="fecha" max="{{ hoy.isoformat() }}">
+            <small class="campo-ayuda">Vacía: la del débito, o hoy.</small>
+          </div>
+          <div class="campo" style="--span:4;">
+            <label>Vuelve a</label>
+            <select name="id_cuenta_destino">
+              {{ ui.opciones(rechazo.destinos, rechazo.deposito.id_cartera, clave='id', texto='texto', vacio=none) }}
+            </select>
+          </div>
+          <div class="campo" style="--span:5;">
+            <label>Motivo <span class="req">*</span></label>
+            <input type="text" name="motivo" maxlength="150" required placeholder="Ej.: rechazado por el banco, sin fondos">
+          </div>
+        </div>
+      </div>
+      <div class="form-acciones">{{ ui.boton('Registrar rechazo', 'danger', submit=True, icono_='alerta') }}</div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{# La historia es la única forma de contestar «por qué este cheque está así»:
+   el estado de hoy no dice quién lo depositó ni contra qué entró. #}
+<div class="card">
+  {{ ui.card_head('Historia', nota=(historia | length) ~ ' movimiento(s), en el orden en que pasaron') }}
+  <div class="data-table-wrap">
+    <table class="data-table" data-sin-orden data-exportar="Historia del valor {{ valor.nro_cheque or valor.id }}">
+      <thead>
+        <tr><th>Fecha</th><th>Pasó de</th><th>a</th><th>Motivo</th><th>Comprobante</th><th>Usuario</th></tr>
+      </thead>
+      <tbody>
+        {% for m in historia %}
+        {% set ant = estados.get(m.estado_anterior, (m.estado_anterior, 'neutro')) %}
+        {% set nue = estados.get(m.estado_nuevo, (m.estado_nuevo, 'neutro')) %}
+        <tr>
+          <td>{{ m.fecha_movimiento.strftime('%d/%m/%Y %H:%M') if m.fecha_movimiento else '—' }}</td>
+          <td>{% if m.estado_anterior %}{{ ui.estado(ant[0], ant[1]) }}{% else %}<span class="chico muted">alta</span>{% endif %}</td>
+          <td>{{ ui.estado(nue[0], nue[1]) }}</td>
+          <td class="td-wrap">{{ m.motivo or '—' }}{% if m.observaciones %}<div class="chico muted">{{ m.observaciones }}</div>{% endif %}</td>
+          <td class="chico">
+            {% if m.id_movimiento_cuentas %}<a href="{{ m.url }}">MOV-{{ m.id_movimiento_cuentas }}</a>{% if m.mov_anulado %} <span class="muted">(anulado)</span>{% endif %}
+            {% elif m.id_ingreso %}<a href="{{ m.url }}">Orden de ingreso {{ m.nro_ingreso or m.id_ingreso }}</a>
+            {% else %}—{% endif %}
+          </td>
+          <td class="td-muted">{{ m.usuario or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="6" class="no-data">Este valor no tiene movimientos registrados.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

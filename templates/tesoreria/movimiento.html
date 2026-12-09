@@ -77,14 +77,18 @@
 {% endif %}
 
 {% if valores %}
+{% set es_rechazo = valores | selectattr('es_rechazo') | list | length > 0 %}
 <div class="card">
-  {{ ui.card_head('Valores depositados') }}
+  {{ ui.card_head('Valor rechazado' if es_rechazo else 'Valores depositados',
+                  nota='El rechazo del banco de un valor depositado: anular este movimiento lo vuelve a depositado.' if es_rechazo else None) }}
   <div class="data-table-wrap">
     <table class="data-table" data-exportar="Valores de MOV-{{ mov.id }}">
       <thead><tr><th>Tipo</th><th>Número</th><th>Banco</th><th>Librador</th><th>Vence</th><th class="th-right">Importe</th><th>Estado hoy</th></tr></thead>
       <tbody>
         {% for v in valores %}
-        <tr><td>{{ v.tipo_valor | capitalize }}</td><td class="td-mono">{{ v.nro_cheque }}</td><td class="td-muted">{{ v.banco or '—' }}</td>
+        <tr><td>{{ v.tipo_valor | capitalize }}</td>
+          <td class="td-mono">{% if puede_valores %}<a href="{{ url_for('valores.ficha', id_valor=v.id) }}">{{ v.nro_cheque }}</a>{% else %}{{ v.nro_cheque }}{% endif %}</td>
+          <td class="td-muted">{{ v.banco or '—' }}</td>
           <td class="td-wrap">{{ v.razon_social_librador or '—' }}</td>
           <td>{{ v.fecha_vencimiento.strftime('%d/%m/%Y') if v.fecha_vencimiento else '—' }}</td>
           <td class="td-right" data-num="{{ v.importe }}">{{ (v.importe or 0) | miles }}</td>
@@ -103,7 +107,7 @@
     {% if impedimentos %}
       <p>No se puede anular porque {{ impedimentos | join('; ') }}.</p>
     {% else %}
-      <p class="td-muted">Se anula desde Anulaciones, con el motivo. Si fue un depósito, los cheques vuelven a la cartera.</p>
+      <p class="td-muted">Se anula desde Anulaciones, con el motivo. Si fue un depósito, los cheques vuelven a la cartera; si fue el rechazo de un valor, vuelve a depositado.</p>
       <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='movimiento', desde=mov.fecha_emision.isoformat(), hasta=mov.fecha_emision.isoformat())) }}</div>
     {% endif %}
   </div>

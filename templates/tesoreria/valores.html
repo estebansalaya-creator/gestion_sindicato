@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Valores de terceros{% endblock %}
+
+{#
+  Tesorería › Valores de Terceros (valores_terceros.py): la cartera de cheques,
+  e-cheqs y pagarés recibidos, de dónde vino cada uno y a dónde fue. Como en
+  gestion_adm. Trae todos los valores y filtra en el navegador; arranca en
+  «En cartera». Las tarjetas son de TODA la cartera (el estado de situación) y
+  llevan a la grilla filtrada (?estado=, ?aviso=); la cuarta cuenta lo que
+  quedó con el filtro puesto.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Valores de terceros</h1>
+    <p>Los cheques, e-cheqs y pagarés recibidos: qué hay en cartera para depositar, qué ya se depositó y de dónde vino cada uno.</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if url_deposito %}{{ ui.boton('Depósitos Bancarios', 'secondary', href=url_deposito, icono_='dinero') }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+<div class="kpi-row">
+  <a class="kpi-card {{ 'activa' if estado_inicial == 'en_cartera' and not aviso_inicial }}" href="{{ url_for('valores.lista') }}">
+    <div class="kpi-ico">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">En cartera</div>
+      <div class="kpi-val monto">{{ (situacion.importe or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.n }} valor(es) sin depositar</div></div>
+  </a>
+  <a class="kpi-card {{ 'activa' if aviso_inicial == 'vencido' }}" href="{{ url_for('valores.lista', estado='', aviso='vencido') }}">
+    <div class="kpi-ico {{ 'danger' if situacion.vencidos else 'ok' }}">{{ ui.icono('alerta' if situacion.vencidos else 'ok', 20) }}</div>
+    <div><div class="kpi-lbl">Vencidos sin depositar</div>
+      <div class="kpi-val monto {{ 'importe-danger' if situacion.vencidos }}">{{ (situacion.imp_vencidos or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.vencidos }} valor(es)</div></div>
+  </a>
+  <a class="kpi-card {{ 'activa' if aviso_inicial == 'por_vencer' }}" href="{{ url_for('valores.lista', estado='', aviso='por_vencer') }}">
+    <div class="kpi-ico {{ 'warn' if situacion.por_vencer }}">{{ ui.icono('calendario', 20) }}</div>
+    <div><div class="kpi-lbl">Vencen en {{ dias_aviso }} días</div>
+      <div class="kpi-val monto {{ 'importe-pendiente' if situacion.por_vencer }}">{{ (situacion.imp_por_vencer or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.por_vencer }} valor(es)</div></div>
+  </a>
+  <div class="kpi-card">
+    <div class="kpi-ico">{{ ui.icono('filtro', 20) }}</div>
+    <div><div class="kpi-lbl">Con el filtro puesto</div>
+      <div class="kpi-val monto" id="kpi-filtro-imp">—</div>
+      <div class="kpi-sub" id="kpi-filtro-n"></div></div>
+  </div>
+</div>
+
+{# El saldo de la cartera en el libro tiene que ser lo que hay en ella: lo que
+   está en cartera más lo rechazado que volvió. Solo aparece si no da. #}
+{% for c in control %}
+  {{ ui.aviso('El libro de ' ~ c.nombre ~ ' dice $ ' ~ (c.libro | miles) ~ ' y los valores que hay en ella suman $ '
+              ~ ((c.en_cartera + c.rechazados) | miles)
+              ~ (' (' ~ (c.en_cartera | miles) ~ ' en cartera y ' ~ (c.rechazados | miles) ~ ' rechazados)' if c.rechazados else '')
+              ~ '. Diferencia: $ ' ~ (c.diferencia | miles) ~ '.', 'warning') }}
+{% endfor %}
+
+<div class="card">
+  {% call ui.barra_filtros('Número, librador, CUIT u orden…', tam_pagina=50) %}
+    {# El estado arranca en «En cartera» y Quitar filtro vuelve ahí; lo que
+       pide la URL (una tarjeta) se pone al cargar. #}
+    {% call ui.filtro('Estado') %}<select class="filtro" id="f-estado">
+      <option value="">Todos</option>
+      {% for k, (t, _tipo) in estados.items() %}<option value="{{ k }}" {{ 'selected' if k == 'en_cartera' }}>{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Tipo') %}<select class="filtro" id="f-tipo">
+      <option value="">Todos</option>
+      {% for k, t in tipos.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta') %}<select class="filtro" id="f-cuenta">
+      <option value="">Todas</option>
+      {% for c in cuentas %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Aviso') %}<select class="filtro" id="f-aviso">
+      <option value="">Sin filtrar</option>
+      <option value="vencido">Vencidos sin depositar</option>
+      <option value="por_vencer">Vencen en {{ dias_aviso }} días</option>
+    </select>{% endcall %}
+    {% call ui.filtro('Vence desde') %}<input type="date" class="filtro" id="f-desde">{% endcall %}
+    {% call ui.filtro('Vence hasta') %}<input type="date" class="filtro" id="f-hasta">{% endcall %}
+  {% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-valores" data-exportar="Valores de terceros">
+      <thead>
+        <tr>
+          <th class="col-acciones" data-no-sort>Acciones</th>
+          <th>Valor</th>
+          <th class="solo-excel">Tipo</th>
+          <th class="solo-excel">Banco</th>
+          <th>Librador</th>
+          <th class="solo-excel">CUIT librador</th>
+          <th class="solo-excel">Emisión</th>
+          <th>Vencimiento</th>
+          <th class="th-right">Importe</th>
+          <th>Estado</th>
+          <th class="solo-excel">Cuenta</th>
+          <th>Origen / destino</th>
+          <th class="solo-excel">Observaciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in filas %}
+        {% set est = estados.get(v.estado, (v.estado, 'neutro')) %}
+        <tr class="{{ 'fila-baja' if v.estado == 'anulado' }}" data-estado="{{ v.estado }}" data-tipo="{{ v.tipo_valor }}"
+            data-cuenta="{{ v.id_cuenta_fondos or '' }}" data-aviso="{{ v.aviso }}"
+            data-vence="{{ v.fecha_vencimiento.isoformat() if v.fecha_vencimiento }}" data-importe="{{ v.importe }}">
+          <td><div class="acciones">
+            {{ ui.accion('ver', href=url_for('valores.ficha', id_valor=v.id), titulo='Ver el valor y su historia') }}
+          </div></td>
+          {# Lo secundario va en un segundo renglón (tipo y banco bajo el número,
+             emisión bajo el vencimiento, la cuenta bajo el estado): con una
+             columna para cada cosa la grilla no entra a lo ancho. Esas columnas
+             van aparte al Excel (.solo-excel). #}
+          <td data-valor="{{ v.nro_cheque or '' }}"><span class="td-mono td-fuerte">{{ v.nro_cheque or '—' }}</span>
+            <div class="chico muted">{{ tipos.get(v.tipo_valor, v.tipo_valor) }}{% if v.banco %} · {{ v.banco }}{% endif %}</div></td>
+          <td class="solo-excel">{{ tipos.get(v.tipo_valor, v.tipo_valor) }}</td>
+          <td class="solo-excel">{{ v.banco or v.codigo_banco or '' }}</td>
+          <td class="td-wrap" data-valor="{{ v.razon_social_librador or '' }}">{{ v.razon_social_librador or '—' }}
+            {% if v.cuit_librador %}<div class="chico muted td-mono">{{ v.cuit_librador }}</div>{% endif %}</td>
+          <td class="solo-excel td-mono">{{ v.cuit_librador or '' }}</td>
+          <td class="solo-excel">{{ v.fecha_emision.strftime('%d/%m/%Y') if v.fecha_emision }}</td>
+          <td data-valor="{{ v.fecha_vencimiento.strftime('%d/%m/%Y') if v.fecha_vencimiento }}">
+            {{ v.fecha_vencimiento.strftime('%d/%m/%Y') if v.fecha_vencimiento else '—' }}
+            <div class="chico muted">emitido {{ v.fecha_emision.strftime('%d/%m/%Y') if v.fecha_emision else '—' }}</div>
+            {% if v.aviso == 'vencido' %}<div>{{ ui.estado('vencido hace ' ~ (-v.dias) ~ ' d', 'danger') }}</div>
+            {% elif v.aviso == 'por_vencer' %}<div>{{ ui.estado('vence hoy' if v.dias == 0 else 'en ' ~ v.dias ~ ' d', 'warn') }}</div>{% endif %}
+          </td>
+          <td class="td-right td-fuerte" data-num="{{ v.importe }}">{{ (v.importe or 0) | miles }}</td>
+          <td data-valor="{{ est[0] }}">{{ ui.estado(est[0], est[1]) }}<div class="chico muted">{{ v.donde or '—' }}</div></td>
+          <td class="solo-excel">{{ v.donde or '' }}</td>
+          <td class="chico" data-valor="{{ ('Recibo ' ~ v.nro_recibo) if v.nro_recibo else ('Orden de ingreso ' ~ v.nro_ingreso) if v.nro_ingreso else '' }}{{ (' · depósito MOV-' ~ v.id_deposito) if v.id_deposito }}{{ (' · rechazo MOV-' ~ v.id_rechazo) if v.id_rechazo }}">
+            {% if v.id_ingreso %}
+              <a href="{{ v.url_origen }}">{{ ('recibo ' ~ v.nro_recibo) if v.nro_recibo else ('ingreso ' ~ v.nro_ingreso) }}</a>
+            {% else %}—{% endif %}
+            {% if v.url_deposito %} · <a href="{{ v.url_deposito }}">depósito MOV-{{ v.id_deposito }}</a>{% endif %}
+            {% if v.url_rechazo %} · <a href="{{ v.url_rechazo }}">rechazo MOV-{{ v.id_rechazo }}</a>{% endif %}
+          </td>
+          <td class="solo-excel">{{ v.observaciones or '' }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="13" class="no-data">Todavía no hay valores de terceros: entran con una orden de ingreso a una cartera.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var fe = document.getElementById('f-estado'), ft = document.getElementById('f-tipo'),
+      fc = document.getElementById('f-cuenta'), fa = document.getElementById('f-aviso'),
+      fd = document.getElementById('f-desde'), fh = document.getElementById('f-hasta');
+  // Lo que pidió la tarjeta (o el enlace) con que se llegó.
+  fe.value = {{ estado_inicial | tojson }};
+  fa.value = {{ aviso_inicial | tojson }};
+  gestion_admTable('tbl-valores', {
+    pageSize: 50,
+    filtroExtra: function (tr) {
+      if (fe.value && tr.dataset.estado !== fe.value) return false;
+      if (ft.value && tr.dataset.tipo !== ft.value) return false;
+      if (fc.value && tr.dataset.cuenta !== fc.value) return false;
+      if (fa.value && tr.dataset.aviso !== fa.value) return false;
+      if (fd.value && (!tr.dataset.vence || tr.dataset.vence < fd.value)) return false;
+      if (fh.value && (!tr.dataset.vence || tr.dataset.vence > fh.value)) return false;
+      return true;
+    },
+    onRender: function (filas) {
+      var imp = 0;
+      filas.forEach(function (tr) { imp += parseFloat(tr.dataset.importe) || 0; });
+      document.getElementById('kpi-filtro-imp').textContent = numeroAR(imp);
+      document.getElementById('kpi-filtro-n').textContent = filas.length + ' de {{ filas | length }} valor(es)';
+    }
+  });
+});
+</script>
+{% endblock %}

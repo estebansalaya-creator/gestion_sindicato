@@ -114,6 +114,8 @@ gestion_sindicato/
   movimientos_fondos.py   libro de fondos (c_movimientos_de_fondos), copia de gestion_adm
   anulaciones.py          reglas para anular: período cerrado, conciliado, ya transferido (y en lote, para la grilla)
   recibos_emitidos.py     Tesorería › Recibos Emitidos: consulta de los recibos de cuota sindical, fiscalización y afiliados
+  valores_terceros.py     Tesorería › Valores de Terceros: la cartera, la ficha con su historia y el rechazo del banco
+  cheques_emitidos.py     Tesorería › Cheques Emitidos: los cheques propios y cuáles falta que el banco debite
   recibos_afiliado.py     el recibo al afiliado por la cuota social YMCA (talonario X 0003)
   pago_anulacion.py       anular un pago y anular una orden (deshace lo que grabó cada uno)
   plan_cuentas.py         reglas del plan (el código manda): las usan la pantalla y los importadores
@@ -291,6 +293,9 @@ repetiría en la URL lo que dice el dominio.
 /tesoreria/anulaciones      pagos, órdenes de ingreso y movimientos vigentes; /anular POST
 /tesoreria/recibos          recibos emitidos: ?q, ?nro (exacto), ?desde, ?hasta, ?clase, ?talonario, ?cuenta,
                              ?aplicacion, ?estado=vigente|anulado|todos, orden y página; /exportar (Excel)
+/tesoreria/valores          valores de terceros: ?estado (en_cartera por defecto), ?aviso=vencido|por_vencer;
+                             /<id> ficha con su historia; /<id>/rechazar POST
+/tesoreria/cheques_emitidos cheques propios: ?estado (pendiente por defecto), ?aviso=semana|al_cobro
 /tesoreria/rg830            escala RG 830; ?edit=ID, ?nuevo=1, ?clonar=ID (nueva vigencia)
 /tesoreria/extractos        extracto de una cuenta: ?cuenta, ?desde, ?hasta; /importar POST; /<id>/borrar POST
 /tesoreria/conc             conciliaciones: ?cuenta, ?cerradas=1; /nueva POST; /saldo_inicial (JSON)
@@ -1935,6 +1940,42 @@ adm_valores + adm_valoresmv        →  c_valores_de_terceros «[AEDA adm_valore
   renglón del libro); `registrar_pago` vuelve a pasar por cada pago de AEDA, así un pago anulado en el sindicato
   saca su renglón.
 
+## Tesorería: valores de terceros y cheques emitidos
+
+Pedido del 09/12/2026 («en tesorería agregar valores de terceros y cheques emitidos como en gestion_adm»).
+`valores_terceros.py` (`/tesoreria/valores`) y `cheques_emitidos.py` (`/tesoreria/cheques_emitidos`), portados de
+`gestion_adm`; menú 77 y 78 después del Subdiario (`sql/menu_valores_cheques_20261209.sql`: toman otro id si esos
+están ocupados; se dan a quien tiene el Subdiario). Las dos traen todo y filtran en el navegador (54 valores y unos
+360 cheques al 09/12/2026); las tarjetas de arriba son del total (el estado de situación) y llevan a la grilla con
+`?estado=` / `?aviso=`; la cuarta suma lo filtrado (`onRender`). Las columnas secundarias van al Excel con
+`.solo-excel`. Quien tiene una de las dos abre las fichas de movimiento y de orden de ingreso
+(`tesoreria_movimientos._pantallas`); Cheques Emitidos abre además la orden de pago y su PDF (`pagos.orden`).
+
+- **Valores**: de dónde vino (la orden de ingreso o, con talonario, el recibo) y a dónde fue (el depósito, el
+  rechazo), desde `c_valores_de_terceros_movimientos`. Un depositado sigue con `id_cuenta_fondos` = la cartera
+  (así lo deja Depósitos Bancarios): la pantalla muestra el banco del depósito. El estado no se cambia a mano.
+- **Control contra el libro**: el saldo de cada cartera (tipo R) contra en cartera + rechazados en ella; solo se ve si
+  no da. Con lo de AEDA no da (09/12/2026): VALORES A DEPOSTAR $ 956.141,14 contra $ 535.203,46 en cartera. La
+  diferencia ($ 420.937,68) son $ 207.059,56 de órdenes de ingreso a la cartera sin valores cargados y
+  $ 213.878,12 de dos cheques que AEDA da por depositados sin el movimiento del depósito. (El valor 184 pasó a
+  depositado con un «Pase» de AEDA y después se depositó con MOV-1781: la pantalla toma ese depósito.)
+- **Rechazo** (en la ficha de un depositado; como en gestion_adm desde el 18/11/2026): un movimiento entre cuentas
+  del banco del depósito a la cartera (o la caja), con `tesoreria_movimientos._crear_movimiento`; el depósito no se
+  toca. Con el débito del extracto elegido (los del banco, ±$ 1, desde 10 días antes del depósito, sin ítem de
+  conciliación; primero los «RECHAZ…»), se concilia en un grupo de dos con las funciones de `conciliacion.py`
+  (`_validar_extracto`, `_validar_libro`, `_grabar_grupo`) en la conciliación de esa fecha; sin una, o cerrada, queda
+  para vincular. No con fecha futura, anterior al depósito ni en un período cerrado.
+- **Anular** (Anulaciones): el depósito de un valor rechazado no se anula; el rechazo sí (si no está conciliado) y el
+  valor vuelve a depositado con la cartera de su depósito (para que, si después se anula el depósito, vuelva ahí).
+  La regla está una vez (`tesoreria_movimientos.SQL_VALORES_SIGUIERON`) para la grilla y para el POST.
+- **Cheques**: un renglón por cheque desde `c_debitos_creditos_bancarios` (el lado libro de la conciliación); en
+  gestion_adm se partía del instrumento porque la migración dejó cheques repetidos, acá no. Fecha de pago
+  `COALESCE(dc.fecha_emision, mf.fecha)` (la de la conciliación); emisión, la del pago o la extracción. El estado se
+  calcula (`cheques_emitidos.completar`): anulado (pago, extracción o renglón anulados); debitado si está en un grupo
+  de conciliación (con la fecha del débito; se avisa si el débito trae otro número) o si su fecha es anterior al corte
+  de la cuenta (`conciliacion.corte_cuenta`: lo anterior se da por conciliado); si no, pendiente. Solo consulta.
+- Test: `python tests/test_valores_cheques.py` (sin base; el docstring dice lo que se probó contra MariaDB).
+
 ## Tesorería: Panel de Control
 
 `tesoreria_panel.py` (`/tesoreria`, menú 61), portado de `gestion_adm/tesoreria_routes.index` sin débito
@@ -1945,7 +1986,7 @@ conciliaciones). Una foto de hoy, bloques uno debajo del otro:
   por pagar (aprobadas) y esperando aprobación → Emisión; comprobantes liquidados sin orden → nueva orden;
   reintegros con saldo (`reintegros_datos.listar_con_saldo`) → Órdenes de reintegros; transferencias que no
   salieron en un archivo (con cuántas no tienen CBU) → Transferencias Masivas; valores en cartera (y cuántos
-  ya vencieron y se pueden depositar) → Depósito.
+  ya vencieron y se pueden depositar) → Valores de Terceros (sin esa pantalla, Depósito).
 - **Cuentas de fondos**: saldo del libro (`v_saldos_cuentas_fondos`), saldo del extracto y diferencia, con
   enlace al subdiario de la cuenta. Mientras el libro no tenga movimientos, un aviso dice que los ceros son
   porque falta el historial (no que no haya plata): se trae con `importar_aeda_fondos.py`.

@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Cheques emitidos{% endblock %}
+
+{#
+  Tesorería › Cheques Emitidos (cheques_emitidos.py): los cheques propios que
+  salieron en pagos y extracciones, uno por renglón (lo que el banco debita de
+  a uno). Como en gestion_adm. El estado lo calcula el servidor: debitado es
+  que está conciliado contra el extracto, o que su fecha es anterior al corte
+  de la conciliación. Trae todos y filtra en el navegador; arranca en
+  «Pendiente». Las tarjetas son de TODO lo pendiente y llevan a la grilla
+  filtrada (?estado=, ?aviso=); la cuarta cuenta lo que quedó con el filtro.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Cheques emitidos</h1>
+    <p>Los cheques propios que salieron en pagos y extracciones: cuáles falta que el banco debite, cuándo, de qué cuenta y a quién se le dieron.</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if url_emitidos %}{{ ui.boton('Pagos Emitidos', 'secondary', href=url_emitidos, icono_='dinero') }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+<div class="kpi-row">
+  <a class="kpi-card {{ 'activa' if estado_inicial == 'pendiente' and not aviso_inicial }}" href="{{ url_for('cheques.lista') }}">
+    <div class="kpi-ico">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Pendientes de débito</div>
+      <div class="kpi-val monto">{{ (situacion.importe or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.n }} cheque(s){% if situacion.ultimo %}, hasta el {{ situacion.ultimo.strftime('%d/%m/%Y') }}{% endif %}</div></div>
+  </a>
+  <a class="kpi-card {{ 'activa' if aviso_inicial == 'semana' }}" href="{{ url_for('cheques.lista', estado='', aviso='semana') }}">
+    <div class="kpi-ico {{ 'warn' if situacion.semana }}">{{ ui.icono('calendario', 20) }}</div>
+    <div><div class="kpi-lbl">Se debitan en {{ dias_aviso }} días</div>
+      <div class="kpi-val monto {{ 'importe-pendiente' if situacion.semana }}">{{ (situacion.imp_semana or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.semana }} cheque(s)</div></div>
+  </a>
+  <a class="kpi-card {{ 'activa' if aviso_inicial == 'al_cobro' }}" href="{{ url_for('cheques.lista', estado='', aviso='al_cobro') }}">
+    <div class="kpi-ico {{ 'warn' if situacion.al_cobro else 'ok' }}">{{ ui.icono('alerta' if situacion.al_cobro else 'ok', 20) }}</div>
+    <div><div class="kpi-lbl">Fecha cumplida, sin débito</div>
+      <div class="kpi-val monto {{ 'importe-pendiente' if situacion.al_cobro }}">{{ (situacion.imp_al_cobro or 0) | miles }}</div>
+      <div class="kpi-sub">{{ situacion.al_cobro }} cheque(s) que ya se pueden cobrar</div></div>
+  </a>
+  <div class="kpi-card">
+    <div class="kpi-ico">{{ ui.icono('filtro', 20) }}</div>
+    <div><div class="kpi-lbl">Con el filtro puesto</div>
+      <div class="kpi-val monto" id="kpi-filtro-imp">—</div>
+      <div class="kpi-sub" id="kpi-filtro-n"></div></div>
+  </div>
+</div>
+
+{% if corte %}
+  {{ ui.aviso('La conciliación bancaria arranca el ' ~ corte.strftime('%d/%m/%Y') ~ ': un cheque con fecha de pago anterior se da por debitado (lo anterior del libro, el historial de AEDA, se da por conciliado). Desde esa fecha, un cheque está debitado cuando se concilia contra el extracto.', 'info') }}
+{% endif %}
+
+<div class="card">
+  {% call ui.barra_filtros('Número, beneficiario, pago u orden…', tam_pagina=50) %}
+    {# El estado arranca en «Pendiente» y Quitar filtro vuelve ahí; lo que pide
+       la URL (una tarjeta) se pone al cargar. #}
+    {% call ui.filtro('Estado') %}<select class="filtro" id="f-estado">
+      <option value="">Todos</option>
+      {% for k, (t, _tipo) in estados.items() %}<option value="{{ k }}" {{ 'selected' if k == 'pendiente' }}>{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta') %}<select class="filtro" id="f-cuenta">
+      <option value="">Todas</option>
+      {% for id, nombre in cuentas %}<option value="{{ id }}">{{ nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Origen') %}<select class="filtro" id="f-origen">
+      <option value="">Todos</option>
+      {% for k, t in origenes.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Aviso') %}<select class="filtro" id="f-aviso">
+      <option value="">Sin filtrar</option>
+      <option value="semana">Se debitan en {{ dias_aviso }} días</option>
+      <option value="al_cobro">Fecha cumplida, sin débito</option>
+    </select>{% endcall %}
+    {% call ui.filtro('Fecha de pago desde') %}<input type="date" class="filtro" id="f-desde">{% endcall %}
+    {% call ui.filtro('Fecha de pago hasta') %}<input type="date" class="filtro" id="f-hasta">{% endcall %}
+  {% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-cheques" data-exportar="Cheques emitidos">
+      <thead>
+        <tr>
+          <th class="col-acciones" data-no-sort>Acciones</th>
+          <th>Cheque</th>
+          <th class="solo-excel">Cuenta</th>
+          <th class="solo-excel">Tipo</th>
+          <th>Beneficiario</th>
+          <th class="solo-excel">A la orden de</th>
+          <th class="solo-excel">Comprobante</th>
+          <th>Fecha de pago</th>
+          <th class="solo-excel">Emisión</th>
+          <th class="th-right">Importe</th>
+          <th>Estado</th>
+          <th class="solo-excel">Debitado el</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in filas %}
+        {% set est = estados.get(c.estado, (c.estado, 'neutro')) %}
+        {% set comprobante = ('Orden ' ~ c.nro_orden ~ ' · pago ' ~ c.nro_pago) if c.origen == 'pago' else ('Extracción MOV-' ~ c.id_mov) %}
+        <tr class="{{ 'fila-baja' if c.estado == 'anulado' }}" data-estado="{{ c.estado }}" data-cuenta="{{ c.id_cuenta }}"
+            data-origen="{{ c.origen }}" data-aviso="{{ c.aviso }}" data-importe="{{ c.importe }}"
+            data-fecha="{{ c.fecha_cheque.isoformat() if c.fecha_cheque }}">
+          <td><div class="acciones">
+            {% if c.url %}{{ ui.accion('ver', href=c.url, titulo='Ver la orden de pago' if c.origen == 'pago' else 'Ver la extracción') }}{% endif %}
+          </div></td>
+          {# Lo secundario en un segundo renglón (la cuenta bajo el número, la
+             emisión bajo la fecha de pago, el comprobante bajo el beneficiario),
+             como en Valores de terceros; al Excel va en columnas aparte. #}
+          <td data-valor="{{ c.cheque_numero or '' }}"><span class="td-mono td-fuerte">{{ c.cheque_numero or '—' }}</span>
+            <div class="chico muted">{{ c.cuenta or '—' }}</div>
+            <div class="chico muted">
+              {%- set marcas = [tipos_cheque.get(c.tipo_cheque)] + (['cruzado'] if c.cruzado else []) + (['al portador'] if c.al_portador else []) -%}
+              {{ marcas | select | join(' · ') }}
+            </div>
+            {% if not c.id_chequera %}<span title="El número no está en ninguna chequera de la cuenta.">{{ ui.estado('sin chequera', 'warn') }}</span>{% endif %}
+          </td>
+          <td class="solo-excel">{{ c.cuenta or '' }}</td>
+          <td class="solo-excel">{{ tipos_cheque.get(c.tipo_cheque, '') }}</td>
+          <td class="td-wrap" data-valor="{{ c.quien }}">{{ c.quien or '—' }}
+            {% if c.a_la_orden and c.a_la_orden != c.quien %}<div class="chico muted">a la orden de {{ c.a_la_orden }}</div>{% endif %}
+            <div class="chico">{% if c.url %}<a href="{{ c.url }}">{{ comprobante }}</a>{% else %}<span class="muted">{{ comprobante }}</span>{% endif %}</div>
+          </td>
+          <td class="solo-excel">{{ c.a_la_orden or '' }}</td>
+          <td class="solo-excel">{{ comprobante }}</td>
+          <td data-valor="{{ c.fecha_cheque.strftime('%d/%m/%Y') if c.fecha_cheque }}">
+            {{ c.fecha_cheque.strftime('%d/%m/%Y') if c.fecha_cheque else '—' }}
+            <div class="chico muted">emitido {{ c.fecha_emision.strftime('%d/%m/%Y') if c.fecha_emision else '—' }}</div>
+            {% if c.estado == 'pendiente' and c.dias is not none %}
+              {% if c.dias > 0 %}<div>{{ ui.estado('en ' ~ c.dias ~ ' d', 'warn' if c.dias <= dias_aviso else 'info') }}</div>
+              {% elif c.dias == 0 %}<div>{{ ui.estado('hoy', 'warn') }}</div>
+              {% else %}<div title="La fecha de pago ya pasó y el débito no está conciliado: o el beneficiario todavía no lo presentó, o el banco lo debitó y falta conciliar el extracto.">{{ ui.estado('cumplida hace ' ~ (-c.dias) ~ ' d', 'danger' if -c.dias > dias_sin_cobrar else 'warn') }}</div>{% endif %}
+            {% endif %}
+          </td>
+          <td class="solo-excel">{{ c.fecha_emision.strftime('%d/%m/%Y') if c.fecha_emision }}</td>
+          <td class="td-right td-fuerte" data-num="{{ c.importe }}">{{ (c.importe or 0) | miles }}</td>
+          <td data-valor="{{ est[0] ~ (' (anterior a la conciliación)' if c.debitado_por == 'anterior' else '') ~ (' — el débito tiene otro número: ' ~ (c.concepto_debito or c.ref_debito) if c.debito_otro_numero else '') }}">
+            {{ ui.estado(est[0], est[1]) }}
+            {% if c.debitado_por == 'conciliacion' %}
+              <div class="chico muted">el {{ c.fecha_debito.strftime('%d/%m/%Y') if c.fecha_debito else '—' }}{% if c.url_conc %} · <a href="{{ c.url_conc }}">conciliación</a>{% endif %}</div>
+              {% if c.debito_otro_numero %}<div title="Débito del banco: {{ c.concepto_debito or c.ref_debito }}">{{ ui.estado('el débito tiene otro número', 'warn') }}</div>{% endif %}
+            {% elif c.debitado_por == 'anterior' %}
+              <div class="chico muted" title="Su fecha de pago es anterior al {{ c.corte.strftime('%d/%m/%Y') }}, cuando arranca la conciliación de la cuenta: lo anterior se da por conciliado.">anterior a la conciliación</div>
+            {% endif %}
+          </td>
+          <td class="solo-excel">{{ c.fecha_debito.strftime('%d/%m/%Y') if c.fecha_debito }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="12" class="no-data">Todavía no se emitieron cheques.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var fe = document.getElementById('f-estado'), fc = document.getElementById('f-cuenta'),
+      fo = document.getElementById('f-origen'), fa = document.getElementById('f-aviso'),
+      fd = document.getElementById('f-desde'), fh = document.getElementById('f-hasta');
+  // Lo que pidió la tarjeta (o el enlace) con que se llegó.
+  fe.value = {{ estado_inicial | tojson }};
+  fa.value = {{ aviso_inicial | tojson }};
+  gestion_admTable('tbl-cheques', {
+    pageSize: 50,
+    filtroExtra: function (tr) {
+      if (fe.value && tr.dataset.estado !== fe.value) return false;
+      if (fc.value && tr.dataset.cuenta !== fc.value) return false;
+      if (fo.value && tr.dataset.origen !== fo.value) return false;
+      if (fa.value && tr.dataset.aviso !== fa.value) return false;
+      if (fd.value && (!tr.dataset.fecha || tr.dataset.fecha < fd.value)) return false;
+      if (fh.value && (!tr.dataset.fecha || tr.dataset.fecha > fh.value)) return false;
+      return true;
+    },
+    onRender: function (filas) {
+      var imp = 0;
+      filas.forEach(function (tr) { imp += parseFloat(tr.dataset.importe) || 0; });
+      document.getElementById('kpi-filtro-imp').textContent = numeroAR(imp);
+      document.getElementById('kpi-filtro-n').textContent = filas.length + ' de {{ filas | length }} cheque(s)';
+    }
+  });
+});
+</script>
+{% endblock %}

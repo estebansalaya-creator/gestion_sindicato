@@ -127,6 +127,70 @@ SECCIONES = [
 
 {
  "grupo": "Movimientos",
+ "id": "tes_valores",
+ "titulo": "Valores de Terceros",
+ "url": "/tesoreria/valores",
+ "endpoints": ["valores.lista", "valores.ficha"],
+ "resumen": "La cartera de cheques, e-cheqs y pagarés recibidos: qué hay para depositar y de dónde vino cada uno.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Los valores entran con una orden de ingreso (o un recibo) a una cartera y salen con un depósito. Acá se "
+    "ven todos, con su estado, de dónde vinieron y a dónde fueron. La grilla arranca en <b>En cartera</b>: lo "
+    "que hay para depositar. Las tarjetas de arriba son de toda la cartera y llevan a la grilla filtrada: lo "
+    "que está en cartera, lo <b>vencido sin depositar</b> y lo que <b>vence en 7 días</b>. La cuarta suma lo "
+    "que quedó con el filtro puesto. El ojo abre la ficha del valor."},
+   {"tipo": "campos", "items": [
+     ("Origen / destino", "La orden de ingreso o el recibo con que entró, el depósito que lo llevó al banco y, "
+      "si el banco lo rechazó, el movimiento del rechazo."),
+     ("Ficha", "Los datos del valor y su <b>historia</b>: cada cambio de estado, con el comprobante que lo "
+      "movió y quién lo hizo."),
+     ("Aviso del libro", "Si el saldo de una cartera en el libro no es lo que suman los valores que hay en "
+      "ella (en cartera más rechazados), se avisa arriba con la diferencia."),
+   ]},
+   {"tipo": "pasos", "items": [
+     "<b>Rechazo del banco</b>: en la ficha de un valor <b>depositado</b>, elegí el débito del extracto (se "
+     "ofrecen los del banco del depósito por ese importe, sin conciliar; primero los que dicen «RECHAZO»).",
+     "La fecha (vacía: la del débito, o hoy), la cuenta a la que vuelve (la cartera de donde salió, u otra "
+     "cartera o la caja) y el motivo.",
+     "<b>Registrar rechazo</b>: sale del banco y vuelve a esa cuenta como un movimiento entre cuentas; el "
+     "valor queda «rechazado». Con el débito elegido, queda conciliado en la conciliación de ese período; si "
+     "no hay una abierta, se vincula después.",
+   ]},
+   {"tipo": "criterio", "html":
+    "El estado no se cambia a mano: depositar es de Depósitos Bancarios y anular, de Anulaciones. El depósito "
+    "no se toca al rechazar (puede llevar otros cheques). Para deshacer un rechazo, se anula su movimiento en "
+    "Anulaciones (si no está conciliado): el valor vuelve a depositado."},
+ ]},
+
+{
+ "grupo": "Movimientos",
+ "id": "tes_cheques",
+ "titulo": "Cheques Emitidos",
+ "url": "/tesoreria/cheques_emitidos",
+ "endpoints": ["cheques.lista"],
+ "resumen": "Los cheques propios que salieron en pagos y extracciones, y cuáles falta que el banco debite.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Un renglón por cheque (un pago con seis cheques diferidos son seis), con su cuenta, a quién se le dio, el "
+    "pago o la extracción de donde salió, la fecha de pago y el estado. Arranca en <b>Pendiente</b>. Las "
+    "tarjetas son de todo lo pendiente: lo que falta debitar, lo que <b>se debita en 7 días</b> y lo que tiene "
+    "la <b>fecha cumplida sin débito</b>. El ojo abre la orden de pago o la extracción."},
+   {"tipo": "campos", "items": [
+     ("Pendiente", "El banco todavía no lo debitó. Con la fecha cumplida, el beneficiario ya lo puede cobrar (o "
+      "el banco lo debitó y falta conciliar el extracto); pasados 30 días se marca en rojo."),
+     ("Debitado", "Está conciliado contra un débito del extracto (con la fecha y el enlace a la conciliación), o "
+      "su fecha de pago es anterior al arranque de la conciliación (01/11/2026): lo anterior se da por conciliado."),
+     ("Anulado", "Se anuló el pago o la extracción."),
+     ("El débito tiene otro número", "Se concilió contra un débito del banco con otro número de cheque: conviene "
+      "revisar si no se cruzaron dos cheques del mismo importe."),
+   ]},
+   {"tipo": "criterio", "html":
+    "Es solo consulta: un cheque se anula anulando el pago o la extracción (Anulaciones) y se da por debitado "
+    "conciliando el extracto."},
+ ]},
+
+{
+ "grupo": "Movimientos",
  "id": "tes_anulaciones",
  "titulo": "Anulaciones",
  "url": "/tesoreria/anulaciones",
