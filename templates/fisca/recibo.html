@@ -141,10 +141,30 @@
   <div class="card-body">
     <div class="datos">
       {{ dato('Cuenta', (o.cuenta or '—') ~ ((' — ' ~ o.numero_de_cuenta) if o.numero_de_cuenta else '')) }}
+      {{ dato('Medio', {'C': 'Efectivo', 'R': 'Cheques de terceros'}.get(o.tipo_de_cuenta, 'Depósito o transferencia')) }}
       {{ dato('Fecha', o.fecha.strftime('%d/%m/%Y')) }}
     </div>
     <p class="td-muted chico">{{ o.observaciones or '' }}</p>
   </div>
+  {% if o.valores %}
+  <div class="data-table-wrap">
+    <table class="data-table compacta" data-exportar="Cheques del recibo {{ o.numero }}">
+      <thead><tr><th>Número</th><th>Banco</th><th>Librador</th><th>Vencimiento</th><th>Estado</th><th class="th-right">Importe</th></tr></thead>
+      <tbody>
+        {% for v in o.valores %}
+        <tr>
+          <td class="td-mono">{{ v.nro_cheque }}</td>
+          <td>{{ v.banco or '—' }}</td>
+          <td>{{ v.razon_social_librador or v.cuit_librador or '—' }}</td>
+          <td>{{ v.fecha_vencimiento.strftime('%d/%m/%Y') if v.fecha_vencimiento else '—' }}</td>
+          <td>{{ v.estado | replace('_', ' ') | capitalize }}</td>
+          <td class="td-right" data-num="{{ v.importe }}">{{ v.importe | miles }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </div>
 {% endif %}
 

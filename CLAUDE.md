@@ -213,7 +213,8 @@ repetiría en la URL lo que dice el dominio.
 /fiscalizacion/fiscalizadores  ABM, ?edit=ID, ?nuevo=1; POST accion=guardar|borrar|baja|reactivar
 /fiscalizacion/recibos       acreditaciones de una cuenta: ?cuenta, ?desde, ?hasta; /emitir/<id_extracto> (?cuit=,
                              ?acuerdo= como recibo de fiscalización);
-                             /emitir_lote POST; /<id_orden> recibo, /<id_orden>/pdf; /relacion POST, /relacion/<id>/baja POST;
+                             /emitir_lote POST; /manual GET/POST (?cuit=, ?volver=: en efectivo o cheque);
+                             /<id_orden> recibo, /<id_orden>/pdf; /relacion POST, /relacion/<id>/baja POST;
                              /asociar POST (de quién es un pago), /afiliado/<id>/baja POST
 /beneficios/ymca/adheridos   nómina (?edit=ID, ?cuil=&desde= alta precargada); POST accion=guardar|baja|borrar
 /beneficios/ymca/recibos     transferencias de afiliados: ?cuenta, ?desde, ?hasta; /emitir/<id_extracto>, /emitir_lote POST
@@ -1052,6 +1053,16 @@ relaciona con su empleador por el CUIT. Para probar sin bajar los archivos del b
 - **Cuota social sin pagador** (pedido del 18/11/2026, `cuotas_sociales`): una acreditación sin pagador identificado
   cuyo importe es de la cuota social (la misma regla, `es_cuota_social`) no se sugiere como cuota sindical: queda «Otro ingreso» con la nota (se puede
   emitir igual de a uno).
+- **Recibo en efectivo o cheque** (pedido del 11/12/2026, `emitir_manual` + `/fiscalizacion/recibos/manual`,
+  `fisca/recibo_manual.html`): la cuota sindical pagada en el sindicato, sin acreditación del banco. El mismo recibo
+  (clase `cuota_sindical`, talonario X 0001, un renglón por período con el CUIT, aplicado a su cuota, libro de
+  fondos) con origen `manual`, la fecha que se elige y la cuenta: la **caja** (efectivo) o una **cartera** (cheques,
+  `TIPOS_CUENTA_MANUAL`). Con cartera los cheques se cargan en la pantalla (los campos `v_*` de la orden de ingreso,
+  leídos con `tesoreria_movimientos._leer_orden`), suman lo mismo que los períodos y quedan en
+  `c_valores_de_terceros` «en_cartera» con su movimiento (`id_ingreso`); sin CUIT del librador, el del empleador. El
+  recibo y su PDF muestran el medio y los cheques (`leer_recibo` → `valores`). Botón en Emisión de Recibos y en el
+  estado de cuenta del empleador. Un empleador con acuerdo de pago tiene el aviso: la cuota del acuerdo se cobra
+  desde el acuerdo. No se concilia (no hay extracto); se anula en Tesorería → Anulaciones.
 - **Lote**: solo lo «sin recibo» con empleador seguro (mismo CUIT o relacionado), con los períodos que muestra la
   grilla; el servidor lo vuelve a calcular y cada recibo va en su transacción (hasta 500).
 - **Pendiente**: intereses por mora; mandar el recibo por mail.

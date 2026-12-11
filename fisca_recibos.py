@@ -942,6 +942,116 @@ def emitir(cur, id_extracto: int, cuit_emp: str, renglones: list[tuple[str, Deci
 
 
 # =============================================================================
+# Recibo en efectivo o cheque (sin acreditación del banco)
+# =============================================================================
+#
+# Pedido del 11/12/2026: la cuota sindical que el empleador paga en la ventanilla,
+# en efectivo o con cheques. Es el mismo recibo (talonario de cuota sindical,
+# un renglón por período, aplicado a la cuota, libro de fondos) pero sin el
+# renglón del extracto: la plata entra a la caja o, si son cheques, a una
+# cartera, con los valores de terceros que la respaldan (como la orden de
+# ingreso de Tesorería). Lo que entró por el banco sale de su acreditación.
+
+#: Caja (efectivo) o cartera (cheques de terceros).
+TIPOS_CUENTA_MANUAL = {"C": "Efectivo", "R": "Cheques"}
+
+
+def cuentas_manual(cur) -> list[dict]:
+    cur.execute(f"""SELECT id, nombre, tipo_de_cuenta, predeterminada FROM c_cuentas_de_fondos
+                     WHERE habilitada = 1 AND tipo_de_cuenta IN ({','.join(['%s'] * len(TIPOS_CUENTA_MANUAL))})
+                     ORDER BY tipo_de_cuenta, predeterminada DESC, nombre""", list(TIPOS_CUENTA_MANUAL))
+    out = list(cur.fetchall())
+    for c in out:
+        c["medio"] = TIPOS_CUENTA_MANUAL[c["tipo_de_cuenta"]]
+        c["texto"] = f"{c['nombre']} · {'Caja, efectivo' if c['tipo_de_cuenta'] == 'C' else 'Cartera, cheques'}"
+    return out
+
+
+def emitir_manual(cur, cuit_emp: str, renglones: list[tuple[str, Decimal]], uid, *, fecha: datetime.date,
+                  id_cuenta: int, valores: list[dict], observaciones: str | None = None, fecha_valida=None) -> dict:
+    """El recibo de cuota sindical cobrado en efectivo (caja) o con cheques
+    (cartera + sus valores de terceros). Con el cursor de una transacción."""
+    cuit_emp = digitos(cuit_emp)
+    cur.execute("SELECT id, razon_social FROM p_empresas WHERE CUIT = %s", (int(cuit_emp) if cuit_emp else 0,))
+    empresa = cur.fetchone()
+    if not empresa:
+        raise ErrorRecibo(f"El CUIT {cuit_emp or '—'} no está en Empleadores.")
+    cur.execute("SELECT id, nombre, tipo_de_cuenta, habilitada FROM c_cuentas_de_fondos WHERE id = %s", (id_cuenta or 0,))
+    cta = cur.fetchone()
+    if not cta or not cta["habilitada"] or cta["tipo_de_cuenta"] not in TIPOS_CUENTA_MANUAL:
+        raise ErrorRecibo("Elegí la caja (efectivo) o una cartera (cheques) habilitada.")
+    if not fecha:
+        raise ErrorRecibo("Falta la fecha del cobro.")
+    hoy = datetime.date.today().strftime("%Y%m")
+    if not renglones:
+        raise ErrorRecibo("Cargá al menos un período.")
+    for p, imp in renglones:
+        if not p:
+            raise ErrorRecibo("Hay un período que no es válido.")
+        if p > hoy:
+            raise ErrorRecibo(f"El período {periodo_txt(p)} todavía no empezó.")
+        if imp <= 0:
+            raise ErrorRecibo("Hay un importe en cero.")
+    if len({p for p, _ in renglones}) != len(renglones):
+        raise ErrorRecibo("Hay un período repetido.")
+    total = sum((_d(imp) for _, imp in renglones), Decimal("0"))
+    cartera = cta["tipo_de_cuenta"] == "R"
+    if cartera:
+        if not valores:
+            raise ErrorRecibo(f"«{cta['nombre']}» es una cartera: cargá los cheques que entran.")
+        suma = sum((_d(v["importe"]) for v in valores), Decimal("0"))
+        if abs(suma - total) >= CENT:
+            raise ErrorRecibo(f"Los cheques suman {pesos(suma)} y los períodos {pesos(total)}: tienen que dar lo mismo.")
+    elif valores:
+        raise ErrorRecibo("Los cheques entran a una cartera, no a la caja: elegí la cartera.")
+    if fecha_valida:
+        error = fecha_valida(cur, fecha)
+        if error:
+            raise ErrorRecibo(error)
+    motivo = id_motivo_cuota(cur)
+    razon = (empresa["razon_social"] or "").strip()
+
+    talon = RT.reservar(cur, "cuota_sindical")
+    nro_orden = proximo_numero(cur, "ingreso_ordenes", fecha)
+    medio = TIPOS_CUENTA_MANUAL[cta["tipo_de_cuenta"]].lower()
+    obs = " · ".join(x for x in (
+        f"Recibo de cuota sindical cobrado en {medio} ({cta['nombre']})",
+        (f"cheque{'s' if len(valores) > 1 else ''} " + ", ".join(v["nro_cheque"] for v in valores)) if valores else None,
+        observaciones) if x)[:2000]
+    cur.execute("""INSERT INTO ingreso_ordenes (nro_orden, id_talonario, nro_recibo, clase, anio, fecha, estado, id_cuenta,
+                                                importe_total, moneda, origen, observaciones, id_usuario_creacion)
+                   VALUES (%s, %s, %s, 'cuota_sindical', %s, %s, 'confirmado', %s, %s, 'ARS', 'manual', %s, %s)""",
+                (nro_orden, talon["id"], talon["nro"], fecha.year, fecha, cta["id"], total, obs, uid))
+    id_orden = cur.lastrowid
+    ids_detalle = []
+    for p, imp in sorted(renglones):
+        cur.execute("""INSERT INTO ingreso_ordenes_detalle (id_orden, tipo, id_motivo_ingreso, descripcion, importe,
+                                                            moneda, periodo, cuit)
+                       VALUES (%s, 'ingreso', %s, %s, %s, 'ARS', %s, %s)""",
+                    (id_orden, motivo, f"CUOTA SINDICAL {periodo_txt(p)} · {razon} (CUIT {cuit_emp})"[:200],
+                     imp, p, cuit_emp))
+        ids_detalle.append(cur.lastrowid)
+    fa.aplicar_automatico(cur, cuits=[cuit_emp], ids_detalle=ids_detalle, origen_periodo="recibo", id_usuario=uid)
+    cur.execute("INSERT INTO ingreso_ordenes_cuentas (id_orden, id_cuenta_fondos, importe) VALUES (%s, %s, %s)",
+                (id_orden, cta["id"], total))
+    for v in valores:
+        cur.execute("""INSERT INTO c_valores_de_terceros
+                           (tipo_valor, nro_cheque, codigo_banco, cuit_librador, razon_social_librador,
+                            fecha_emision, fecha_vencimiento, importe, estado, id_cuenta_fondos, id_usuario_carga)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'en_cartera', %s, %s)""",
+                    (v["tipo_valor"], v["nro_cheque"], v["codigo_banco"], v["cuit_librador"] or cuit_emp,
+                     v["razon_social_librador"] or (razon if not v["cuit_librador"] or v["cuit_librador"] == cuit_emp else None),
+                     v["fecha_emision"], v["fecha_vencimiento"], v["importe"], cta["id"], uid))
+        cur.execute("""INSERT INTO c_valores_de_terceros_movimientos
+                           (id_valor, estado_anterior, estado_nuevo, motivo, id_ingreso, id_usuario)
+                       VALUES (%s, NULL, 'en_cartera', %s, %s, %s)""",
+                    (cur.lastrowid, f"Recibo {talon['texto']}", id_orden, uid))
+    mf.registrar_ingreso(cur, id_orden)
+    return {"id_orden": id_orden, "nro": talon["texto"], "nro_orden": nro_orden, "razon": razon, "total": total,
+            "medio": medio, "cheques": len(valores)}
+
+
+# =============================================================================
 # Pantallas
 # =============================================================================
 
@@ -1224,6 +1334,85 @@ def emitir_uno(id_extracto):
                                           hasta=request.values.get("hasta") or None))
 
 
+@fisca_rec_bp.route("/recibos/manual", methods=["GET", "POST"])
+def emitir_manual_pantalla():
+    """El recibo de cuota sindical cobrado en efectivo o con cheques, sin
+    acreditación del banco (emitir_manual): el empleador (?cuit=), la fecha, la
+    caja o la cartera (con los cheques) y los períodos que paga."""
+    salida = _guardia()
+    if salida:
+        return salida
+    from tesoreria_movimientos import TIPOS_VALOR, _leer_orden
+    errores: list[str] = []
+    f = request.form
+    post = request.method == "POST"
+    hoy = datetime.date.today()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            faltan = falta_esquema(cur)
+            if faltan:
+                _aviso_esquema(faltan)
+                return redirect(url_for("fisca_rec.lista"))
+            cuentas = cuentas_manual(cur)
+            cur.execute("SELECT codigo, nombre FROM c_codigo_de_banco ORDER BY codigo")
+            bancos = cur.fetchall()
+            elegido = digitos(request.values.get("cuit"))
+            emp_todas = empresas(cur)
+            razon = emp_todas.get(elegido)
+            if elegido and not razon:
+                errores.append(f"El CUIT {elegido} no está en Empleadores.")
+            saldos = saldos_de(cur, [elegido]).get(elegido, {}) if razon else {}
+            sin_liq = cobrado_sin_liquidar(cur, elegido) if razon else {}
+            acuerdos = FRA.acuerdos_cobrables(cur, elegido) if razon else []
+    por_id = {c["id"]: c for c in cuentas}
+    fecha = _fecha(f.get("fecha")) if post else hoy
+    id_cuenta = f.get("id_cuenta", type=int) if post else next(
+        (c["id"] for c in cuentas if c["tipo_de_cuenta"] == "C"), cuentas[0]["id"] if cuentas else None)
+    obs = " ".join((f.get("observaciones") or "").split())[:250] if post else ""
+    renglones: list[tuple[str, Decimal]] = []
+    valores: list[dict] = []
+    if post:
+        renglones, errores_r = leer_renglones(f)
+        o, errores_v = _leer_orden(f)
+        valores = o["valores"]
+        cta = por_id.get(id_cuenta)
+        if cta and cta["tipo_de_cuenta"] == "R":
+            errores_v = [x for x in errores_v if x.startswith("Valor")]
+        else:
+            valores, errores_v = [], []
+        errores += errores_r + errores_v
+        if not razon:
+            errores.append("Elegí el empleador.")
+        if not errores:
+            conn = get_connection()
+            try:
+                conn.begin()
+                with conn.cursor() as cur:
+                    r = emitir_manual(cur, elegido, renglones, _uid(), fecha=fecha, id_cuenta=id_cuenta,
+                                      valores=valores, observaciones=obs or None, fecha_valida=_fecha_valida)
+                conn.commit()
+            except ERRORES as ex:
+                conn.rollback()
+                errores.append(str(ex))
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+            if not errores:
+                flash(f"Recibo {r['nro']} emitido a {r['razon']} por {pesos(r['total'])}, cobrado en {r['medio']}"
+                      + (f" ({r['cheques']} cheque{'s' if r['cheques'] > 1 else ''} en cartera)." if r["cheques"] else "."))
+                return redirect(url_for("fisca_rec.recibo", id_orden=r["id_orden"]))
+    periodos = sorted(set(saldos) | set(sin_liq), reverse=True)
+    return render_template("fisca/recibo_manual.html", errores=errores, cuentas=cuentas, bancos=bancos,
+                           tipos_valor=TIPOS_VALOR, elegido=elegido, razon=razon, saldos=saldos, sin_liq=sin_liq,
+                           periodos=periodos, renglones=renglones, valores=valores, fecha=fecha or hoy,
+                           id_cuenta=id_cuenta, obs=obs, acuerdos=acuerdos, periodo_mes=periodo_anterior(hoy),
+                           hoy=hoy, mes_max=hoy.strftime("%Y-%m"),
+                           volver=request.values.get("volver") if re.match(r"^/(?![/\\])", request.values.get("volver") or "")
+                           else url_for("fisca_rec.lista"))
+
+
 def _recordar(cur, pagador, cuit_emp, nro, uid) -> None:
     if len(pagador) == 11 and pagador != cuit_emp:
         cur.execute("""INSERT INTO fisca_cuit_relacionado (cuit_pagador, cuit_empleador, observaciones, id_usuario)
@@ -1351,6 +1540,15 @@ def leer_recibo(cur, id_orden) -> dict | None:
                          FROM fisca_acuerdo_imputacion i JOIN fisca_acuerdo_cuota c ON c.id = i.id_cuota
                         WHERE i.id_orden = %s ORDER BY c.nro_cuota""", (id_orden,))
         o["imputaciones"] = cur.fetchall()
+    # Cobrado con cheques (recibo en efectivo o cheque): los valores que entraron a la cartera.
+    cur.execute("""SELECT v.tipo_valor, v.nro_cheque, v.cuit_librador, v.razon_social_librador, v.fecha_vencimiento,
+                          v.importe, v.estado, b.nombre AS banco
+                     FROM c_valores_de_terceros_movimientos m
+                     JOIN c_valores_de_terceros v ON v.id = m.id_valor
+                     LEFT JOIN c_codigo_de_banco b ON b.codigo = v.codigo_banco
+                    WHERE m.id_ingreso = %s AND m.estado_anterior IS NULL
+                    ORDER BY v.fecha_vencimiento, v.id""", (id_orden,))
+    o["valores"] = cur.fetchall()
     o["capital"] = sum((_d(d["importe"]) for d in o["detalle"] if not d["es_interes"]), Decimal("0"))
     o["interes"] = sum((_d(d["importe"]) for d in o["detalle"] if d["es_interes"]), Decimal("0"))
     return o
@@ -1438,10 +1636,17 @@ def _pie_pdf(doc, o, cuit_receptor) -> None:
                 ("Concepto del banco", P._txt(e.get("concepto"))),
                 ("Pagó", P._cuit(e.get("cuit")) if digitos(e.get("cuit")) and digitos(e.get("cuit")) != cuit_receptor else "")]
     else:
-        pago = [("Medio", "Efectivo" if o.get("tipo_de_cuenta") == "C" else "Depósito o transferencia bancaria"),
+        medio = {"C": "Efectivo", "R": "Cheques de terceros"}.get(o.get("tipo_de_cuenta"), "Depósito o transferencia bancaria")
+        pago = [("Medio", medio),
                 ("Cuenta", P._txt(o.get("cuenta")) + (f" N° {P._txt(o['numero_de_cuenta'])}" if o.get("numero_de_cuenta") else "")),
                 ("Fecha", P._fecha(o["fecha"]))]
     doc.datos("FORMA DE PAGO", pago)
+    if o.get("valores"):
+        doc.tabla("CHEQUES", ["Número", "Banco", "Librador", "Vencimiento", "Importe"],
+                  [[escape(v["nro_cheque"] or ""), escape(v["banco"] or "—"),
+                    (escape(v["razon_social_librador"]) if v["razon_social_librador"] else P._cuit(v["cuit_librador"]) or "—"),
+                    P._fecha(v["fecha_vencimiento"]), P._pesos(v["importe"])] for v in o["valores"]],
+                  [2.5, 4.0, 5.0, 2.5, 2.5], derecha=(4,))
     doc.story.append(Spacer(1, 1.8 * cm))
     f = Table([[""], [doc.P("Firma y aclaración", alignment=1)]], colWidths=[6 * cm], rowHeights=[1.2 * cm, None],
               hAlign="RIGHT")

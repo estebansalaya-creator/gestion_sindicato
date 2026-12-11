@@ -288,6 +288,34 @@ SECCIONES = [
     "AP-…»: el recibo va al acuerdo (ver «Acuerdos de Pago») y no entra en el lote como cuota. Un "
     "recibo se anula en Tesorería → Anulaciones; la acreditación vuelve a quedar sin recibo."},
  ]},
+{
+ "grupo": "Cobros",
+ "id": "fis_recibo_manual",
+ "titulo": "Recibo en efectivo o cheque",
+ "url": "/fiscalizacion/recibos",
+ "endpoints": ["fisca_rec.emitir_manual_pantalla"],
+ "resumen": "La cuota sindical que el empleador paga en el sindicato, en efectivo o con cheques, sin pasar por el banco.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Se abre con <b>Recibo en efectivo o cheque</b> en Emisión de Recibos o en el estado de cuenta del "
+    "empleador. Es el mismo recibo de cuota sindical (talonario X 0001, un renglón por período, cancela la "
+    "cuota de cada período en la cuenta corriente) pero sin acreditación del extracto."},
+   {"tipo": "pasos", "items": [
+     "Se escribe el <b>CUIT del empleador</b> y <b>Usar este empleador</b>: aparece lo que debe por período.",
+     "En «Lo que debe» se escribe el importe que trae y se tildan los períodos (cada uno toma su saldo, en el "
+     "orden en que se tildan), o se cargan a mano en «Períodos que se pagan».",
+     "Se elige la fecha y <b>cómo pagó</b>: la caja (efectivo) o una cartera (cheques). Con cheques se carga "
+     "cada uno (número, banco, librador, vencimiento, importe): tienen que sumar lo mismo que los períodos.",
+     "<b>Emitir el recibo</b>: queda el ingreso en la caja o la cartera y el PDF con la forma de pago.",
+   ]},
+   {"tipo": "criterio", "html":
+    "Los cheques quedan <b>en cartera</b> (Tesorería → Valores de Terceros) y se depositan desde Tesorería "
+    "con un depósito. Sin CUIT del librador se toma el del empleador."},
+   {"tipo": "aviso", "html":
+    "Lo que entró por el banco (transferencia o depósito) se emite desde su acreditación en Emisión de "
+    "Recibos, para que quede conciliado. Si lo que paga es una cuota de un acuerdo de pago, el recibo es de "
+    "fiscalización y se emite con «Cobrar» en el acuerdo. Se anula en Tesorería → Anulaciones."},
+ ]},
 
 # ── Fiscalización ───────────────────────────────────────────────────────────
 {
