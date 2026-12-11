@@ -86,6 +86,7 @@ gestion_sindicato/
   comprobantes_datos.py   capa de datos: validación, comprobante + expediente + liquidación, mesa
   comprobantes_auditoria.py  Auditoría de Comprobantes: aprobar (cierra la liquidación), imputar, rechazar
   mis_comprobantes.py     Comprobantes ARCA: importa el export de Mis Comprobantes y lo cruza
+  agente_arca.py          Agente ARCA: las PCs que bajan Mis Comprobantes del portal (pantalla, pedidos y su API)
   mesa.py                 mesa de entradas: bandeja, expediente, movimientos, anulación, PDF
   tesoreria.py            tablas de tesorería: cuentas de fondos y chequeras, bancos BCRA, conceptos, motivos
   tesoreria_movimientos.py  subdiario, movimientos entre cuentas, depósitos, extracciones, órdenes de ingreso, anulaciones
@@ -283,6 +284,8 @@ repetiría en la URL lo que dice el dominio.
 /comprobantes/carga     carga de comprobantes; ?manual=1, ?mis=<id>; POST accion=leer|guardar
 /comprobantes/<id>/pdf  el PDF de un comprobante; /tmp/<ficha> el subido sin guardar
 /comprobantes/arca      Comprobantes ARCA (Mis Comprobantes): importar y cruzar; /<id>/ignorar
+/agente-arca            Agente ARCA (Administrador): PCs, tokens, pedidos; /nueva, /<id>/revocar, /destrabar, /pedir
+                        POST; /pedido/<id>/log; /api/hola|tomar|login|subir|fallo POST (el agente, con token)
 /comprobantes/auditoria  bandeja de liquidaciones abiertas, ?id_proveedor=; /aprobar POST (id[], forzar);
                         /<id_liq>/imputacion POST (rubro, concepto[], importe[], aprobar, forzar);
                         /<id_liq>/rechazar POST; /verificar/<id_comprobante> POST; /imputacion/<id_prov> (JSON)
@@ -447,6 +450,9 @@ SIND_AEDA_SERVER  SIND_AEDA_USER  SIND_AEDA_PASS  [SIND_AEDA_DRIVER]   origen AE
 [SIND_TESSERACT_CMD]                              OCR de PDF escaneados (opcional)
 [SIND_CONTABLE_HOST  _PORT  _USER  _PASS  _DB]    contable en Railway, solo lectura (contable_oseda.py)
 [SIND_OSEDA_AEDA_USER  SIND_OSEDA_AEDA_PASS]      atributo AEDA en OSEDA, mismo servidor (usuario sind_oseda)
+[SIND_ARCA_MC_USER  SIND_ARCA_MC_PASS]            la clave fiscal de Mis Comprobantes (la misma que ARCA_MC_* de
+                                                  OSEDA) que el agente ARCA les da a las PCs; [SIND_ARCA_MC_CUIT_REP]
+                                                  (por defecto 30657937270), [SIND_ARCA_MC_DIAS] (7)
 [SIND_URL_PUBLICA]                                https://aeda.seggestion.com.ar: arma el enlace de las empresas
                                                   y el de «no recibir más» de las campañas
 SIND_FERNET_KEY                                   cifra las contraseñas del correo saliente: la MISMA en el .env
@@ -1634,8 +1640,19 @@ carga del comprobante (f_comprobantes_arca)
   la liquidación abierta. No se borra nada.
 - **Comprobantes ARCA**: el export del portal (Mis Comprobantes → Recibidos → Exportar CSV, el .zip
   tal cual). Reimportar no duplica (`uq_mis_comp`). Pendiente = sin expediente; descartado = no
-  corresponde cargarlo (se puede restaurar). La descarga automática del portal no se trajo: con
-  requests ARCA devuelve 403 (pide un token que arma el JavaScript del portal).
+  corresponde cargarlo (se puede restaurar). La descarga automática la hace el agente ARCA (abajo).
+- **Agente ARCA** (pedido del 11/12/2026; `agente_arca.py`, `sql/agente_arca_20261211.sql`, menú «Agente ARCA» en
+  Administración del Sistema, rol Administrador): Mis Comprobantes se baja solo. ARCA rechaza la clave fiscal desde
+  Railway, así que lo baja una PC de administrador con el agente de gestion_adm (`C:\web\agente_arca_pc`, el mismo
+  .exe instalado con `instalar.ps1 -Perfil aeda`: carpeta `AgenteARCA-AEDA`, tarea «Agente ARCA AEDA», puerta local
+  47613). La API es la de gestion_adm (`/agente-arca/api/hola|tomar|login|subir|fallo`, token por PC, sólo el hash en
+  `arca_agentes`); le da a la PC la clave (`SIND_ARCA_MC_USER` / `_PASS`, la misma de OSEDA) y la representada AEDA
+  30-65793727-0, y lo que sube entra por `mis_comprobantes.parsear_export` + `_guardar_registros`. Pedidos en
+  `arca_agente_pedidos` (uno abierto a la vez; con el log de la PC): «Descargar ahora» en Comprobantes ARCA y uno
+  automático por día desde las 07:30 (OSEDA a las 07:00), los últimos 7 días. **Un rechazo de la clave y se deja de
+  intentar** (`arca_credencial_estado`, «destrabar» en la pantalla) y, con `SIND_CONTABLE_*`, tampoco si OSEDA viene
+  de un rechazo (`proc_credencial_estado` de contable, sólo lectura): ARCA bloquea a los tres sumando las dos apps, y
+  OSEDA no ve los de acá. Probado de punta a punta en la base local con el job reemplazado (sin entrar a ARCA).
 - **Historia desde AEDA**: `importar_aeda_mis_comprobantes.py` trae `aeda.dbo.adm_comprobafip` (la copia de
   Mis Comprobantes que guarda AEDA, desde 09/2023) a `f_mis_comprobantes` con `nombre_archivo` =
   «[AEDA adm_comprobafip]». Una clave repetida en AEDA entra una vez (la que tiene CAE). Lo que vino del

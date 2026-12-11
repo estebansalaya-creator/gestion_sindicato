@@ -243,4 +243,36 @@ SECCIONES = [
     "referencia para armar una pantalla nueva; para operar el sistema no hace falta."},
  ]},
 
+{
+ "grupo": "Organización",
+ "id": "adm_agente_arca",
+ "titulo": "Agente ARCA",
+ "url": "/agente-arca",
+ "endpoints": ["agente_arca.index"],
+ "resumen": "Las PCs que bajan Mis Comprobantes del portal de ARCA para Comprobantes ARCA.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "ARCA no acepta la clave fiscal desde el servidor. Una PC de administrador con el <b>agente ARCA</b> "
+    "(el mismo programa que usa OSEDA, instalado para el sindicato) pregunta cada dos minutos si hay que "
+    "bajar; la primera que encuentra el pedido entra al portal, elige como representada a la Asociación "
+    "Empleados de Despachantes de Aduana y sube lo bajado a Comprobantes ARCA. Una vez por día, desde las "
+    "07:30, se pide solo; «Descargar ahora» lo pide en el momento."},
+   {"tipo": "pasos", "items": [
+     "<b>Generar token</b> con el nombre de la PC. Se muestra una sola vez: copiarlo.",
+     "En esa PC, en la carpeta AgenteARCA: <code>powershell -ExecutionPolicy Bypass -File instalar.ps1 "
+     "-Perfil aeda</code>, y pegar el token.",
+     "A los pocos minutos la PC figura <b>En línea</b>.",
+   ]},
+   {"tipo": "campos", "items": [
+     ("Revocar", "La PC deja de poder pedir la clave y subir archivos."),
+     ("Sin administrador", "Quien generó el token ya no tiene el rol Administrador: el token no sirve."),
+     ("Ya la verifiqué: destrabar", "Después de un rechazo de la clave fiscal no se vuelve a intentar hasta "
+      "verificarla entrando a mano al portal."),
+     ("Log", "Lo que hizo la PC en cada descarga."),
+   ]},
+   {"tipo": "aviso", "html":
+    "La clave fiscal es la misma de OSEDA y ARCA la bloquea a los tres rechazos, sumando las dos. Por eso "
+    "acá alcanza un rechazo para dejar de intentar."},
+ ]},
+
 ]

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
+{% import "comprobantes/_agente_arca.html" as agente %}
 {% block title %}Comprobantes ARCA{% endblock %}
 
 {#
@@ -19,8 +20,10 @@
   <div>
     <h1>Comprobantes ARCA</h1>
     <p>Comprobantes recibidos informados por ARCA y su estado en el sistema.</p>
+    {% if ultimo_pedido %}<p>{{ agente.ultima(ultimo_pedido) }}</p>{% endif %}
   </div>
   <div class="page-header-acciones">
+    {% if hay_agente %}{{ agente.boton_descargar(url_for('agente_arca.pedir'), puerto_agente) }}{% endif %}
     {{ ui.boton('Importar', 'secondary', icono_='descargar', onclick='toggleImportar()') }}
     {% if puede_cargar %}{{ ui.boton('Carga de comprobantes', 'secondary', href=url_for('comprobantes.carga'), icono_='subir') }}{% endif %}
   </div>
@@ -49,7 +52,8 @@
       </div>
       <div class="campo" style="--span:12;">
         <small class="campo-ayuda">
-          En el portal de ARCA, con la clave fiscal del sindicato: <strong>Mis Comprobantes → Recibidos</strong>, elegí el
+          Lo baja solo, todos los días, una PC con el agente ARCA (<strong>Descargar ahora</strong> lo pide en el momento).
+          A mano: en el portal de ARCA, con la clave fiscal del sindicato: <strong>Mis Comprobantes → Recibidos</strong>, elegí el
           período, <strong>Buscar</strong> y exportá. Subí el archivo tal como baja: se acepta el <strong>.zip</strong> sin
           descomprimir. Volver a importar un período no duplica nada: actualiza lo que cambió y agrega lo nuevo.
         </small>

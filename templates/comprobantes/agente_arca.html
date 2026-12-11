@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% import "comprobantes/_agente_arca.html" as agente %}
+{% block title %}Agente ARCA{% endblock %}
+
+{#
+  Las PCs con el agente ARCA del sindicato (agente_arca.py), la de gestion_adm (arca/agente_arca.html)
+  con los estilos de acá: estado de la clave y del último pedido, alta de una PC (el token se ve una
+  vez), las PCs y los últimos pedidos con su log.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Agente ARCA</h1>
+    <p>PCs de administradores que bajan Mis Comprobantes del sindicato desde su propia conexión: ARCA rechaza la clave fiscal desde el servidor.</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Comprobantes ARCA', 'secondary', href=url_for('mis_comp.listado')) }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+{% if not esquema %}
+  {{ ui.aviso('Faltan las tablas del agente: correr sql/agente_arca_20261211.sql en la base (como root).', 'danger') }}
+{% else %}
+
+{% if token_nuevo %}
+<div class="card">
+  {{ ui.card_head('Token de «' ~ token_nuevo.nombre ~ '»', nota='Se muestra una sola vez') }}
+  <div class="card-body">
+    <p class="nota">Copialo ahora: el instalador de esa PC lo pide. No se guarda; si se pierde, se revoca esta PC y se genera otro.</p>
+    <div class="campos">
+      <div class="campo" style="--span:12;">
+        <label>Dirección de la aplicación</label>
+        <input type="text" class="mono" readonly value="{{ url_base }}" onclick="this.select()">
+      </div>
+      <div class="campo" style="--span:12;">
+        <label for="tok">Token</label>
+        <input type="text" id="tok" class="mono" readonly value="{{ token_nuevo.token }}" onclick="this.select()">
+      </div>
+      <div class="campo" style="--span:12;">
+        <label>En la PC, en la carpeta AgenteARCA (PowerShell)</label>
+        <input type="text" class="mono" readonly onclick="this.select()"
+               value="powershell -ExecutionPolicy Bypass -File instalar.ps1 -Perfil aeda -Url {{ url_base }}">
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="columnas-2">
+  <div class="card">
+    {{ ui.card_head('Estado') }}
+    <div class="card-body">
+      {% if faltan %}
+        {{ ui.aviso('Faltan ' ~ faltan|join(', ') ~ ' en las variables del servicio web (la misma clave fiscal que ARCA_MC_USER / ARCA_MC_PASS de OSEDA): sin eso ninguna PC puede bajar nada.', 'danger') }}
+      {% endif %}
+      {% if estado.bloqueado %}
+        {{ ui.aviso('ARCA rechazó la clave fiscal (' ~ (estado.fallo_motivo or 's/d') ~ '). Las PCs no la vuelven a intentar hasta que la verifiques entrando a mano al portal y la destrabes acá. Es la misma clave de OSEDA: ARCA la bloquea a los tres rechazos sumando las dos.', 'danger') }}
+        <form method="post" action="{{ url_for('agente_arca.destrabar') }}" style="margin:8px 0 14px;">
+          {{ ui.boton('Ya la verifiqué: destrabar', 'secondary', submit=True, chico=True) }}
+        </form>
+      {% endif %}
+      {% if estado.bloqueado_oseda %}
+        {{ ui.aviso('En OSEDA la misma clave viene de ser rechazada (' ~ (estado.oseda_motivo or 's/d') ~ '): acá no se intenta hasta que la destraben en el Agente ARCA de OSEDA.', 'warning') }}
+      {% endif %}
+      <div class="datos">
+        <div class="dato"><div class="dato-lbl">Representada</div>
+          <div class="dato-val mono">{{ cuit_rep[:2] }}-{{ cuit_rep[2:10] }}-{{ cuit_rep[10:] }}</div>
+          <div class="chico muted">Asociación Empleados de Despachantes de Aduana</div></div>
+        <div class="dato"><div class="dato-lbl">Último pedido</div>
+          <div class="dato-val">
+            {% set p = pedidos[0] if pedidos else none %}
+            {% if p %}{{ p.pedido_en.strftime('%d/%m/%Y %H:%M') }}
+              {{ ui.estado({'ok': 'OK', 'error': 'Error', 'tomada': 'Descargando', 'pendiente': 'Esperando PC'}[p.estado],
+                           {'ok': 'ok', 'error': 'danger', 'tomada': 'proceso', 'pendiente': 'warn'}[p.estado]) }}
+            {% else %}—{% endif %}</div>
+          {% if p %}<div class="chico muted">{{ p.resumen or p.error or p.host_agente or '' }}</div>{% endif %}
+        </div>
+      </div>
+      <p class="nota" style="margin-top:12px;">
+        Se baja una vez por día, desde las {{ hora_auto }} (media hora después que OSEDA), con la primera PC que esté prendida: ARCA publica lo recibido hasta el día anterior. Cada descarga trae los últimos {{ dias }} días, así que un día sin PCs se recupera en la siguiente.
+      </p>
+      <div style="margin-top:10px;">{{ agente.boton_descargar(url_for('agente_arca.pedir'), puerto, volver=url_for('agente_arca.index')) }}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    {{ ui.card_head('Agregar una PC') }}
+    <div class="card-body">
+      <form method="post" action="{{ url_for('agente_arca.nueva') }}">
+        <div class="campos">
+          <div class="campo" style="--span:12;">
+            <label for="nombre">Nombre de la PC <span class="req">*</span></label>
+            <input type="text" name="nombre" id="nombre" maxlength="80" placeholder="PC de Esteban" required>
+          </div>
+        </div>
+        <p class="nota">Es el mismo programa del agente de OSEDA, instalado otra vez con <code>-Perfil aeda</code>: las dos instalaciones conviven en la PC. El token queda a tu nombre: si dejás de ser administrador, deja de funcionar. Instalalo sólo en PCs de confianza: con el token, esa PC recibe la clave fiscal.</p>
+        {{ ui.boton('Generar token', 'primary', submit=True, chico=True) }}
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('PCs', nota=(agentes|length) ~ ' en total') }}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead><tr>
+        <th class="col-acciones">Acciones</th>
+        <th>PC</th><th>Estado</th><th>Administrador</th><th>Último contacto</th>
+        <th>IP</th><th>Versión</th><th>Alta</th>
+      </tr></thead>
+      <tbody>
+        {% for a in agentes %}
+        <tr class="{{ 'fila-baja' if not a.vigente }}">
+          <td class="col-acciones"><div class="acciones">
+            {% if not a.revocado_at %}
+            <form method="post" action="{{ url_for('agente_arca.revocar', id_agente=a.id) }}" style="margin:0;"
+                  onsubmit="return confirm('¿Revocar esta PC? Su agente deja de funcionar.');">
+              {{ ui.accion('baja', titulo='Revocar', submit=True) }}
+            </form>
+            {% endif %}
+          </div></td>
+          <td class="td-fuerte">{{ a.nombre }}</td>
+          <td>
+            {% if a.revocado_at %}{{ ui.estado('Revocada', 'neutro') }}
+            {% elif not a.vigente %}{{ ui.estado('Sin administrador', 'danger') }}
+            {% elif a.en_linea %}{{ ui.estado('En línea', 'ok') }}
+            {% elif a.ultimo_contacto %}{{ ui.estado('Apagada', 'warn') }}
+            {% else %}{{ ui.estado('Nunca se conectó', 'neutro') }}{% endif %}
+          </td>
+          <td>{{ a.usuario or '—' }}</td>
+          <td class="td-mono">{{ a.ultimo_contacto.strftime('%d/%m/%Y %H:%M') if a.ultimo_contacto else '—' }}</td>
+          <td class="td-mono">{{ a.ultima_ip or '—' }}</td>
+          <td class="td-mono">{{ a.version or '—' }}</td>
+          <td class="td-mono">{{ a.creado_at.strftime('%d/%m/%Y') }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="no-data">Todavía no hay ninguna PC. Generá un token arriba e instalá el agente.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Últimos pedidos', nota='los 30 más nuevos') }}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead><tr>
+        <th class="col-acciones">Log</th>
+        <th>Pedido</th><th>Por</th><th>Estado</th><th>PC</th><th>Fechas de emisión</th><th>Terminó</th><th>Resultado</th>
+      </tr></thead>
+      <tbody>
+        {% for p in pedidos %}
+        <tr>
+          <td class="col-acciones"><div class="acciones">
+            {% if p.tiene_log or p.error %}{{ ui.accion('ver', href=url_for('agente_arca.ver_log', id_pedido=p.id), titulo='Ver el log', blank=True) }}{% endif %}
+          </div></td>
+          <td class="td-mono">{{ p.pedido_en.strftime('%d/%m/%Y %H:%M') }}</td>
+          <td>{{ p.pedido_por_nombre or '—' }}</td>
+          <td>{{ ui.estado({'ok': 'OK', 'error': 'Error', 'tomada': 'Descargando', 'pendiente': 'Esperando PC'}[p.estado],
+                           {'ok': 'ok', 'error': 'danger', 'tomada': 'proceso', 'pendiente': 'warn'}[p.estado]) }}</td>
+          <td>{{ p.host_agente or '—' }}</td>
+          <td class="td-mono">{% if p.desde %}{{ p.desde.strftime('%d/%m') }} al {{ p.hasta.strftime('%d/%m/%Y') }}{% else %}—{% endif %}</td>
+          <td class="td-mono">{{ p.fin.strftime('%d/%m %H:%M') if p.fin else '—' }}</td>
+          <td class="chico">{{ p.resumen or p.error or '' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="no-data">Todavía no se pidió ninguna descarga.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

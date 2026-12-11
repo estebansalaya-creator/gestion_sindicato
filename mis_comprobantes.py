@@ -15,9 +15,11 @@ El parser del archivo es el de gestion_adm, sin cambios: acepta el CSV, el
 XLSX o el ZIP tal como lo baja ARCA, con los rótulos de las distintas
 versiones del portal.
 
-Lo que no se trajo: la descarga automática desde el portal (con requests da
-403: ARCA exige un token que el portal arma con JavaScript) y la visibilidad
-por áreas. Se importa el archivo a mano.
+La descarga automática desde el portal la hace el agente ARCA de las PCs de
+los administradores (agente_arca.py, desde el 11/12/2026): ARCA rechaza la
+clave fiscal desde el servidor. «Descargar ahora» deja el pedido; lo bajado
+entra por `_guardar_registros`, igual que el archivo importado a mano. La
+visibilidad por áreas no se trajo.
 
 Permiso: la opción de menú «Comprobantes ARCA» (/comprobantes/arca).
 """
@@ -363,13 +365,27 @@ def listado():
                   LEFT JOIN arca_tipo_comprobante t ON t.codigo = m.tipo_comprobante
             """)
             resumen = cur.fetchone()
+            import agente_arca
+            ultimo_pedido = agente_arca.ultimo_pedido(cur)
             tipos = sorted({(f["tipo_comprobante"], f["tipo_desc"] or f["tipo_comprobante"]) for f in filas})
     for f in filas:
         f["estado_mis"] = "cargado" if f["cargado"] else ("ignorado" if f["ignorado"] else "pendiente")
     return render_template("comprobantes/mis_comprobantes.html", filas=filas, resumen=resumen,
                            tipos=tipos, errores=errores, puede_cargar=puede(url_for("comprobantes.carga")),
                            puede_mesa=puede(url_for("mesa.bandeja")),
-                           puede_alta_prov=puede(url_for("proveedores.abm")))
+                           puede_alta_prov=puede(url_for("proveedores.abm")),
+                           ultimo_pedido=ultimo_pedido, puerto_agente=agente_arca.PUERTO_LOCAL,
+                           hay_agente=ultimo_pedido is not None or agente_arca_disponible())
+
+
+def agente_arca_disponible() -> bool:
+    """Si están las tablas del agente ARCA (sin ellas, el botón «Descargar ahora» no se muestra)."""
+    import agente_arca
+    try:
+        with get_connection() as conn, conn.cursor() as cur:
+            return agente_arca.hay_esquema(cur)
+    except Exception:                                       # noqa: BLE001
+        return False
 
 
 @mis_comp_bp.route("/<int:id_mis>/ignorar", methods=["POST"])

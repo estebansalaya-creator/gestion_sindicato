@@ -45,6 +45,7 @@ from proveedores import proveedores_bp                          # noqa: E402
 from comprobantes import comprobantes_bp                        # noqa: E402
 from comprobantes_auditoria import auditoria_comp_bp            # noqa: E402
 from mis_comprobantes import mis_comp_bp                        # noqa: E402
+from agente_arca import agente_arca_bp                          # noqa: E402
 from mesa import mesa_bp                                        # noqa: E402
 from tesoreria import tesoreria_bp                              # noqa: E402
 from tesoreria_movimientos import tes_mov_bp                    # noqa: E402
@@ -514,6 +515,8 @@ app.register_blueprint(proveedores_bp)
 app.register_blueprint(comprobantes_bp)
 app.register_blueprint(auditoria_comp_bp)
 app.register_blueprint(mis_comp_bp)
+# Mis Comprobantes bajado por las PCs con el agente ARCA (/agente-arca y su API).
+app.register_blueprint(agente_arca_bp)
 app.register_blueprint(mesa_bp)
 app.register_blueprint(tesoreria_bp)
 app.register_blueprint(tes_mov_bp)

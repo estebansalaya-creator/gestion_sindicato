@@ -79,6 +79,8 @@ SIN_AYUDA = {
     "cont_anul.anular",
     # Auditoría de comprobantes: las cuentas del proveedor para el diálogo de imputación (JSON).
     "auditoria_comp.imputacion",
+    # Agente ARCA: el log de una descarga (texto).
+    "agente_arca.ver_log",
 }
 #: Lo mismo por forma del endpoint: lo que devuelve datos o un archivo.
 _RE_SIN_AYUDA = re.compile(

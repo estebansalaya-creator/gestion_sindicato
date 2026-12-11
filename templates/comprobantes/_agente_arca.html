@@ -1,0 +1,82 @@
+{# ── «Descargar ahora» de Mis Comprobantes ──────────────────────────────────
+   {% import "comprobantes/_agente_arca.html" as agente %}
+   {{ agente.boton_descargar(url_for('agente_arca.pedir'), puerto) }}
+
+   El de gestion_adm (_agente_arca.html). Deja el pedido (por fetch) y, si ESTA PC tiene el agente
+   ARCA del sindicato corriendo (perfil aeda, puerto 47613), lo despierta por 127.0.0.1 para que lo
+   tome en el acto en lugar de esperar su vuelta de 2 minutos. Si no lo tiene, el pedido lo toma la
+   próxima PC con el agente prendida. El navegador puede pedir permiso la primera vez para que la
+   página «acceda a dispositivos de la red local»: hay que aceptarlo para que funcione el atajo.
+
+   Sin JavaScript, el form se envía normal y vuelve con el mensaje. #}
+{% macro boton_descargar(accion, puerto=47613, volver=None, texto='Descargar ahora') -%}
+<form method="post" action="{{ accion }}" class="agente-arca-form" style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;">
+  {% if volver %}<input type="hidden" name="volver" value="{{ volver }}">{% endif %}
+  <button type="submit" class="btn btn-primary">{{ texto }}</button>
+  <span class="chico muted agente-arca-local"></span>
+</form>
+<div class="agente-arca-msg"></div>
+<script>
+(function () {
+  var PUERTA = 'http://127.0.0.1:{{ puerto|int }}';
+  var msg = document.currentScript.previousElementSibling;
+  var form = msg.previousElementSibling;
+  var local = form.querySelector('.agente-arca-local');
+
+  function puerta(ruta, metodo) {
+    var ctl = new AbortController();
+    setTimeout(function () { ctl.abort(); }, 1500);
+    return fetch(PUERTA + ruta, {method: metodo || 'GET', signal: ctl.signal})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  function aviso(texto, tipo) {
+    msg.innerHTML = '';
+    var d = document.createElement('div');
+    d.className = 'alert alert-' + tipo;
+    d.style.marginTop = '10px';
+    d.textContent = texto;
+    msg.appendChild(d);
+  }
+
+  puerta('/estado').then(function (e) {
+    if (e && e.ok) local.textContent = 'Esta PC tiene el agente ARCA' + (e.pc ? ' («' + e.pc + '»)' : '') + '.';
+  });
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var boton = form.querySelector('button');
+    boton.disabled = true;
+    fetch(form.action, {method: 'POST', body: new FormData(form),
+                        headers: {'X-Requested-With': 'XMLHttpRequest'}})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { aviso(d.mensaje, 'danger'); return; }
+        return puerta('/ahora', 'POST').then(function (l) {
+          if (l && l.ok) {
+            aviso('Pedido registrado. Lo está descargando esta PC' + (l.pc ? ' («' + l.pc + '»)' : '') +
+                  ': en uno o dos minutos actualizá la página y aparecen los comprobantes.', 'ok');
+          } else {
+            aviso(d.mensaje, 'info');
+          }
+        });
+      })
+      .catch(function () { form.submit(); })
+      .finally(function () { boton.disabled = false; });
+  });
+})();
+</script>
+{%- endmacro %}
+
+{# El último pedido, en una línea: «Última descarga: 11/12 07:31 · OK · 12 comprobantes…». #}
+{% macro ultima(p) -%}
+{%- if p -%}
+<span class="chico muted">Última descarga:
+  {{ p.pedido_en.strftime('%d/%m/%Y %H:%M') }}
+  {% if p.estado == 'ok' %}· {{ p.resumen or 'OK' }}
+  {% elif p.estado == 'error' %}· <span style="color:var(--danger-texto)">error: {{ (p.error or '')[:160] }}</span>
+  {% elif p.estado == 'tomada' %}· descargando en {{ p.host_agente }}…
+  {% else %}· esperando una PC con el agente ARCA{% endif %}
+</span>
+{%- endif -%}
+{%- endmacro %}

@@ -146,8 +146,11 @@ SECCIONES = [
  "resumen": "Lo que ARCA dice que recibió el sindicato, cruzado con lo cargado.",
  "bloques": [
    {"tipo": "pasos", "items": [
-     "En el portal de ARCA: Mis Comprobantes → Recibidos → exportar.",
-     "Acá, <b>Importar</b> el archivo .zip tal como se bajó. Reimportar no duplica.",
+     "Se baja solo: todos los días, desde las 07:30, una PC de administrador con el <b>agente ARCA</b> "
+     "entra al portal representando al sindicato y trae los recibidos de los últimos 7 días. "
+     "<b>Descargar ahora</b> lo pide en el momento.",
+     "A mano, si hace falta: en el portal de ARCA, Mis Comprobantes → Recibidos → exportar, y acá "
+     "<b>Importar</b> el archivo .zip tal como se bajó. Reimportar no duplica.",
      "Los <b>pendientes</b> (sin expediente) se cargan desde el renglón: abre la carga con los datos de ARCA.",
    ]},
    {"tipo": "campos", "items": [
@@ -157,8 +160,9 @@ SECCIONES = [
      ("Proveedor", "Con o sin alta de proveedor: los que no tienen alta hay que darlos de alta antes de cargar."),
    ]},
    {"tipo": "aviso", "html":
-    "La copia de Mis Comprobantes del sistema anterior (desde 09/2023) ya está importada. La descarga "
-    "automática del portal no es posible: ARCA la bloquea; se baja a mano."},
+    "La copia de Mis Comprobantes del sistema anterior (desde 09/2023) ya está importada. ARCA no deja "
+    "entrar al portal desde el servidor: por eso lo baja una PC de la oficina con el agente ARCA "
+    "(Administración del Sistema › Agente ARCA). Sin ninguna PC prendida, el pedido espera."},
  ]},
 
 {
