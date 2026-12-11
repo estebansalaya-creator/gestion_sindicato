@@ -84,6 +84,7 @@ gestion_sindicato/
   tesoreria_rg830.py      pantalla de la escala RG 830: vigencias, tramos, simulador
   comprobantes.py         carga de comprobantes de proveedores (PDF, a mano, desde Mis Comprobantes)
   comprobantes_datos.py   capa de datos: validación, comprobante + expediente + liquidación, mesa
+  comprobantes_auditoria.py  Auditoría de Comprobantes: aprobar (cierra la liquidación), imputar, rechazar
   mis_comprobantes.py     Comprobantes ARCA: importa el export de Mis Comprobantes y lo cruza
   mesa.py                 mesa de entradas: bandeja, expediente, movimientos, anulación, PDF
   tesoreria.py            tablas de tesorería: cuentas de fondos y chequeras, bancos BCRA, conceptos, motivos
@@ -282,6 +283,9 @@ repetiría en la URL lo que dice el dominio.
 /comprobantes/carga     carga de comprobantes; ?manual=1, ?mis=<id>; POST accion=leer|guardar
 /comprobantes/<id>/pdf  el PDF de un comprobante; /tmp/<ficha> el subido sin guardar
 /comprobantes/arca      Comprobantes ARCA (Mis Comprobantes): importar y cruzar; /<id>/ignorar
+/comprobantes/auditoria  bandeja de liquidaciones abiertas, ?id_proveedor=; /aprobar POST (id[], forzar);
+                        /<id_liq>/imputacion POST (rubro, concepto[], importe[], aprobar, forzar);
+                        /<id_liq>/rechazar POST; /verificar/<id_comprobante> POST; /imputacion/<id_prov> (JSON)
 /mesa                   bandeja: ?q, ?estado, ?area_id, ?usuario_id, ?fecha_desde, ?fecha_hasta, ?orden, ?dir,
                         ?tam, ?pagina; /exportar (.xlsx); /<id> expediente; /<id>/mover, /<id>/anular, /<id>/pdf POST
 /tesoreria                  Panel de Control de Tesorería
@@ -1573,7 +1577,7 @@ Portado de gestion_adm (`carga_comprobante`, `mis_comprobantes.py`, `mesa_entrad
 carga del comprobante (f_comprobantes_arca)
   → expediente EXP-AAAA-NNNNNN en la mesa (me_expedientes + me_expediente_movimientos)
   → liquidación ABIERTA (c_pasivo_liquidacion sin fecha_cierre): todavía no es deuda
-  → auditoría de comprobantes la cierra → cuenta corriente y orden de pago   [falta]
+  → auditoría de comprobantes la cierra → cuenta corriente y orden de pago
 ```
 
 `sql/comprobantes_20261107.sql` crea `f_mis_comprobantes` y las opciones de menú 32 (Carga), 34
@@ -1648,6 +1652,26 @@ carga del comprobante (f_comprobantes_arca)
 - **Dependencias**: `pdfplumber` para leer el PDF; `pymupdf` + `pytesseract` + Tesseract para los
   escaneos (opcional); `cryptography` u `openssl` en el PATH para firmar el pedido a ARCA;
   `openpyxl` solo si se importa un .xlsx en vez del .zip.
+
+## Auditoría de comprobantes
+
+`comprobantes_auditoria.py` (`/comprobantes/auditoria`, menú 37 «Auditoría de Comprobantes» en Proveedores;
+`sql/menu_auditoria_comprobantes_20261211.sql`, que la da a quien tiene Aplicación de Comprobantes; **en Railway se
+corre después del deploy**, en la local ya está). Pedido del 10/12/2026, el patrón de gestion_adm: aprobar cierra la
+liquidación (`fecha_cierre` y `fecha_devengado` = hoy) y el expediente pasa a «liquidado» (o queda «pagado»): recién
+ahí es deuda, entra en la cuenta corriente del proveedor y en las órdenes de pago.
+
+- **Para aprobar**: constatado con ARCA (`constatacion_resultado = 'A'`, también lo vinculado a Mis Comprobantes), el
+  PDF visto (`leido_automatico` o «Verificar el PDF», que guarda quién y cuándo) y la imputación completa (rubro y
+  conceptos activos de la ficha del proveedor, sin repetir, que suman justo el importe). El Administrador puede
+  aprobar sin las dos primeras; queda escrito en el movimiento del expediente. Todo se controla antes de grabar.
+- **Imputar** sin aprobar (diálogo de la bandeja): reparte en varios conceptos; deja una nota en el expediente.
+- **Rechazar** (motivo de 5 o más): el expediente pasa a «rechazado» y la liquidación **queda abierta** (gestion_adm la
+  borra); la «aprobación» de la mesa lo devuelve a la bandeja.
+- **Auditar y liquidar al guardar** (pedido del 10/12/2026): en la carga, quien tiene la opción de la auditoría ve la
+  casilla; con ella, `aprobar(..., origen="al cargar el comprobante")` en la misma carga. Si falta algo el comprobante
+  se graba igual y queda pendiente, con el aviso. El PDF adjunto que el cotejo no objetó cuenta como visto.
+- Accesos: «Auditar» en la Liquidación del expediente y «Auditar pendientes (N)» en el estado de cuenta.
 
 ## Cuentas corrientes de proveedores (historial de AEDA)
 

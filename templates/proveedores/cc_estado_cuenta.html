@@ -55,6 +55,10 @@
   </div>
   <div class="page-header-acciones">
     {{ ui.boton('Cuenta Corriente', 'secondary', href=url_for('cc_prov.bandeja'), icono_='volver') }}
+    {% if pendiente.n and puede(url_for('auditoria_comp.bandeja')) %}
+    {{ ui.boton('Auditar pendientes (' ~ pendiente.n ~ ')', 'primary', icono_='ok',
+                href=url_for('auditoria_comp.bandeja', id_proveedor=proveedor.id)) }}
+    {% endif %}
   </div>
 </div>
 

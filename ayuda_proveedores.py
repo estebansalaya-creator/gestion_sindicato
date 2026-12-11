@@ -89,8 +89,52 @@ SECCIONES = [
    ]},
    {"tipo": "aviso", "html":
     "El comprobante entra a la mesa como <b>pendiente de auditoría</b>: todavía no es deuda ni se "
-    "puede pagar. La auditoría de comprobantes, que lo pasa a la cuenta corriente, todavía no está en "
-    "el sistema; mientras tanto la deuda con proveedores es la que viene de AEDA."},
+    "puede pagar. Pasa a la cuenta corriente cuando lo aprueba la <b>Auditoría de Comprobantes</b>."},
+   {"tipo": "criterio", "html":
+    "Quien además tiene la Auditoría de Comprobantes ve <b>Auditar y liquidar al guardar</b>: el "
+    "comprobante se aprueba en el mismo paso y entra directo en la cuenta corriente. Valen los mismos "
+    "controles que en la auditoría: ARCA lo tiene que validar y el PDF tiene que estar visto (el que "
+    "se leyó y estuvo a la vista en la confirmación queda verificado a nombre de quien carga, salvo que "
+    "el sistema encuentre una diferencia con los datos). Si algo falta, se guarda igual y queda "
+    "pendiente en la auditoría, con el aviso de qué faltó."},
+ ]},
+
+{
+ "grupo": "Comprobantes",
+ "id": "prov_auditoria",
+ "titulo": "Auditoría de Comprobantes",
+ "url": "/comprobantes/auditoria",
+ "endpoints": ["auditoria_comp.bandeja"],
+ "resumen": "Aprobar lo cargado: recién ahí es deuda y entra en la cuenta corriente del proveedor.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Cada comprobante que se carga arma su liquidación con la imputación de la ficha del proveedor, "
+    "pero <b>abierta</b>: se ve, se corrige y no es deuda. Esta pantalla lista esas liquidaciones. "
+    "Al <b>aprobarlas</b> se cierran con la fecha de hoy, el expediente pasa a «Liquidado» y el "
+    "comprobante entra en la cuenta corriente del proveedor y en las órdenes de pago."},
+   {"tipo": "pasos", "items": [
+     "Revisá la columna <b>Falta</b> (o filtrá por <b>Situación</b>): «Listo» se puede aprobar.",
+     "Si el PDF no se leyó solo, abrilo (ícono PDF) y, si es el del comprobante, marcá "
+     "<b>Verificar el PDF</b> (queda a tu nombre).",
+     "Para cambiar la cuenta o repartir el importe entre varios conceptos, el lápiz: "
+     "<b>Guardar sin aprobar</b> o <b>Guardar y aprobar</b>. Los conceptos tienen que sumar justo el comprobante.",
+     "Tildá los que estén listos y <b>Aprobar elegidos</b>.",
+   ]},
+   {"tipo": "criterio", "html":
+    "Para aprobar hacen falta dos cosas: que <b>ARCA lo valide</b> (escudo: constatado o informado en "
+    "Mis Comprobantes con el mismo importe) y que <b>alguien lo haya visto</b> (robot: el PDF se leyó "
+    "solo y coincide; u ojo: verificado a mano). Y la imputación completa. El <b>Administrador</b> "
+    "puede aprobar aunque falte la verificación (no la imputación): lo que faltaba queda escrito en el "
+    "expediente."},
+   {"tipo": "campos", "items": [
+     ("Rechazar", "Vuelve a la mesa de entradas como «Rechazado», con el motivo. La liquidación queda: "
+                  "cuando la mesa registra la «Aprobación», vuelve a esta pantalla. Si no tiene arreglo, "
+                  "se anula el expediente."),
+     ("Auditar pendientes", "Desde el estado de cuenta del proveedor o el expediente se llega a esta "
+                            "pantalla con solo los de ese proveedor."),
+   ]},
+   {"tipo": "aviso", "html":
+    "Lo aprobado ya es deuda: no se vuelve atrás desde acá. Si estaba mal, corresponde una nota de crédito."},
  ]},
 
 {

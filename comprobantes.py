@@ -35,6 +35,7 @@ from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, 
 
 import almacenamiento
 import arca_wscdc
+import comprobantes_auditoria
 import comprobantes_datos as cd
 import lector_comprobante
 from db import get_connection, puede, validasesion
@@ -151,7 +152,9 @@ def _contexto(cur, d: dict | None, **extra) -> dict:
             "imputacion": cd.opciones_de_imputacion(cur, prov["id"]) if prov else None,
             "tipos": cd.tipos_comprobante(cur), "wscdc_ok": cst_ok, "wscdc_motivo": cst_motivo,
             "pendientes_arca": pendientes, "puede_mis": puede(url_for("mis_comp.listado")),
-            "puede_alta_prov": puede(url_for("proveedores.abm"))} | extra
+            "puede_alta_prov": puede(url_for("proveedores.abm")),
+            "puede_auditar": comprobantes_auditoria.puede_auditar(),
+            "auditar": request.form.get("auditar") == "1"} | extra
 
 
 # =============================================================================
@@ -295,6 +298,11 @@ def _guardar():
     nota = (f.get("nota") or "").strip()[:400] or None
     ficha = (f.get("pdf_ficha") or "").strip()
     pdf_nombre = (f.get("pdf_nombre") or "").strip()
+    # «Auditar y liquidar al guardar» (pedido del 11/12/2026): solo para quien
+    # tiene la auditoría de comprobantes. El PDF que se leyó en el paso anterior
+    # estuvo a la vista en la confirmación: aprobarlo así es haberlo visto.
+    auditar = f.get("auditar") == "1" and comprobantes_auditoria.puede_auditar()
+    pdf_a_la_vista = bool(ficha)
 
     # Un PDF adjuntado en este paso (desde Mis Comprobantes o a mano).
     adj = request.files.get("pdf_adjunto")
@@ -380,6 +388,21 @@ def _guardar():
                                 (rel.rsplit("/", 1)[-1], rel, 1 if leido else 0, res["id_comprobante"]))
                     if obs:
                         flash("!" + obs + " El PDF queda pendiente de verificación visual.")
+                    # Si el sistema encontró una diferencia entre el PDF y los
+                    # datos, no se da por visto: quien audita no la vio.
+                    if auditar and pdf_a_la_vista and not leido and not obs:
+                        comprobantes_auditoria.verificar_pdf(cur, res["id_comprobante"], _usuario_id())
+                if auditar:
+                    cur.execute("SELECT id FROM c_pasivo_liquidacion WHERE id_expediente = %s",
+                                (res["id_expediente"],))
+                    # Si no pasa los controles, el comprobante queda cargado y
+                    # pendiente: `aprobar` controla todo antes de escribir.
+                    err_aud = comprobantes_auditoria.aprobar(cur, cur.fetchone()["id"], _usuario_id(),
+                                                             origen="al cargar el comprobante")
+                    res["auditado"] = not err_aud
+                    if err_aud:
+                        flash("!No se aprobó al cargarlo: " + err_aud
+                              + " Queda pendiente en la auditoría de comprobantes.")
                 conn.commit()
             except (pymysql.MySQLError, ValueError, OSError) as e:
                 conn.rollback()
@@ -396,7 +419,9 @@ def _guardar():
 
     est = {"A": " Constatado en ARCA.", "E": " Sin constatar (ARCA no respondió).",
            None: " Sin constatar."}.get(cst["resultado"] if cst else None, "")
-    flash(f"Comprobante cargado: expediente {res['nro_expediente']}, con la liquidación pendiente de auditoría."
+    flash(f"Comprobante cargado: expediente {res['nro_expediente']}, "
+          + ("auditado y liquidado: ya figura en la cuenta corriente del proveedor."
+             if res.get("auditado") else "con la liquidación pendiente de auditoría.")
           + est + ("" if ruta_pdf else " Sin PDF: se puede adjuntar desde el expediente."))
     if puede(url_for("mesa.bandeja")):
         return redirect(url_for("mesa.detalle", exp_id=res["id_expediente"]))

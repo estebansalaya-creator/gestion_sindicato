@@ -77,6 +77,8 @@ SIN_AYUDA = {
     # Contabilidad: el Libro Diario en Excel o PDF, el formato externo y el modelo (archivos).
     "cont_diario.libro", "cont_diario.externo", "cont_diario.modelo", "cont_aju.modelo_indices",
     "cont_anul.anular",
+    # Auditoría de comprobantes: las cuentas del proveedor para el diálogo de imputación (JSON).
+    "auditoria_comp.imputacion",
 }
 #: Lo mismo por forma del endpoint: lo que devuelve datos o un archivo.
 _RE_SIN_AYUDA = re.compile(

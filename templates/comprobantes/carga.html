@@ -327,13 +327,30 @@
         {% if not cst and en_mis and en_mis.coincide %}<p class="chico muted separado">ARCA lo informa como recibido en Mis Comprobantes con el mismo importe: queda verificado al guardar.</p>
         {% elif not cst and en_mis %}<p class="campo-ayuda error separado">ARCA lo informa en Mis Comprobantes por $ {{ en_mis.importe_total|miles }}. Revisá el total.</p>
         {% elif not cst and not wscdc_ok %}<p class="chico muted separado">{{ (wscdc_motivo[:1]|upper ~ wscdc_motivo[1:]) }}.</p>{% endif %}
+        {# Solo quien tiene la Auditoría de Comprobantes: aprueba en el mismo
+           paso. Si no pasa los controles (ARCA, PDF visto), queda pendiente. #}
+        {% if puede_auditar %}
+        <label class="campo-check separado">
+          <input type="checkbox" name="auditar" value="1" id="chk-auditar" {{ 'checked' if auditar }}
+                 onchange="document.getElementById('nota-guardar').classList.toggle('oculto', this.checked);
+                           document.getElementById('nota-auditar').classList.toggle('oculto', !this.checked);">
+          Auditar y liquidar al guardar
+        </label>
+        {% endif %}
         <div class="resumen-botones">
           {{ ui.boton('Guardar comprobante', 'primary', submit=True, icono_='guardar') }}
           {{ ui.boton('Cancelar', 'secondary', href=url_for('comprobantes.carga')) }}
         </div>
-        <p class="chico muted separado">
+        <p class="chico muted separado {{ 'oculto' if auditar }}" id="nota-guardar">
           Se crea el expediente en la mesa de entradas con la liquidación pendiente de auditoría: todavía no es deuda.
         </p>
+        {% if puede_auditar %}
+        <p class="chico muted separado {{ 'oculto' if not auditar }}" id="nota-auditar">
+          Se crea el expediente y se aprueba en el acto: pasa a ser deuda y entra en la cuenta corriente del proveedor.
+          Hace falta que ARCA lo valide{% if pdf_ficha %} (el PDF que tenés a la vista queda verificado a tu nombre){% else %} y que el PDF se lea solo o se verifique{% endif %};
+          si no, queda pendiente en la auditoría.
+        </p>
+        {% endif %}
       </div>
     </aside>
   </div>

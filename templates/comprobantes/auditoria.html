@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Auditoría de comprobantes{% endblock %}
+
+{#
+  Auditoría de comprobantes (comprobantes_auditoria.py, la de gestion_adm): las
+  liquidaciones abiertas que dejó la carga. Aprobar las cierra y recién ahí son
+  deuda: entran en la cuenta corriente del proveedor y en las órdenes de pago.
+
+  La grilla es un formulario con casillas: va quieta del lado del orden
+  (cada fila puede estar tildada) y la barra del pie dice cuántas y cuánto.
+  Las acciones de cada fila (verificar el PDF, cambiar la imputación,
+  rechazar) van por formularios que están afuera de la grilla, para no anidar.
+#}
+
+{% block content %}
+{% set volver = request.full_path.rstrip('?') %}
+<div class="page-header">
+  <div>
+    <h1>Auditoría de comprobantes</h1>
+    <p>Los comprobantes cargados esperan acá. Al aprobarlos pasan a ser deuda: entran en la cuenta corriente del proveedor y en las órdenes de pago.</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if proveedor %}{{ ui.boton('Ver todos los proveedores', 'secondary', href=url_for('auditoria_comp.bandeja'), icono_='quitar_filtro') }}{% endif %}
+    {% if puede(url_for('comprobantes.carga')) %}{{ ui.boton('Cargar comprobante', href=url_for('comprobantes.carga'), icono_='agregar') }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+{% if proveedor %}
+{{ ui.aviso('Solo los de ' ~ proveedor.razon_social ~ ' (CUIT ' ~ proveedor.cuit ~ ').', 'info') }}
+{% endif %}
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico warn">{{ ui.icono('reloj', 20) }}</div>
+    <div><div class="kpi-lbl">Pendientes de auditoría</div><div class="kpi-val">{{ filas|length }}</div>
+      <div class="kpi-sub">no suman al saldo de ningún proveedor</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Importe</div><div class="kpi-val monto">{{ total|miles }}</div>
+      <div class="kpi-sub">las notas de crédito restan</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('ok', 20) }}</div>
+    <div><div class="kpi-lbl">Listos para aprobar</div><div class="kpi-val">{{ listos }}</div>
+      <div class="kpi-sub">validados en ARCA, con el PDF visto e imputados</div></div></div>
+</div>
+
+<form method="post" id="frm-aprobar" action="{{ url_for('auditoria_comp.aprobar_post') }}"
+      data-proceso="Aprobando los comprobantes…">
+  <input type="hidden" name="volver" value="{{ volver }}">
+  <input type="hidden" name="forzar" id="forzar" value="0">
+  <div class="card">
+    {% call ui.barra_filtros('Expediente, comprobante, CUIT o proveedor…', tam_pagina=50) %}
+      {% call ui.filtro('Situación') %}<select class="filtro" id="f-situacion">
+        <option value="">Todos</option>
+        <option value="listo">Listos para aprobar</option>
+        <option value="arca">Falta validar en ARCA</option>
+        <option value="pdf">Falta el PDF o verlo</option>
+        <option value="imputar">Falta imputar</option>
+      </select>{% endcall %}
+    {% endcall %}
+    <div class="data-table-wrap">
+      <table class="data-table" id="tbl-auditoria" data-exportar="Auditoria de comprobantes">
+        <thead>
+          <tr>
+            <th class="col-acciones" data-no-sort data-no-export>
+              <input type="checkbox" id="chk-todos" title="Elegir todos los filtrados" onclick="marcarTodos(this)">
+            </th>
+            <th class="col-acciones" data-no-sort data-no-export>Acciones</th>
+            <th>Expediente</th>
+            <th>Comprobante</th>
+            <th>Proveedor</th>
+            <th>Período</th>
+            <th>Imputación</th>
+            <th>Falta</th>
+            <th class="th-right">Importe</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in filas %}
+          {% set falta_arca = r.constatacion_resultado != 'A' %}
+          {% set falta_pdf = not (r.leido_automatico or r.verificado_visual) %}
+          {% set falta_imp = not r.id_rubro_pasivo or not r.renglones %}
+          <tr data-listo="{{ 0 if r.falta else 1 }}" data-arca="{{ 1 if falta_arca else 0 }}"
+              data-pdf="{{ 1 if falta_pdf else 0 }}" data-imputar="{{ 1 if falta_imp else 0 }}">
+            <td><input type="checkbox" class="chk-item" name="id" value="{{ r.id }}"
+                       data-importe="{{ '%.2f'|format(r.importe_liquidado|float) }}"
+                       data-falta="{{ r.falta }}" aria-label="Elegir {{ r.nro_expediente }}" onchange="recalcularSel()"></td>
+            <td><div class="acciones">
+              {% if r.tiene_pdf %}{{ ui.accion('pdf', href=url_for('comprobantes.pdf', id_comprobante=r.id_comprobante), titulo='Ver el PDF', blank=True) }}{% endif %}
+              {% if r.tiene_pdf and not r.verificado_visual %}
+                {{ ui.accion('auditar', onclick='verificarPdf(this)', titulo='Verificar el PDF: es el de este comprobante',
+                             datos={'id': r.id_comprobante, 'nro': r.numero_completo or r.nro_expediente}) }}
+              {% endif %}
+              {{ ui.accion('editar', onclick='abrirImputacion(this)', titulo='Imputación: rubro de pasivo y conceptos de gasto',
+                           datos={'id': r.id, 'prov': r.id_proveedor, 'rubro': r.id_rubro_pasivo or '',
+                                  'importe': '%.2f'|format(r.importe_liquidado|float),
+                                  'renglones': r.renglones_json, 'nro': r.nro_expediente,
+                                  'falta': r.falta}) }}
+              {{ ui.accion('baja', onclick='abrirRechazo(this)', titulo='Rechazar: vuelve a la mesa de entradas',
+                           datos={'id': r.id, 'nro': r.nro_expediente}) }}
+            </div></td>
+            <td>{{ ui.expediente(r.id_expediente, r.nro_expediente) }}
+              <div class="chico muted">{{ r.fecha_ingreso.strftime('%d/%m/%Y') if r.fecha_ingreso }}{% if r.usuario_ingreso %} · {{ r.usuario_ingreso }}{% endif %}</div></td>
+            <td>{% if r.numero_completo %}{{ r.tipo_desc or '—' }}
+              <div class="chico muted td-mono">{{ r.numero_completo }}{% if r.fecha_emision %} · {{ r.fecha_emision.strftime('%d/%m/%Y') }}{% endif %}</div>
+              {{ ui.marcas(r) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td><span class="td-fuerte">{{ r.razon_social_emisor or '—' }}</span>
+              {% if r.cuit_emisor %}<div class="chico muted td-mono">{{ r.cuit_emisor }}</div>{% endif %}</td>
+            <td class="td-mono">{{ r.periodo | periodo if r.periodo else '—' }}</td>
+            <td>{% if r.rubro %}{{ r.rubro }}{% else %}<span class="importe-danger">sin rubro</span>{% endif %}
+              {% if r.renglones|length > 1 %}
+                {% for x in r.renglones %}<div class="chico muted">{{ x.concepto }} · {{ x.importe|miles }}</div>{% endfor %}
+              {% elif r.renglones %}<div class="chico muted">{{ r.renglones[0].concepto }}</div>
+              {% else %}<div class="chico importe-danger">sin concepto</div>{% endif %}</td>
+            <td>{% if r.falta %}{{ ui.estado(r.falta[:1]|upper ~ r.falta[1:], 'warn') }}{% else %}{{ ui.estado('Listo', 'ok') }}{% endif %}</td>
+            <td class="td-right td-fuerte nowrap" data-num="{{ r.importe_liquidado }}">{{ r.importe_liquidado|miles }}</td>
+          </tr>
+          {% else %}
+          <tr class="no-data-row"><td colspan="9" class="no-data">
+            {{ 'No hay comprobantes de este proveedor esperando auditoría.' if proveedor else 'No hay comprobantes esperando auditoría.' }}
+          </td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ ui.paginacion() }}
+  </div>
+
+  {% if filas %}
+  <div class="barra-accion">
+    <div class="barra-accion-datos">
+      <div><div class="res-card-lbl">Elegidos</div><div class="res-card-val" id="res-cant">0</div></div>
+      <div><div class="res-card-lbl">Importe</div><div class="res-card-val ok mono" id="res-total">$ 0,00</div></div>
+      <div><div class="res-card-lbl">Sin verificar</div><div class="res-card-val danger" id="res-falta">0</div></div>
+    </div>
+    <div class="resumen-botones">
+      {% if es_admin %}
+      <label class="campo-check" title="Solo el Administrador. Lo que faltaba queda escrito en el expediente.">
+        <input type="checkbox" id="chk-forzar"> Aprobar aunque falte la verificación
+      </label>
+      {% endif %}
+      {{ ui.boton('Aprobar elegidos', 'primary', submit=True, icono_='ok', id='btn-aprobar',
+                  onclick='return confirmarAprobacion();') }}
+    </div>
+  </div>
+  {% endif %}
+</form>
+
+{# Acciones de una fila: formulario aparte (no se anida en la grilla). #}
+<form method="post" id="frm-verificar" class="oculto">
+  <input type="hidden" name="volver" value="{{ volver }}">
+</form>
+
+<div class="modal" id="modal-imputacion">
+  <form method="post" class="modal-caja ancha" id="frm-imputacion" onsubmit="return antesDeImputar(event);">
+    <input type="hidden" name="volver" value="{{ volver }}">
+    <input type="hidden" name="aprobar" id="imp-aprobar" value="0">
+    <input type="hidden" name="forzar" id="imp-forzar" value="0">
+    <div class="modal-titulo">Imputación de <span id="imp-nro"></span></div>
+    <div class="modal-texto">Las cuentas activas de la ficha del proveedor. El importe se puede repartir entre varios conceptos; tienen que sumar justo el comprobante (<strong id="imp-total"></strong>).</div>
+    <div class="campos">
+      <div class="campo" style="--span:12;">
+        <label for="imp-rubro">Rubro de pasivo <span class="req">*</span></label>
+        <select name="id_rubro" id="imp-rubro" required></select>
+      </div>
+    </div>
+    <div id="imp-renglones" class="separado"></div>
+    <div class="separado">{{ ui.boton('Agregar concepto', 'secondary', chico=True, icono_='agregar', onclick='agregarRenglon()') }}
+      <span class="chico muted" id="imp-suma"></span></div>
+    <p class="campo-ayuda error separado oculto" id="imp-falta"></p>
+    {% if es_admin %}
+    <label class="campo-check separado oculto" id="imp-forzar-lbl">
+      <input type="checkbox" id="imp-forzar-chk"> Aprobar aunque falte la verificación (queda escrito en el expediente)
+    </label>
+    {% endif %}
+    <div class="modal-acciones">
+      {{ ui.boton('Cancelar', 'secondary', onclick="cerrarModal('modal-imputacion')") }}
+      {{ ui.boton('Guardar sin aprobar', 'secondary', submit=True, id='btn-imp-guardar', icono_='guardar') }}
+      {{ ui.boton('Guardar y aprobar', 'primary', submit=True, id='btn-imp-aprobar', icono_='ok') }}
+    </div>
+  </form>
+</div>
+
+<div class="modal" id="modal-rechazo">
+  <form method="post" class="modal-caja" id="frm-rechazo">
+    <input type="hidden" name="volver" value="{{ volver }}">
+    <div class="modal-titulo">Rechazar <span id="rech-nro"></span></div>
+    <div class="modal-texto">El expediente vuelve a la mesa de entradas como «Rechazado», con el motivo. La liquidación se conserva: cuando la mesa lo resuelve y registra la «Aprobación», vuelve a esta pantalla. Si no tiene arreglo, se anula desde el expediente.</div>
+    <div class="campos">
+      <div class="campo" style="--span:12;">
+        <label for="rech-motivo">Motivo <span class="req">*</span></label>
+        <input type="text" name="motivo" id="rech-motivo" maxlength="400" minlength="5" required>
+      </div>
+    </div>
+    <div class="modal-acciones">
+      {{ ui.boton('Cancelar', 'secondary', onclick="cerrarModal('modal-rechazo')") }}
+      {{ ui.boton('Rechazar', 'danger', submit=True) }}
+    </div>
+  </form>
+</div>
+
+<script>
+var URL_APROBAR_IMP = {{ url_for('auditoria_comp.imputacion_post', id_liq=0)|tojson }};
+var URL_RECHAZAR = {{ url_for('auditoria_comp.rechazar_post', id_liq=0)|tojson }};
+var URL_VERIFICAR = {{ url_for('auditoria_comp.verificar_post', id_comprobante=0)|tojson }};
+var URL_OPCIONES = {{ url_for('auditoria_comp.imputacion', id_proveedor=0)|tojson }};
+function conId(url, id) { return url.replace(/\/0(\/|$)/, '/' + id + '$1'); }
+
+function items() { return Array.from(document.querySelectorAll('#tbl-auditoria .chk-item')); }
+// Elige lo que pasó el filtro, no las filas escondidas.
+function marcarTodos(chk) {
+  var tbl = document.getElementById('tbl-auditoria');
+  var filas = tbl._grilla ? tbl._grilla.filas() : Array.from(tbl.tBodies[0].rows);
+  filas.forEach(function (tr) { var c = tr.querySelector('.chk-item'); if (c) c.checked = chk.checked; });
+  recalcularSel();
+}
+function recalcularSel() {
+  var sel = items().filter(function (i) { return i.checked; });
+  if (!document.getElementById('res-cant')) return;
+  document.getElementById('res-cant').textContent = sel.length;
+  document.getElementById('res-total').textContent = pesos(sel.reduce(function (a, i) { return a + parseFloat(i.dataset.importe); }, 0));
+  document.getElementById('res-falta').textContent = sel.filter(function (i) { return i.dataset.falta; }).length;
+  document.getElementById('btn-aprobar').disabled = sel.length === 0;
+}
+function confirmarAprobacion() {
+  var sel = items().filter(function (i) { return i.checked; });
+  if (!sel.length) { alert('Elegí al menos un comprobante.'); return false; }
+  var forzar = document.getElementById('chk-forzar');
+  document.getElementById('forzar').value = forzar && forzar.checked ? '1' : '0';
+  var faltan = sel.filter(function (i) { return i.dataset.falta; }).length;
+  var txt = 'Se van a aprobar ' + sel.length + ' comprobante' + (sel.length === 1 ? '' : 's') + ' por '
+    + document.getElementById('res-total').textContent + '. Pasan a ser deuda y entran en la cuenta corriente.';
+  if (faltan) txt += forzar && forzar.checked
+    ? '\n\n' + faltan + ' no tiene' + (faltan === 1 ? '' : 'n') + ' la verificación completa: se aprueba' + (faltan === 1 ? '' : 'n') + ' igual y queda escrito.'
+    : '\n\n' + faltan + ' no tiene' + (faltan === 1 ? '' : 'n') + ' la verificación completa y no se va' + (faltan === 1 ? '' : 'n') + ' a aprobar.';
+  return confirm(txt + '\n\n¿Seguir?');
+}
+
+function verificarPdf(btn) {
+  if (!confirm('¿Abriste el PDF de ' + btn.dataset.nro + ' y es el de este comprobante? Queda registrado a tu nombre.')) return;
+  var f = document.getElementById('frm-verificar');
+  f.action = conId(URL_VERIFICAR, btn.dataset.id);
+  f.submit();
+}
+
+function abrirRechazo(btn) {
+  document.getElementById('rech-nro').textContent = btn.dataset.nro;
+  document.getElementById('frm-rechazo').action = conId(URL_RECHAZAR, btn.dataset.id);
+  document.getElementById('rech-motivo').value = '';
+  abrirModal('modal-rechazo');
+  document.getElementById('rech-motivo').focus();
+}
+
+// ── Imputación ──────────────────────────────────────────────────────────────
+var IMP = { conceptos: [], total: 0, n: 0 };
+function opcion(v, t, sel) { var o = document.createElement('option'); o.value = v; o.textContent = t; o.selected = !!sel; return o; }
+function agregarRenglon(concepto, importe) {
+  var n = ++IMP.n, caja = document.getElementById('imp-renglones');
+  var div = document.createElement('div');
+  div.className = 'renglon';
+  div.innerHTML = '<span class="renglon-num"></span><div class="campos">'
+    + '<div class="campo" style="--span:8;"><label>Concepto de gasto</label><select name="concepto" required></select></div>'
+    + '<div class="campo" style="--span:4;"><label>Importe</label><input type="hidden" name="importe" id="imp-r' + n + '">'
+    + '<input type="text" inputmode="decimal" class="importe" required></div></div>';
+  var sel = div.querySelector('select');
+  if (IMP.conceptos.length !== 1) sel.appendChild(opcion('', '— Elegí —'));
+  IMP.conceptos.forEach(function (c) { sel.appendChild(opcion(c.id, c.descripcion, String(c.id) === String(concepto))); });
+  var vis = div.querySelector('input.importe');
+  vis.addEventListener('input', function () { mascaraImporte(vis, 'imp-r' + n); sumar(); });
+  if (caja.children.length) {
+    var q = document.createElement('button');
+    q.type = 'button'; q.className = 'btn btn-secondary btn-sm'; q.textContent = 'Quitar';
+    q.onclick = function () { div.remove(); numerar(); sumar(); };
+    div.querySelector('.campos').appendChild(q);
+  }
+  caja.appendChild(div);
+  // Después de agregarlo: mascaraImporte busca el oculto por id en la página.
+  if (importe != null) { vis.value = numeroAR(importe); mascaraImporte(vis, 'imp-r' + n); }
+  numerar(); sumar();
+}
+function numerar() { document.querySelectorAll('#imp-renglones .renglon-num').forEach(function (s, i) { s.textContent = i + 1; }); }
+function sumar() {
+  var s = 0;
+  document.querySelectorAll('#imp-renglones input[name=importe]').forEach(function (h) { s += parseFloat(h.value) || 0; });
+  var dif = Math.round((IMP.total - s) * 100) / 100;
+  var el = document.getElementById('imp-suma');
+  el.textContent = 'Suman ' + pesos(s) + (dif ? ' · faltan ' + pesos(dif) : ' · cierra con el comprobante');
+  el.className = 'chico ' + (dif ? 'importe-danger' : 'muted');
+  return dif;
+}
+function abrirImputacion(btn) {
+  var d = btn.dataset, f = document.getElementById('frm-imputacion');
+  f.action = conId(URL_APROBAR_IMP, d.id);
+  IMP.total = parseFloat(d.importe); IMP.n = 0;
+  document.getElementById('imp-nro').textContent = d.nro;
+  document.getElementById('imp-total').textContent = pesos(IMP.total);
+  var falta = (d.falta || '').split(', ').filter(function (x) { return x && x !== 'imputar'; }).join(', ');
+  var pf = document.getElementById('imp-falta');
+  pf.textContent = falta ? 'Para aprobarlo falta: ' + falta + '. Se puede guardar la imputación igual y aprobar después.' : '';
+  pf.classList.toggle('oculto', !falta);
+  var lbl = document.getElementById('imp-forzar-lbl');
+  if (lbl) { lbl.classList.toggle('oculto', !falta); document.getElementById('imp-forzar-chk').checked = false; }
+  document.getElementById('imp-renglones').innerHTML = '';
+  fetch(conId(URL_OPCIONES, d.prov), { headers: { 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); })
+    .then(function (op) {
+      if (op.error) { alert(op.error); return; }
+      IMP.conceptos = op.conceptos || [];
+      var sr = document.getElementById('imp-rubro'); sr.innerHTML = '';
+      if ((op.rubros || []).length !== 1) sr.appendChild(opcion('', '— Elegí —'));
+      (op.rubros || []).forEach(function (r) { sr.appendChild(opcion(r.id, r.nombre, String(r.id) === String(d.rubro))); });
+      var ren = JSON.parse(d.renglones || '[]');
+      if (ren.length) ren.forEach(function (x) { agregarRenglon(x.id, x.importe); });
+      else agregarRenglon(null, IMP.total);
+      abrirModal('modal-imputacion');
+    })
+    .catch(function () { alert('No se pudieron traer las cuentas del proveedor.'); });
+}
+function antesDeImputar(ev) {
+  var aprobar = ev.submitter && ev.submitter.id === 'btn-imp-aprobar';
+  document.getElementById('imp-aprobar').value = aprobar ? '1' : '0';
+  var chk = document.getElementById('imp-forzar-chk');
+  document.getElementById('imp-forzar').value = aprobar && chk && chk.checked ? '1' : '0';
+  if (sumar()) { alert('Los conceptos tienen que sumar justo el importe del comprobante.'); return false; }
+  return true;
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  var fSit = document.getElementById('f-situacion');
+  gestion_admTable('tbl-auditoria', { pageSize: 50, filtroExtra: function (tr) {
+    var v = fSit.value;
+    return !v || (v === 'listo' ? tr.dataset.listo === '1' : tr.dataset[v] === '1');
+  } });
+  recalcularSel();
+});
+</script>
+{% endblock %}

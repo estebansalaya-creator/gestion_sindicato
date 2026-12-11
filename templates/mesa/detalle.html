@@ -108,7 +108,12 @@
 
     {# ── Liquidación ── #}
     <div class="card">
-      {{ ui.card_head('Liquidación', nota='la auditoría de comprobantes la cierra y ahí nace la deuda') }}
+      {% call ui.card_head('Liquidación', nota='la auditoría de comprobantes la cierra y ahí nace la deuda') %}
+        {% if e.id_proveedor and e.estado not in ('anulado', 'rechazado') and liquidaciones|selectattr('fecha_cierre', 'none')|list
+              and puede(url_for('auditoria_comp.bandeja')) %}
+        {{ ui.boton('Auditar', 'secondary', chico=True, icono_='ok', href=url_for('auditoria_comp.bandeja', id_proveedor=e.id_proveedor)) }}
+        {% endif %}
+      {% endcall %}
       <div class="data-table-wrap">
         <table class="data-table compacta" data-exportar="Liquidación {{ e.nro_expediente }}">
           <thead><tr><th>Estado</th><th>Período</th><th>Rubro de pasivo</th><th>Concepto de gasto</th><th class="th-right">Importe</th></tr></thead>

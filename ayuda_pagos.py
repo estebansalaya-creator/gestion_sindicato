@@ -40,7 +40,7 @@ SECCIONES = [
    ]},
    {"tipo": "aviso", "html":
     "Lo importado de AEDA conserva su número de allá. Los comprobantes cargados en este sistema "
-    "todavía no llegan acá hasta que exista la auditoría de comprobantes."},
+    "llegan acá cuando la Auditoría de Comprobantes los aprueba: antes no son deuda."},
  ]},
 
 {
