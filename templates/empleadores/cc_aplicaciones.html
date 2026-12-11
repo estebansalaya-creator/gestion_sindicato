@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
+{% import "_empleador.html" as emp %}
 {% block title %}Aplicación de Cobros{% endblock %}
 
 {#
@@ -110,7 +111,7 @@
 <div class="card">
   {{ ui.card_head('Otro empleador', 'para revisar o desaplicar lo que ya está aplicado') }}
   <form method="get" action="{{ url_for('cc_emp.aplicaciones') }}" class="filter-bar">
-    {% call ui.filtro('CUIT') %}<input type="text" name="cuit" class="mono" size="14" inputmode="numeric" placeholder="30-12345678-9" required>{% endcall %}
+    {% call ui.filtro('Empleador') %}{{ emp.buscar(id='otro-emp') }}{% endcall %}
     {{ ui.boton('Abrir', submit=True, chico=True) }}
   </form>
 </div>

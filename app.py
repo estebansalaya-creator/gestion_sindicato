@@ -49,6 +49,7 @@ from agente_arca import agente_arca_bp                          # noqa: E402
 from mesa import mesa_bp                                        # noqa: E402
 from tesoreria import tesoreria_bp                              # noqa: E402
 from tesoreria_movimientos import tes_mov_bp                    # noqa: E402
+from tesoreria_inversiones import tes_inv_bp                    # noqa: E402
 from recibos_emitidos import rec_emi_bp                         # noqa: E402
 from valores_terceros import valores_bp                         # noqa: E402
 from cheques_emitidos import cheques_bp                         # noqa: E402
@@ -520,6 +521,7 @@ app.register_blueprint(agente_arca_bp)
 app.register_blueprint(mesa_bp)
 app.register_blueprint(tesoreria_bp)
 app.register_blueprint(tes_mov_bp)
+app.register_blueprint(tes_inv_bp)
 app.register_blueprint(rec_emi_bp)
 app.register_blueprint(valores_bp)
 app.register_blueprint(cheques_bp)

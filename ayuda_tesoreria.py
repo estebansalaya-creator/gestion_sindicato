@@ -127,6 +127,35 @@ SECCIONES = [
 
 {
  "grupo": "Movimientos",
+ "id": "tes_inversiones",
+ "titulo": "Inversiones",
+ "url": "/tesoreria/inversiones",
+ "endpoints": ["tes_inv.inversiones"],
+ "resumen": "Plazos fijos: constituir, renovar y rescatar, con vencimiento y tasa.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Registra los plazos fijos. El movimiento de fondos dice que la plata pasó del banco a la cuenta de "
+    "inversión; esta pantalla dice además <b>en qué condiciones</b> quedó colocada: certificado, vencimiento, "
+    "tasa y si se renueva sola. Lista las vigentes por vencimiento, con los días que faltan y el interés "
+    "proyectado, y debajo las renovadas, rescatadas y canceladas."},
+   {"tipo": "campos", "items": [
+     ("Constituir", "Sale de una cuenta del banco y entra a una cuenta de inversión por el capital, con su movimiento entre cuentas. Pide constitución, vencimiento, TNA, certificado y si se renueva sola."),
+     ("Renovar", "Un plazo nuevo desde el vencimiento actual: nuevo vencimiento (posterior), nueva TNA y los intereses del período. La plata no se mueve, así que no hay movimiento entre cuentas. Con <b>capitalizar</b>, los intereses se suman al capital."),
+     ("Rescatar", "El capital vuelve de la cuenta de inversión al banco que elijas, con su movimiento, y la inversión pasa a rescatada."),
+     ("Interés proyectado", "Capital × TNA × días ÷ 365: interés simple sobre la tasa nominal anual. Es una referencia; se registra lo que cargás al renovar o rescatar."),
+   ]},
+   {"tipo": "criterio", "html":
+    "Los intereses <b>no son un movimiento entre cuentas</b>: son plata nueva. Al renovar o rescatar, los "
+    "intereses que cargues generan una <b>orden de ingreso</b> con el motivo INTERESES GANADOS (a la cuenta de "
+    "inversión al renovar, al banco al rescatar), que los lleva a su cuenta contable."},
+   {"tipo": "aviso", "html":
+    "Las cuentas de inversión son las de tipo <b>Inversiones</b> en Cuentas de Fondos; no se usan en los "
+    "movimientos entre cuentas, solo acá. Hace falta el motivo de ingreso <b>INTERESES GANADOS</b> para registrar "
+    "intereses. Anular en Tesorería → Anulaciones el movimiento de la constitución cancela la inversión (si no se "
+    "renovó ni se rescató); anular el del rescate la vuelve a vigente, y la orden de los intereses se anula aparte."},
+ ]},
+{
+ "grupo": "Movimientos",
  "id": "tes_valores",
  "titulo": "Valores de Terceros",
  "url": "/tesoreria/valores",

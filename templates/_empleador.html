@@ -1,0 +1,91 @@
+{#
+  El campo para elegir un empleador por CUIT o por razón social (pedido del
+  11/12/2026: «en el buscador que tenga para buscar por cuit o razón social
+  siempre»). Lo que se tipea busca en /empleadores/api/buscar (cada palabra en
+  la razón social o el nombre de fantasía, los números en el CUIT) y la lista
+  ofrece los que coinciden; al elegir uno, el CUIT va en el oculto `name` y,
+  con `enviar`, se manda el formulario. Un CUIT de 11 dígitos tipeado entero
+  vale sin elegirlo de la lista.
+
+    {% import "_empleador.html" as emp %}
+    {{ emp.buscar(valor=elegido, razon=razon, enviar=True) }}
+#}
+{% macro buscar(valor='', razon='', id='emp', name='cuit', enviar=True, autofocus=False, ancho='26rem') -%}
+<div class="autocompletar buscar-empleador" style="min-width:{{ ancho }}" data-enviar="{{ '1' if enviar else '' }}">
+  <input type="search" id="{{ id }}-q" class="filtro" autocomplete="off" data-enter="off" required
+         placeholder="CUIT o razón social" aria-label="Empleador: CUIT o razón social"
+         value="{{ ((razon ~ ' · ' ~ valor) if razon else valor) if valor else '' }}" {{ 'autofocus' if autofocus }}>
+  <input type="hidden" name="{{ name }}" id="{{ id }}-cuit" value="{{ valor or '' }}">
+  <div class="ac-lista oculto" role="listbox"></div>
+</div>
+<script>
+(function () {
+  if (!window.empleadorBuscador) {
+    window.empleadorBuscador = function (caja) {
+      var q = caja.querySelector('input[type=search]'), oculto = caja.querySelector('input[type=hidden]'),
+          lista = caja.querySelector('.ac-lista'), tmr = null, items = [], activo = -1;
+      function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+      function cerrar() { lista.classList.add('oculto'); activo = -1; }
+      function marcar(i) {
+        var bs = lista.querySelectorAll('.ac-item');
+        bs.forEach(function (b, j) { b.classList.toggle('activo', j === i); });
+        activo = i; if (bs[i]) bs[i].scrollIntoView({block: 'nearest'});
+      }
+      function elegir(i) {
+        var e = items[i]; if (!e) return;
+        oculto.value = e.cuit;
+        q.value = (e.razon_social || '') + ' · ' + e.cuit;
+        q.setCustomValidity('');
+        cerrar();
+        if (caja.dataset.enviar && q.form) q.form.requestSubmit ? q.form.requestSubmit() : q.form.submit();
+      }
+      function buscar() {
+        var t = q.value.trim();
+        if (t.replace(/\D/g, '').length === 11 && !/[a-zA-Z]/.test(t)) oculto.value = t.replace(/\D/g, '');
+        if (t.length < 2) { lista.innerHTML = ''; items = []; cerrar(); return; }
+        clearTimeout(tmr);
+        tmr = setTimeout(function () {
+          fetch('{{ url_for("empleadores.api_buscar") }}?q=' + encodeURIComponent(t), {credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              items = Array.isArray(d) ? d : [];
+              lista.innerHTML = items.length ? items.map(function (e, i) {
+                return '<button type="button" class="ac-item" data-i="' + i + '">' + esc(e.razon_social || e.cuit)
+                     + '<small>CUIT ' + esc(e.cuit) + (e.fantasia ? ' · ' + esc(e.fantasia) : '')
+                     + (e.activo ? '' : ' · inactivo') + '</small></button>';
+              }).join('') : '<div class="ac-vacio">Ningún empleador coincide.</div>';
+              lista.classList.remove('oculto'); activo = -1;
+            }).catch(function () {});
+        }, 250);
+      }
+      q.addEventListener('input', function () { oculto.value = ''; buscar(); });
+      q.addEventListener('focus', function () { if (q.value && !oculto.value) buscar(); });
+      lista.addEventListener('mousedown', function (ev) {
+        var b = ev.target.closest('.ac-item'); if (b) { ev.preventDefault(); elegir(+b.dataset.i); }
+      });
+      q.addEventListener('keydown', function (ev) {
+        var n = items.length, abierta = !lista.classList.contains('oculto');
+        if (ev.key === 'ArrowDown' && n) { ev.preventDefault(); marcar(abierta ? Math.min(activo + 1, n - 1) : 0); lista.classList.remove('oculto'); }
+        else if (ev.key === 'ArrowUp' && n) { ev.preventDefault(); marcar(Math.max(activo - 1, 0)); }
+        else if (ev.key === 'Escape') { cerrar(); }
+        else if (ev.key === 'Enter') {
+          if (abierta && activo >= 0) { ev.preventDefault(); elegir(activo); }
+          else if (!oculto.value && n === 1) { ev.preventDefault(); elegir(0); }
+        }
+      });
+      document.addEventListener('click', function (ev) { if (!caja.contains(ev.target)) cerrar(); });
+      if (q.form) q.form.addEventListener('submit', function (ev) {
+        if (oculto.value) return;
+        if (items.length === 1) { oculto.value = items[0].cuit; return; }
+        ev.preventDefault();
+        q.setCustomValidity('Elegí el empleador de la lista (o escribí el CUIT completo).');
+        q.reportValidity();
+        q.addEventListener('input', function () { q.setCustomValidity(''); }, {once: true});
+      });
+    };
+  }
+  var cajas = document.querySelectorAll('.buscar-empleador:not([data-listo])');
+  cajas.forEach(function (c) { c.dataset.listo = '1'; window.empleadorBuscador(c); });
+})();
+</script>
+{%- endmacro %}

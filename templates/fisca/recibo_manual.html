@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
+{% import "_empleador.html" as emp %}
 {% block title %}Recibo en efectivo o cheque{% endblock %}
 
 {#
@@ -42,10 +43,9 @@
   <form method="get" class="card-body">
     <input type="hidden" name="volver" value="{{ request.values.get('volver', '') }}">
     <div class="campos">
-      <div class="campo" style="--span:3"><label for="cuit">CUIT del empleador <span class="req">*</span></label>
-        <input type="text" id="cuit" name="cuit" inputmode="numeric" maxlength="13" value="{{ elegido }}" required autofocus></div>
-      <div class="campo" style="--span:6"><span class="campo-label">Razón social</span>
-        <div class="td-fuerte" style="padding-top:8px">{{ razon or ('—' if not elegido else 'No está en Empleadores') }}</div></div>
+      <div class="campo" style="--span:8"><label for="emp-q">Empleador <span class="req">*</span></label>
+        {{ emp.buscar(valor=elegido, razon=razon, autofocus=True, ancho="100%") }}
+        {% if elegido and not razon %}<small class="campo-ayuda error">El CUIT {{ elegido }} no está en Empleadores.</small>{% endif %}</div>
     </div>
     <div class="form-acciones">{{ ui.boton('Usar este empleador', 'secondary', submit=True, icono_='buscar') }}</div>
   </form>

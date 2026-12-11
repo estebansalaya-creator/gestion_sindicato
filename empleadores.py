@@ -363,6 +363,30 @@ def abm_empleadores():
     )
 
 
+@empleadores_bp.route("/empleadores/api/buscar")
+def api_buscar():
+    """Empleadores por CUIT o razón social, para los campos que eligen uno
+    (templates/_empleador.html). Cada palabra en la razón social o el nombre de
+    fantasía; los números, en el CUIT. JSON: [{cuit, razon_social, fantasia, activo}]."""
+    if not validasesion():
+        return jsonify({"error": "sesión vencida"}), 401
+    from buscador import _where, palabras
+    textos, numeros = palabras(request.args.get("q", ""))
+    if not textos and not numeros:
+        return jsonify([])
+    where, params = _where(textos, numeros, ["e.razon_social", "e.nombre_fantasia"], ["CAST(e.CUIT AS CHAR)"])
+    exacto = numeros[0] if (len(numeros) == 1 and not textos) else None
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"""SELECT e.CUIT, e.razon_social, e.nombre_fantasia, (e.Activo = 1) AS activo
+                              FROM p_empresas e WHERE {where}
+                             ORDER BY CAST(e.CUIT AS CHAR) = %s DESC, e.Activo = 1 DESC, e.razon_social
+                             LIMIT 15""", params + [exacto])
+            filas = cur.fetchall()
+    return jsonify([{"cuit": str(f["CUIT"]).zfill(11), "razon_social": f["razon_social"] or "",
+                     "fantasia": f["nombre_fantasia"] or "", "activo": bool(f["activo"])} for f in filas])
+
+
 @empleadores_bp.route("/empleadores/arca")
 def consultar_arca():
     """

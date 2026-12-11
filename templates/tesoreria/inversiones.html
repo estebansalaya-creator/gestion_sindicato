@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Inversiones{% endblock %}
+
+{#
+  Tesorería › Inversiones (tes_inv.inversiones, tesoreria_inversiones.py): plazos
+  fijos. Constituir (movimiento banco → cuenta de inversión), renovar (sin
+  movimiento: cambian las condiciones) y rescatar (movimiento inversión →
+  banco). Los intereses, como orden de ingreso con el motivo INTERESES GANADOS.
+  Con un error vuelve en la misma operación y con lo cargado.
+#}
+
+{# La TNA con coma decimal y sin los ceros que sobran: 32,5 %, no 32.5000 %. #}
+{% macro tasa(v) -%}
+{{ ('%.4f' | format((v or 0) | float)).rstrip('0').rstrip('.') | replace('.', ',') }} %
+{%- endmacro %}
+
+{% set f = request.form if request.method == 'POST' else {} %}
+{% set modo = f.get('modo') if f.get('modo') in ('constituir', 'renovar', 'rescatar') else 'constituir' %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Inversiones</h1>
+    <p>Plazos fijos. El movimiento de fondos dice que la plata cambió de cuenta; acá quedan las condiciones: vencimiento, tasa y renovación.</p>
+  </div>
+  {% if puede_mov %}
+  <div class="page-header-acciones">{{ ui.boton('Subdiario', 'secondary', href=url_for('tes_mov.subdiario'), icono_='volver') }}</div>
+  {% endif %}
+</div>
+
+{{ ui.mensajes(errores) }}
+{% if not cuentas_inv %}
+  {{ ui.aviso('No hay ninguna cuenta de fondos habilitada de tipo «Inversiones»: se carga en Tesorería › Tablas › Cuentas de Fondos (una por banco donde se constituyen los plazos fijos).', 'warning') }}
+{% endif %}
+{% if not hay_motivo %}
+  {{ ui.aviso('Falta el motivo de ingreso «INTERESES GANADOS» (Tesorería › Tablas › Motivos de Ingreso, con su cuenta contable): sin él se puede constituir, pero una renovación o un rescate con intereses se rechaza.', 'warning') }}
+{% endif %}
+
+<div class="card">
+  {{ ui.solapas([('constituir', 'Constituir', none), ('renovar', 'Renovar', vigentes | length), ('rescatar', 'Rescatar', vigentes | length)], modo) }}
+
+  {# ── Constituir ── #}
+  {% set es = modo == 'constituir' %}
+  <form method="post" class="abm-panel {{ 'oculto' if not es }}" data-panel="constituir" data-proceso="Constituyendo…">
+    <input type="hidden" name="modo" value="constituir">
+    <div class="bloque">
+      <div class="campos">
+        <div class="campo" style="--span:4;"><label for="c-banco">Sale del banco <span class="req">*</span></label>
+          <select name="id_cuenta_banco" id="c-banco" required>
+            <option value="">— Elegir —</option>
+            {% for c in cuentas_banco %}<option value="{{ c.id }}" {{ 'selected' if es and f.get('id_cuenta_banco') == c.id | string }}>{{ c.nombre }}</option>{% endfor %}
+          </select></div>
+        <div class="campo" style="--span:4;"><label for="c-inversion">Cuenta de inversión <span class="req">*</span></label>
+          <select name="id_cuenta_inversion" id="c-inversion" required>
+            <option value="">— Elegir —</option>
+            {% for c in cuentas_inv %}<option value="{{ c.id }}" {{ 'selected' if (es and f.get('id_cuenta_inversion') == c.id | string) or cuentas_inv | length == 1 }}>{{ c.nombre }}</option>{% endfor %}
+          </select></div>
+        <div class="campo" style="--span:2;"><label for="c-desde">Constitución <span class="req">*</span></label>
+          <input type="date" name="fecha_constitucion" id="c-desde" required max="{{ hoy.isoformat() }}" onchange="proyectar()"
+                 value="{{ f.get('fecha_constitucion') if es and f.get('fecha_constitucion') else hoy.isoformat() }}"></div>
+        <div class="campo" style="--span:2;"><label for="c-hasta">Vencimiento <span class="req">*</span></label>
+          <input type="date" name="fecha_vencimiento" id="c-hasta" required onchange="proyectar()"
+                 value="{{ f.get('fecha_vencimiento', '') if es }}"></div>
+        <div class="campo" style="--span:3;"><label for="c-capital">Capital <span class="req">*</span></label>
+          <input type="text" name="capital" id="c-capital" class="inp-importe importe" inputmode="decimal" required
+                 placeholder="0,00" oninput="proyectar()" value="{{ f.get('capital', '') if es }}"></div>
+        <div class="campo" style="--span:2;"><label for="c-tna">TNA % <span class="req">*</span></label>
+          <input type="number" name="tna" id="c-tna" step="0.0001" min="0" required oninput="proyectar()"
+                 value="{{ f.get('tna', '') if es }}"></div>
+        <div class="campo" style="--span:3;"><label for="c-cert">Certificado</label>
+          <input type="text" name="nro_certificado" id="c-cert" maxlength="30" class="mono" value="{{ f.get('nro_certificado', '') if es }}"></div>
+        <div class="campo" style="--span:4;"><label for="c-coment">Comentario</label>
+          <input type="text" name="comentario" id="c-coment" maxlength="250" value="{{ f.get('comentario', '') if es }}"></div>
+        <div class="campo" style="--span:12;">
+          <label class="campo-check"><input type="checkbox" name="renovacion_automatica" {{ 'checked' if es and f.get('renovacion_automatica') }}>
+            Se renueva automáticamente al vencimiento</label></div>
+      </div>
+    </div>
+    <div class="form-acciones">
+      <span class="campo-ayuda"><span id="c-dias">—</span> días · interés proyectado <b id="c-interes" class="mono">0,00</b>
+        · al vencimiento <b id="c-total" class="mono">0,00</b></span>
+      {{ ui.boton('Constituir', 'primary', submit=True, icono_='guardar') }}
+    </div>
+  </form>
+
+  {# ── Renovar ── #}
+  {% set es = modo == 'renovar' %}
+  <form method="post" class="abm-panel {{ 'oculto' if not es }}" data-panel="renovar" data-proceso="Renovando…">
+    <input type="hidden" name="modo" value="renovar">
+    <div class="bloque">
+      <div class="campos">
+        <div class="campo" style="--span:6;"><label for="n-inversion">Inversión a renovar <span class="req">*</span></label>
+          <select name="id_inversion" id="n-inversion" required>
+            <option value="">— Elegir —</option>
+            {% for v in vigentes %}
+            <option value="{{ v.id }}" data-interes="{{ v.intereses_proyectados }}" {{ 'selected' if es and f.get('id_inversion') == v.id | string }}>
+              {{ v.cuenta }} · {{ v.capital | miles }} · vence {{ v.fecha_vencimiento.strftime('%d/%m/%Y') }}{% if v.nro_certificado %} · {{ v.nro_certificado }}{% endif %}
+            </option>
+            {% endfor %}
+          </select></div>
+        <div class="campo" style="--span:2;"><label for="n-hasta">Nuevo vencimiento <span class="req">*</span></label>
+          <input type="date" name="fecha_vencimiento" id="n-hasta" required value="{{ f.get('fecha_vencimiento', '') if es }}"></div>
+        <div class="campo" style="--span:2;"><label for="n-tna">Nueva TNA % <span class="req">*</span></label>
+          <input type="number" name="tna" id="n-tna" step="0.0001" min="0" required value="{{ f.get('tna', '') if es }}"></div>
+        <div class="campo" style="--span:2;"><label for="n-intereses">Intereses del período</label>
+          <input type="text" name="intereses" id="n-intereses" class="inp-importe importe" inputmode="decimal" placeholder="0,00"
+                 value="{{ f.get('intereses', '') if es }}"></div>
+        <div class="campo" style="--span:6;">
+          <label class="campo-check"><input type="checkbox" name="capitalizar" {{ 'checked' if not es or f.get('capitalizar') }}>
+            Capitalizar los intereses (se suman al capital de la renovación)</label></div>
+        <div class="campo" style="--span:6;">
+          <label class="campo-check"><input type="checkbox" name="renovacion_automatica" {{ 'checked' if es and f.get('renovacion_automatica') }}>
+            Sigue renovándose sola</label></div>
+      </div>
+      <p class="campo-ayuda">Renovar no genera movimiento entre cuentas: la plata sigue en la cuenta de inversión. Los intereses
+        se registran igual como orden de ingreso a esa cuenta, con la fecha del vencimiento, porque son plata nueva.</p>
+    </div>
+    <div class="form-acciones">{{ ui.boton('Renovar', 'primary', submit=True, icono_='guardar') }}</div>
+  </form>
+
+  {# ── Rescatar ── #}
+  {% set es = modo == 'rescatar' %}
+  <form method="post" class="abm-panel {{ 'oculto' if not es }}" data-panel="rescatar" data-proceso="Rescatando…">
+    <input type="hidden" name="modo" value="rescatar">
+    <div class="bloque">
+      <div class="campos">
+        <div class="campo" style="--span:5;"><label for="r-inversion">Inversión a rescatar <span class="req">*</span></label>
+          <select name="id_inversion" id="r-inversion" required>
+            <option value="">— Elegir —</option>
+            {% for v in vigentes %}
+            <option value="{{ v.id }}" data-interes="{{ v.intereses_proyectados }}" {{ 'selected' if es and f.get('id_inversion') == v.id | string }}>
+              {{ v.cuenta }} · {{ v.capital | miles }} · vence {{ v.fecha_vencimiento.strftime('%d/%m/%Y') }}{% if v.nro_certificado %} · {{ v.nro_certificado }}{% endif %}
+            </option>
+            {% endfor %}
+          </select></div>
+        <div class="campo" style="--span:3;"><label for="r-banco">Entra al banco <span class="req">*</span></label>
+          <select name="id_cuenta_banco" id="r-banco" required>
+            <option value="">— Elegir —</option>
+            {% for c in cuentas_banco %}<option value="{{ c.id }}" {{ 'selected' if es and f.get('id_cuenta_banco') == c.id | string }}>{{ c.nombre }}</option>{% endfor %}
+          </select></div>
+        <div class="campo" style="--span:2;"><label for="r-fecha">Fecha de rescate <span class="req">*</span></label>
+          <input type="date" name="fecha_rescate" id="r-fecha" required max="{{ hoy.isoformat() }}"
+                 value="{{ f.get('fecha_rescate') if es and f.get('fecha_rescate') else hoy.isoformat() }}"></div>
+        <div class="campo" style="--span:2;"><label for="r-intereses">Intereses liquidados</label>
+          <input type="text" name="intereses" id="r-intereses" class="inp-importe importe" inputmode="decimal" placeholder="0,00"
+                 value="{{ f.get('intereses', '') if es }}"></div>
+      </div>
+      <p class="campo-ayuda">El capital vuelve al banco con su movimiento; los intereses que liquidó el banco entran como orden de ingreso a esa misma cuenta.</p>
+    </div>
+    <div class="form-acciones">{{ ui.boton('Rescatar', 'primary', submit=True, icono_='guardar') }}</div>
+  </form>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Vigentes', nota=(vigentes | length) ~ (' inversión' if vigentes | length == 1 else ' inversiones') ~ ' · capital $ ' ~ (total_vigente | miles)) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-vigentes" data-exportar="Inversiones vigentes">
+      <thead><tr><th class="col-acciones" data-no-sort>Acciones</th><th>Cuenta</th><th>Certificado</th><th>Constitución</th><th>Vencimiento</th>
+        <th class="th-right">Días</th><th class="th-right">Capital</th><th class="th-right">TNA</th><th class="th-right">Interés proyectado</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for v in vigentes %}
+        <tr>
+          <td><div class="acciones">{% if v.c_movimiento_entre_cuentasId %}{{ ui.accion('ver', href=url_for('tes_mov.movimiento', id_movimiento=v.c_movimiento_entre_cuentasId), titulo='Ver el movimiento que la constituyó') }}{% endif %}</div></td>
+          <td class="td-fuerte">{{ v.cuenta }}</td>
+          <td class="td-mono">{{ v.nro_certificado or '—' }}</td>
+          <td data-valor="{{ v.fecha_constitucion.isoformat() }}">{{ v.fecha_constitucion.strftime('%d/%m/%Y') }}</td>
+          <td data-valor="{{ v.fecha_vencimiento.isoformat() }}">{{ v.fecha_vencimiento.strftime('%d/%m/%Y') }}</td>
+          <td class="td-right" data-num="{{ v.dias }}">{{ v.dias }}</td>
+          <td class="td-right" data-num="{{ v.capital }}">{{ v.capital | miles }}</td>
+          <td class="td-right" data-num="{{ v.tna }}">{{ tasa(v.tna) }}</td>
+          <td class="td-right" data-num="{{ v.intereses_proyectados }}">{{ v.intereses_proyectados | miles }}</td>
+          <td>
+            {% if v.faltan < 0 %}{{ ui.estado('Vencida hace ' ~ (-v.faltan) ~ ' d', 'danger') }}
+            {% elif v.faltan <= 7 %}{{ ui.estado('Vence en ' ~ v.faltan ~ ' d', 'warn') }}
+            {% else %}{{ ui.estado('En ' ~ v.faltan ~ ' d', 'ok') }}{% endif %}
+            {% if v.renovacion_automatica %}{{ ui.estado('Se renueva sola', 'info') }}{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="10" class="no-data">No hay inversiones vigentes.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if historial %}
+<div class="card">
+  {{ ui.card_head('Rescatadas, renovadas y canceladas', nota='las 60 más recientes' if historial | length >= 60 else none) }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-historial" data-exportar="Inversiones cerradas">
+      <thead><tr><th class="col-acciones" data-no-sort>Acciones</th><th>Cuenta</th><th>Certificado</th><th>Constitución</th><th>Cierre</th>
+        <th class="th-right">Capital</th><th class="th-right">TNA</th><th class="th-right">Intereses</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for v in historial %}{% set id_mov = v.c_movimiento_entre_cuentasId_rescate or v.c_movimiento_entre_cuentasId %}
+        <tr>
+          <td><div class="acciones">{% if id_mov %}{{ ui.accion('ver', href=url_for('tes_mov.movimiento', id_movimiento=id_mov), titulo='Ver el movimiento del rescate' if v.c_movimiento_entre_cuentasId_rescate else 'Ver el movimiento que la constituyó') }}{% endif %}</div></td>
+          <td class="td-fuerte">{{ v.cuenta }}</td>
+          <td class="td-mono">{{ v.nro_certificado or '—' }}</td>
+          <td data-valor="{{ v.fecha_constitucion.isoformat() }}">{{ v.fecha_constitucion.strftime('%d/%m/%Y') }}</td>
+          <td data-valor="{{ v.fecha_rescate.isoformat() if v.fecha_rescate else '' }}">{{ v.fecha_rescate.strftime('%d/%m/%Y') if v.fecha_rescate else '—' }}</td>
+          <td class="td-right" data-num="{{ v.capital }}">{{ v.capital | miles }}</td>
+          <td class="td-right" data-num="{{ v.tna }}">{{ tasa(v.tna) }}</td>
+          <td class="td-right" data-num="{{ v.intereses_cobrados or 0 }}">{{ (v.intereses_cobrados or 0) | miles }}</td>
+          <td>{{ ui.estado(v.estado | capitalize, {'renovada': 'info', 'rescatada': 'neutro', 'cancelada': 'danger'}.get(v.estado, 'neutro')) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<script>
+function leerAR(t) {
+  t = (t || '').replace(/\s|\$/g, '');
+  if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+  var v = parseFloat(t); return isNaN(v) ? 0 : v;
+}
+// Interés lineal sobre TNA, base 365: una proyección. Al vencimiento se carga lo que liquidó el banco.
+function proyectar() {
+  var cap = leerAR(document.getElementById('c-capital').value);
+  var tna = parseFloat(document.getElementById('c-tna').value || '0') || 0;
+  var d1 = document.getElementById('c-desde').value, d2 = document.getElementById('c-hasta').value;
+  var dias = (d1 && d2) ? Math.round((new Date(d2) - new Date(d1)) / 86400000) : 0;
+  var interes = dias > 0 ? Math.round(cap * tna / 100 * dias / 365 * 100) / 100 : 0;
+  document.getElementById('c-dias').textContent = dias > 0 ? dias : '—';
+  document.getElementById('c-interes').textContent = numeroAR(interes);
+  document.getElementById('c-total').textContent = numeroAR(cap + interes);
+}
+// Al elegir la inversión se propone el interés proyectado; se corrige con lo que liquidó el banco.
+['n-inversion', 'r-inversion'].forEach(function (id) {
+  var sel = document.getElementById(id), destino = document.getElementById(id[0] + '-intereses');
+  sel.addEventListener('change', function () {
+    var o = sel.options[sel.selectedIndex];
+    if (o && o.dataset.interes && !destino.value) destino.value = numeroAR(parseFloat(o.dataset.interes));
+  });
+});
+document.addEventListener('DOMContentLoaded', proyectar);
+</script>
+{% endblock %}

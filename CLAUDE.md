@@ -90,6 +90,7 @@ gestion_sindicato/
   mesa.py                 mesa de entradas: bandeja, expediente, movimientos, anulación, PDF
   tesoreria.py            tablas de tesorería: cuentas de fondos y chequeras, bancos BCRA, conceptos, motivos
   tesoreria_movimientos.py  subdiario, movimientos entre cuentas, depósitos, extracciones, órdenes de ingreso, anulaciones
+  tesoreria_inversiones.py  Tesorería › Inversiones: plazos fijos (constituir, renovar, rescatar) e intereses
   tesoreria_panel.py      Panel de Control de Tesorería: lo pendiente y los saldos de las cuentas
   extractos.py            Extractos Bancarios: importar (BNA, ICBC, Interbanking .xlsx), ver, borrar un renglón suelto
   extractos_bancarios.py  los parsers de los extractos y el control de cuenta (de gestion_adm)
@@ -180,6 +181,8 @@ gestion_sindicato/
     base.html             estructura, menú, JS común (grillas, solapas, diálogos)
     _ui.html              macros de interfaz: íconos, acciones, filtros, mensajes, estados
     _contactos.html       bloque de contactos, el mismo en todas las pantallas
+    _empleador.html       emp.buscar(): elegir un empleador por CUIT o razón social (/empleadores/api/buscar); va
+                          en todo campo que pide un empleador (recibos, acta nueva, aplicación de cobros)
     estilos.html          guía visual (/estilos)
     ayuda/                manual.html, indice.html y _bloques.html (cómo se dibuja cada tipo de bloque)
     login.html  404.html  inicio.html (el panel de inicio, /menu)
@@ -298,6 +301,7 @@ repetiría en la URL lo que dice el dominio.
 /tesoreria/movimientos      subdiario de cuentas de fondos; ?cuenta, ?origen, ?desde, ?hasta, ?imp_desde, ?imp_hasta, ?anulados=1
 /tesoreria/movimientos/nuevo/<transferencia|deposito|extraccion>   alta de un movimiento entre cuentas
 /tesoreria/nueva_orden_concepto   orden de ingreso       /tesoreria/ingreso/<id>  /tesoreria/movimiento/<id>  fichas
+/tesoreria/inversiones      plazos fijos: POST modo=constituir|renovar|rescatar
 /tesoreria/anulaciones      pagos, órdenes de ingreso y movimientos vigentes; /anular POST
 /tesoreria/recibos          recibos emitidos: ?q, ?nro (exacto), ?desde, ?hasta, ?clase, ?talonario, ?cuenta,
                              ?aplicacion, ?estado=vigente|anulado|todos, orden y página; /exportar (Excel)
@@ -2410,3 +2414,23 @@ colores, `.btn-accion` definido dos veces): acá eso no se repite.
   como tipos de movimiento de mesa de entradas
 - `c_movimientos_de_fondos` es el libro único de tesorería: un renglón por comprobante y cuenta
 - `c_movimiento_entre_cuentas` es solo entre cuentas propias — no hay tercero involucrado
+
+## Inversiones (plazos fijos)
+
+`tesoreria_inversiones.py` (`/tesoreria/inversiones`, la opción del menú que estaba «pendiente»; pedido del
+11/12/2026), la pantalla de gestion_adm (`tesoreria_routes.inversiones`) sobre `c_inversiones` (vino con la base). No
+necesita SQL.
+
+- **Constituir**: movimiento entre cuentas tipo `inversiones` de un banco (B) a una cuenta de inversión (I) + la fila
+  vigente (certificado, constitución, vencimiento, capital, TNA, renovación automática). **Renovar**: sin movimiento;
+  la vigente pasa a «renovada» y se crea otra desde su vencimiento (`c_inversiones_origenId`), con los intereses en
+  el capital si se capitalizan. **Rescatar**: movimiento inversión → banco por el capital, «rescatada».
+- **Intereses**: orden de ingreso `varios` con el motivo **INTERESES GANADOS** (`c_motivos_de_ingreso`, por
+  descripción): a la cuenta de inversión con la fecha del vencimiento al renovar, al banco al rescatar. Sin el motivo
+  la pantalla avisa y una operación con intereses se rechaza.
+- La TNA se lee con punto o coma (`_tasa`): en gestion_adm, con `_num`, 32,5 % se guardaba 325 %.
+- **Anulaciones** (`impedimento_movimiento`, `al_anular_movimiento`, llamadas desde `tesoreria_movimientos`): anular
+  el movimiento de la constitución de una vigente la deja «cancelada»; si ya se renovó o rescató no se anula. Anular
+  el del rescate la vuelve a «vigente» (la orden de los intereses se anula aparte). gestion_adm no lo contempla.
+- Las cuentas tipo I no se ofrecen en los movimientos entre cuentas (`_cuenta_admitida`): solo acá.
+

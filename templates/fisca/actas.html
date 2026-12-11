@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
+{% import "_empleador.html" as emp %}
 {% block title %}Actas de Fiscalización{% endblock %}
 
 {#
@@ -24,7 +25,7 @@
 <div class="card">
   {{ ui.card_head('Acta nueva', 'para un empleador: se calcula con lo que dice hoy su cuenta corriente') }}
   <form method="get" action="{{ url_for('fisca_acta.acta_nueva') }}" class="filter-bar">
-    {% call ui.filtro('CUIT del empleador') %}<input type="text" name="cuit" class="mono" size="15" inputmode="numeric" placeholder="30-12345678-9" required>{% endcall %}
+    {% call ui.filtro('Empleador') %}{{ emp.buscar(id='acta-emp', enviar=False) }}{% endcall %}
     {{ ui.boton('Calcular', submit=True, chico=True) }}
   </form>
 </div>

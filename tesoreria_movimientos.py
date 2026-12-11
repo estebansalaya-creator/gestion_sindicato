@@ -757,6 +757,10 @@ def _texto_siguio(v) -> str:
 
 def _impedimentos_movimiento(cur, id_mov, fecha) -> list[str]:
     motivos = anulaciones.motivos_para_no_anular(cur, "movimiento", id_mov, fecha)
+    from tesoreria_inversiones import impedimento_movimiento
+    inv = impedimento_movimiento(cur, id_mov)
+    if inv:
+        motivos.append(inv)
     cur.execute(SQL_VALORES_SIGUIERON.format(marcas="%s"), (id_mov,))
     for v in cur.fetchall():
         motivos.append(_texto_siguio(v))
@@ -793,6 +797,13 @@ def _impedimentos_lote(cur, filas: list[dict], admin: bool) -> None:
             cur.execute(sql.format(marcas=marcas), parte)
             for v in cur.fetchall():
                 lista[int(v["id"])]["impedimentos"].append(texto(v) if callable(texto) else texto.format(**v))
+    # Inversiones: el movimiento que constituyó una inversión ya renovada o rescatada.
+    lista = {int(x["id"]): x for x in por_origen["movimiento"]}
+    for parte, marcas in anulaciones._tandas(list(lista)):
+        cur.execute(f"""SELECT c_movimiento_entre_cuentasId AS id, id AS id_inv, estado FROM c_inversiones
+                         WHERE c_movimiento_entre_cuentasId IN ({marcas}) AND estado <> 'vigente'""", parte)
+        for v in cur.fetchall():
+            lista[int(v["id"])]["impedimentos"].append(f"constituyó la inversión {v['id_inv']}, que ya está {v['estado']}")
 
 
 def _filtros_anulaciones(args) -> dict:
@@ -977,7 +988,10 @@ def anular():
                                        (id_valor, estado_anterior, estado_nuevo, motivo, id_movimiento_cuentas, id_usuario)
                                    VALUES (%s, 'rechazado', 'depositado', %s, %s, %s)""",
                                 (v["id"], f"Anulación del rechazo MOV-{id_ref}: {motivo}"[:200], id_ref, uid))
-                msg = (f"MOV-{id_ref} anulado." + (f" {len(valores)} valor(es) vuelven a cartera." if valores else "")
+                from tesoreria_inversiones import al_anular_movimiento
+                txt_inv = al_anular_movimiento(cur, id_ref)
+                msg = (f"MOV-{id_ref} anulado." + txt_inv
+                       + (f" {len(valores)} valor(es) vuelven a cartera." if valores else "")
                        + (f" {len(rechazados)} valor(es) dejan de estar rechazados y vuelven a depositados."
                           if rechazados else ""))
             else:
