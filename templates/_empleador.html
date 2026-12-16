@@ -51,7 +51,7 @@
               items = Array.isArray(d) ? d : [];
               lista.innerHTML = items.length ? items.map(function (e, i) {
                 return '<button type="button" class="ac-item" data-i="' + i + '">' + esc(e.razon_social || e.cuit)
-                     + '<small>CUIT ' + esc(e.cuit) + (e.fantasia ? ' · ' + esc(e.fantasia) : '')
+                     + '<small>CUIT ' + esc(e.cuit) + (e.fantasia && e.fantasia !== e.razon_social ? ' · ' + esc(e.fantasia) : '')
                      + (e.activo ? '' : ' · inactivo') + '</small></button>';
               }).join('') : '<div class="ac-vacio">Ningún empleador coincide.</div>';
               lista.classList.remove('oculto'); activo = -1;
