@@ -625,6 +625,16 @@ simplemente no se dibuja, que es más difícil de notar que un error.
   transferencias del extracto sin recibo (las que AEDA registró en su orden del mes, marcadas). El nombre de la solapa
   es el concepto de Datos del Sindicato; `?solapa=cuota_social`. Lo de antes de noviembre de 2026 no tiene recibo por
   afiliado: AEDA lo registró junto.
+- **Alias de pago** (pedido del 16/12/2026, el de gestion_adm; `sql/afiliados_alias_pago_20261216.sql`):
+  `p_afiliados.alias_pago` al lado del CBU, validado con la regla del archivo de transferencias (`es_alias`, copia de
+  `transferencias_formatos.es_alias`: ese módulo importa `afiliados`). Con CBU y alias, la transferencia va al CBU;
+  el alias es el respaldo (`transferencias_lote`, `pagos_datos.cbu_beneficiarios`) y la solicitud de reintegro lo
+  propone si la ficha no tiene CBU. Sin el script todo anda sin el alias (`db.hay_columna`, que recuerda solo el
+  «sí»: correr el script no pide reiniciar).
+- **Reintegros** (solapa de la ficha, pedido del 11/12/2026; `reintegros_datos.del_afiliado`): un renglón por gasto
+  de las solicitudes en que es beneficiario o que están a su nombre (el titular ve las de su grupo), con concepto,
+  clase, importes, estado y orden de pago; el ojo abre la solicitud. Solo para quien tiene alguna opción de
+  Reintegros (`reintegros.puede_ver`); `?solapa=reintegros`.
 - **Aportes OSEDA** (solapa de la ficha, pedido del 15/11/2026; `afiliado_aportes.py`, `_aportes_oseda.html`): la
   solapa Aportes del Análisis de afiliado de gestion_adm (`afiliado_analisis._aportes` + `padron._fila_diferencia`),
   **solo para quien tiene o tuvo DDJJ de OSEDA**: si nadie del grupo familiar figura en `f_ddjj_procesada`, no hay

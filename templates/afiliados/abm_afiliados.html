@@ -41,7 +41,7 @@
    también desde la consulta. #}
 {% set inicial = 'datos' if (afiliado or errores or (not consulta and request.args.get('nuevo'))) else 'listado' %}
 {# ?solapa=… vuelve a la solapa desde la que se guardó (empleadores, documentación). #}
-{% if editando and request.args.get('solapa') in ('grupo', 'empleadores', 'aportes', 'documentacion', 'contactos', 'movimientos', 'cuota_social') %}
+{% if editando and request.args.get('solapa') in ('grupo', 'empleadores', 'aportes', 'documentacion', 'contactos', 'movimientos', 'cuota_social', 'reintegros') %}
   {% set inicial = request.args.get('solapa') %}
 {% endif %}
 {# «Aportes OSEDA» no está en la lista: solo la tiene quien tiene o tuvo DDJJ de
@@ -57,6 +57,9 @@
                                           ('documentacion', 'Documentación', documentos|length),
                                           ('contactos', 'Contactos', contactos|length),
                                           ('movimientos', 'Movimientos', movimientos|length)] %}
+  {% if puede_reint %}
+    {% set lista_solapas = lista_solapas + [('reintegros', 'Reintegros', reintegros_af | map(attribute='id_reintegro') | unique | list | length)] %}
+  {% endif %}
   {# Los recibos al afiliado por la cuota social YMCA (recibos_afiliado.py). #}
   {% if cfg_social %}
     {% set lista_solapas = lista_solapas + [('cuota_social', cfg_social.concepto, recibos_social|length)] %}
@@ -457,6 +460,14 @@
                    value="{{ a.get('cbu_pago') or '' }}" oninput="avisarCbu(this)">
             <small class="campo-ayuda" id="cbu-ayuda"></small>
           </div>
+          {# El alias va al lado del CBU, no en su lugar (como gestion_adm): con los dos, la
+             transferencia va al CBU, que no cambia; un alias se puede reasignar sin aviso. #}
+          <div class="campo" style="--span:3;">
+            <label for="alias_pago">Alias de pago</label>
+            <input type="text" name="alias_pago" id="alias_pago" class="mono" maxlength="50" autocomplete="off"
+                   placeholder="6 a 20 caracteres" value="{{ a.get('alias_pago') or '' }}">
+            <small class="campo-ayuda">Se usa si no hay CBU. Letras, números, punto y guion.</small>
+          </div>
           <div class="campo" style="--span:3;">
             <label for="fecha_certificado_estudios">Certificado de estudios</label>
             <input type="date" name="fecha_certificado_estudios" id="fecha_certificado_estudios"
@@ -746,6 +757,46 @@
    y sus transferencias del extracto que todavía no tienen recibo. Se emiten en
    Fiscalización → Emisión de Recibos. Lo de antes de noviembre de 2026 AEDA lo
    registró junto, por mes: no tiene recibo por afiliado. #}
+{# Reintegros y subsidios (reintegros_datos.del_afiliado): un renglón por gasto de las
+   solicitudes en que es beneficiario o que están a su nombre (el titular ve las de su
+   grupo). El ojo abre la solicitud. #}
+{% if editando and puede_reint %}
+{% set vigentes_r = reintegros_af | rejectattr('estado', 'in', ['anulada', 'rechazada']) | list %}
+<div class="abm-panel {{ 'oculto' if inicial != 'reintegros' }}" data-panel="reintegros">
+  <div class="card">
+    {{ ui.card_head('Reintegros y subsidios', nota=(reintegros_af | map(attribute='id_reintegro') | unique | list | length) ~ ' solicitud(es) · solicitado $ ' ~ ((vigentes_r | sum(attribute='importe_solicitado')) | miles) ~ ' · aprobado $ ' ~ ((vigentes_r | selectattr('importe_aprobado') | sum(attribute='importe_aprobado')) | miles) ~ ' (sin anuladas ni rechazadas)') }}
+    {{ ui.barra_filtros('Buscar por solicitud, concepto, beneficiario…') }}
+    <div class="data-table-wrap">
+      <table class="data-table" id="tbl-reintegros-af" data-exportar="Reintegros {{ a.get('cuil') }}">
+        <thead><tr><th class="col-acciones" data-no-sort>Acciones</th><th>Solicitud</th><th>Fecha</th><th>Clase</th><th>Concepto</th>
+          <th>Beneficiario</th><th>Gasto</th><th>Comprobante</th><th class="th-right">Solicitado</th><th class="th-right">Aprobado</th>
+          <th>Estado</th><th>Orden de pago</th></tr></thead>
+        <tbody>
+          {% for r in reintegros_af %}
+          <tr class="{{ 'fila-baja' if r.estado in ('anulada', 'rechazada') }}">
+            <td><div class="acciones">{{ ui.accion('ver', href=url_for('reintegros.ficha', id_reintegro=r.id_reintegro), titulo='Ver la solicitud') }}</div></td>
+            <td class="td-mono">{{ r.nro_solicitud }}</td>
+            <td data-valor="{{ r.fecha_solicitud.isoformat() if r.fecha_solicitud else '' }}">{{ r.fecha_solicitud.strftime('%d/%m/%Y') if r.fecha_solicitud else '—' }}</td>
+            <td>{{ r.clase_txt }}</td>
+            <td>{{ r.concepto }}</td>
+            <td>{{ r.beneficiario }}{% if r.id_beneficiario != a.get('id_afiliado') %}<div class="chico td-muted">{{ r.parentesco }}{% if r.id_titular != a.get('id_afiliado') %} · a nombre de {{ r.titular }}{% endif %}</div>{% endif %}</td>
+            <td data-valor="{{ r.fecha_gasto.isoformat() if r.fecha_gasto else '' }}">{{ r.fecha_gasto.strftime('%d/%m/%Y') if r.fecha_gasto else '—' }}</td>
+            <td class="td-mono td-muted">{{ r.nro_comprobante or '—' }}</td>
+            <td class="td-right" data-num="{{ r.importe_solicitado or 0 }}">{{ (r.importe_solicitado or 0) | miles }}</td>
+            <td class="td-right td-fuerte" data-num="{{ r.importe_aprobado or 0 }}">{{ r.importe_aprobado | miles if r.importe_aprobado is not none else '—' }}</td>
+            <td>{{ ui.estado(r.estado_txt, r.estado_tipo) }}</td>
+            <td class="td-mono">{{ r.nro_orden_pago or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr class="no-data-row"><td colspan="12" class="no-data">No tiene reintegros ni subsidios.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 {% if editando and cfg_social %}
 <div class="abm-panel {{ 'oculto' if inicial != 'cuota_social' }}" data-panel="cuota_social">
   {% if transf_social %}

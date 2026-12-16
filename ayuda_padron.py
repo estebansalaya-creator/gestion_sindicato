@@ -70,6 +70,9 @@ SECCIONES = [
      ("ARCA dice distinto", "Lo cargado no se pisa: se lista lo diferente con <b>Usar los datos de ARCA</b>."),
      ("Fallecimiento · clave no activa", "Si ARCA los informa, se avisan."),
      ("Agregar familiar", "Desde la ficha del titular: abre un alta con el grupo y el domicilio del titular."),
+     ("CBU y alias de pago", "Para pagarle reintegros por transferencia. El CBU se controla con su dígito; el alias, "
+      "de 6 a 20 caracteres (letras, números, punto y guion). Con los dos cargados la transferencia va al CBU, que "
+      "no cambia; el alias se usa cuando no hay CBU. La solicitud de reintegro los propone."),
    ]},
    {"tipo": "criterio", "html":
     "<b>Apellido y nombres</b> van en un solo campo, primero el apellido, como en el DNI: los "

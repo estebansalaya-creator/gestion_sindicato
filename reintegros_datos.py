@@ -38,7 +38,7 @@ from decimal import Decimal, InvalidOperation
 import pymysql
 
 import tesoreria
-from db import get_connection
+from db import get_connection, hay_columna
 
 ESTADOS = [
     ("borrador",     "Borrador"),
@@ -259,9 +259,10 @@ def buscar_titulares(texto: str, limite: int = 25) -> list[dict]:
     like_num = f"%{digitos}%" if digitos else like
     with get_connection() as conn:
         with conn.cursor() as cur:
+            alias = "a.alias_pago" if hay_columna(cur, "p_afiliados", "alias_pago") else "NULL"
             cur.execute(f"""
                 SELECT a.id_afiliado, a.cuil, a.nro_documento,
-                       a.cbu_pago, {NOMBRE} AS nombre_completo,
+                       a.cbu_pago, {alias} AS alias_pago, {NOMBRE} AS nombre_completo,
                        {_COLS_BAJA}
                 FROM   p_afiliados a
                 WHERE  {_ACTIVO_O_PROTEGIDO}
@@ -439,6 +440,37 @@ def listar(estado: str | None = None) -> list[dict]:
         r["conceptos"] = e.get("conceptos") or ""
         r["conceptos_txt"] = e.get("conceptos_txt") or ""
         r["atributos"] = atrib.get(r["id"]) or ""
+    return filas
+
+
+def del_afiliado(cur, id_afiliado) -> list[dict]:
+    """La solapa Reintegros de la ficha del afiliado (pedido del 11/12/2026): un
+    renglón por gasto, de las solicitudes en que figura como beneficiario o que
+    están a su nombre (la solicitud es del titular: el titular ve también lo de
+    su grupo). De la más nueva a la más vieja."""
+    cur.execute(f"""
+        SELECT d.id AS id_detalle, d.id_reintegro, r.nro_solicitud, r.fecha_solicitud, r.estado,
+               d.fecha_gasto, d.nro_comprobante, d.importe_solicitado, d.importe_aprobado,
+               cg.descripcion AS concepto, COALESCE(cg.clase_reintegro, 'reintegro') AS clase,
+               {NOMBRE} AS beneficiario, a.id_afiliado AS id_beneficiario,
+               COALESCE(p.descripcion, 'Titular') AS parentesco,
+               t.apellido_nombres AS titular, r.id_afiliado AS id_titular,
+               op.nro_orden AS nro_orden_pago
+          FROM c_reintegro_afiliados_detalle d
+          JOIN c_reintegro_afiliados r     ON r.id = d.id_reintegro
+          JOIN c_concepto_de_gastos cg     ON cg.id = d.id_concepto_gasto
+          JOIN p_afiliados a               ON a.id_afiliado = d.id_afiliado
+          JOIN p_afiliados t               ON t.id_afiliado = r.id_afiliado
+          LEFT JOIN p_parentesco p         ON p.codigo = a.cod_parentesco
+          LEFT JOIN pago_ordenes op        ON op.id = r.id_orden_pago
+         WHERE d.id_afiliado = %s OR r.id_afiliado = %s
+         ORDER BY r.fecha_solicitud DESC, r.id DESC, d.id""", (id_afiliado, id_afiliado))
+    filas = cur.fetchall()
+    for f in filas:
+        f["estado"] = estado_clave(f["estado"])
+        f["estado_txt"] = estado_label(f["estado"])
+        f["estado_tipo"] = ESTADOS_TIPO.get(f["estado"], "neutro")
+        f["clase_txt"] = CLASES.get(f["clase"], "Reintegro")
     return filas
 
 

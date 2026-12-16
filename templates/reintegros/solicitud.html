@@ -419,7 +419,12 @@ function elegirTitular(i) {
   if (!inp.value.trim()) {
     var cbu = String(a.cbu_pago || '').replace(/\D/g, '');
     msg.className = 'campo-ayuda';
-    if (!cbu) { msg.classList.add('error'); msg.textContent = 'El afiliado no tiene CBU de pago en su ficha.'; }
+    var alias = String(a.alias_pago || '').trim(), inpAlias = document.getElementById('alias_destino');
+    if (!cbu && alias) {
+      if (!inpAlias.value.trim()) inpAlias.value = alias;
+      msg.classList.add('ok'); msg.textContent = 'Sin CBU en la ficha: se toma su alias de pago, ' + alias + '.';
+    }
+    else if (!cbu) { msg.classList.add('error'); msg.textContent = 'El afiliado no tiene CBU ni alias de pago en su ficha.'; }
     else {
       inp.value = cbu;
       msg.classList.add(cbu.length === 22 ? 'ok' : 'error');
@@ -445,7 +450,7 @@ function cambiarTitular() {
   if (document.querySelectorAll('#renglones .renglon').length &&
       !confirm('Al cambiar el titular se quitan los renglones cargados. ¿Seguir?')) return;
   document.getElementById('renglones').innerHTML = '';
-  ['id_afiliado', 'q-titular', 'cbu_destino'].forEach(function (id) { document.getElementById(id).value = ''; });
+  ['id_afiliado', 'q-titular', 'cbu_destino', 'alias_destino'].forEach(function (id) { document.getElementById(id).value = ''; });
   document.getElementById('cbu-origen').textContent = '';
   document.getElementById('box-titular').classList.add('oculto');
   document.getElementById('box-buscador').classList.remove('oculto');

@@ -249,3 +249,20 @@ def roles_y_menu(id_usuario: int) -> tuple[list[str], list[int]]:
                             i = padre[i]
 
     return roles, sorted(menu_ids)
+
+
+#: Columnas que ya se vio que existen (las que agrega un script que puede no haberse
+#: corrido todavía). Solo se recuerda el «sí»: el «no» se vuelve a preguntar, así
+#: correr el script no pide reiniciar el sitio.
+_COLUMNAS_VISTAS: set[tuple[str, str]] = set()
+
+
+def hay_columna(cur, tabla: str, columna: str) -> bool:
+    if (tabla, columna) in _COLUMNAS_VISTAS:
+        return True
+    cur.execute("""SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s""", (tabla, columna))
+    if cur.fetchone()["n"]:
+        _COLUMNAS_VISTAS.add((tabla, columna))
+        return True
+    return False

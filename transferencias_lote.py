@@ -19,7 +19,7 @@ DE DÓNDE SALE EL DESTINO, EN ORDEN
 1. el instrumento del pago (lo que se escribió al emitir: manda sobre todo);
 2. proveedor y anticipo: la ficha del proveedor (CBU, si no alias);
 3. reintegro: el renglón de la orden, la solicitud y la ficha del afiliado
-   (`p_afiliados.cbu_pago`), y en cada nivel el CBU antes que el alias: el CBU
+   (`p_afiliados.cbu_pago`, si no `alias_pago`), y en cada nivel el CBU antes que el alias: el CBU
    no cambia, un alias se puede reasignar a otra cuenta sin aviso.
 Concepto y sueldos no se transfieren desde acá.
 """
@@ -29,6 +29,7 @@ from __future__ import annotations
 import datetime
 
 import anulaciones
+from db import hay_columna
 import transferencias_formatos as tf
 
 #: Las clases de orden que salen por esta pantalla. Lista de lo que ENTRA: una
@@ -73,16 +74,18 @@ def resolver_beneficiario(cur, id_pago: int, id_instrumento: int | None = None) 
         b = provs[0] if provs else {}
         destino_ficha = _primero(b.get("cbu"), b.get("alias"))
     elif clase == "reintegro":
-        cur.execute("""SELECT rd.nombre, rd.cuil AS cuit,
+        alias_af = "a.alias_pago" if hay_columna(cur, "p_afiliados", "alias_pago") else "NULL"
+        cur.execute(f"""SELECT rd.nombre, rd.cuil AS cuit,
                               rd.cbu_destino AS cbu_rd, rd.alias_destino AS alias_rd,
-                              r.cbu_destino AS cbu_r, r.alias_destino AS alias_r, a.cbu_pago AS cbu_af
+                              r.cbu_destino AS cbu_r, r.alias_destino AS alias_r, a.cbu_pago AS cbu_af,
+                              {alias_af} AS alias_af
                          FROM pago_ordenes_reintegro_det rd
                          LEFT JOIN c_reintegro_afiliados r ON r.id = rd.id_reintegro
                          LEFT JOIN p_afiliados a ON a.id_afiliado = rd.id_afiliado
                         WHERE rd.id_orden = %s ORDER BY rd.id LIMIT 1""", (id_orden,))
         b = cur.fetchone() or {}
         destino_ficha = _primero(b.get("cbu_rd"), b.get("alias_rd"), b.get("cbu_r"),
-                                 b.get("alias_r"), b.get("cbu_af"))
+                                 b.get("alias_r"), b.get("cbu_af"), b.get("alias_af"))
     else:
         return {"nombre": None, "cuit": None, "cbu": None, "cbu_origen": None,
                 "motivo": f"las órdenes de clase «{clase}» no se transfieren desde acá"}

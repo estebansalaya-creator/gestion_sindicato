@@ -61,7 +61,7 @@ import documentacion as _doc
 import paginar
 import recibos_afiliado as _ra
 from exportar import xlsx
-from db import get_connection, puede, validasesion
+from db import get_connection, hay_columna, puede, validasesion
 from empleadores import cuit_valido     # CUIL y CUIT comparten el dígito verificador
 
 log = logging.getLogger(__name__)
@@ -94,6 +94,7 @@ CAMPOS = {
     "codigo_postal":              "Código postal",
     "provincia":                  "Provincia",
     "cbu_pago":                   "CBU",
+    "alias_pago":                 "Alias de pago",
     "incapacidad":                "Discapacidad",
     "fecha_alta":                 "Fecha de alta",
     "fecha_certificado_estudios": "Certificado de estudios",
@@ -184,6 +185,7 @@ def _datos_del_form(form, errores) -> dict:
         "codigo_postal":              txt("codigo_postal", 8),
         "provincia":                  num("provincia"),
         "cbu_pago":                   digitos(form.get("cbu_pago")) or None,
+        "alias_pago":                 (form.get("alias_pago") or "").strip() or None,
         "incapacidad":                1 if form.get("incapacidad") else 0,
         "fecha_alta":                 _fecha_form(form.get("fecha_alta"),
                                                   "Fecha de alta", errores),
@@ -247,6 +249,11 @@ def _validar(cur, d: dict, antes: dict | None, cat: dict, errores: list[str]):
         d["nro_documento"] = d["cuil"][2:10]
     if len(d["nro_documento"]) > 8:
         errores.append("El documento tiene más de 8 dígitos.")
+    # El alias con la regla del archivo de transferencias (como gestion_adm): si acá
+    # se aceptara uno que allá se rechaza, saltaría recién al generar el archivo.
+    if d.get("alias_pago") and not es_alias(d["alias_pago"]):
+        errores.append(f"El alias «{d['alias_pago'][:50]}» no es válido: entre 6 y 20 caracteres, "
+                       "letras, números, punto y guion.")
     if d["cbu_pago"] and not cbu_valido(d["cbu_pago"]):
         errores.append(f"El CBU {d['cbu_pago']} no es válido: no cierran sus dígitos "
                        "verificadores.")
@@ -367,8 +374,28 @@ def _catalogos(cur) -> dict:
     return cat
 
 
+#: La regla del alias de `transferencias_formatos.es_alias` (que importa este módulo:
+#: no se puede importar de allá). Si una cambia, la otra también.
+_RE_ALIAS = re.compile(r"^[A-Za-z0-9.\-]{6,20}$")
+
+
+def es_alias(valor) -> bool:
+    v = (valor or "").strip()
+    return bool(_RE_ALIAS.match(v)) and not v.isdigit()
+
+
+def hay_alias(cur) -> bool:
+    """Si `p_afiliados.alias_pago` existe (sql/afiliados_alias_pago_20261216.sql). Sin el
+    script todo sigue andando sin el alias: no se lee ni se graba."""
+    return hay_columna(cur, "p_afiliados", "alias_pago")
+
+
+def _campos(cur) -> dict:
+    return CAMPOS if hay_alias(cur) else {k: v for k, v in CAMPOS.items() if k != "alias_pago"}
+
+
 def _afiliado(cur, id_afiliado) -> dict | None:
-    columnas = ", ".join(["id_afiliado"] + list(CAMPOS) + list(CAMPOS_ESTADO) + ["foto"])
+    columnas = ", ".join(["id_afiliado"] + list(_campos(cur)) + list(CAMPOS_ESTADO) + ["foto"])
     cur.execute(f"SELECT {columnas} FROM p_afiliados WHERE id_afiliado = %s", (id_afiliado,))
     return cur.fetchone()
 
@@ -1007,8 +1034,9 @@ def aportes(id_af):
 
 
 def _insertar(cur, d: dict, cat: dict) -> int:
-    columnas = list(CAMPOS) + ["activo", "cod_obra_social"]
-    valores = [d[c] for c in CAMPOS] + [1, ""]
+    campos = _campos(cur)
+    columnas = list(campos) + ["activo", "cod_obra_social"]
+    valores = [d[c] for c in campos] + [1, ""]
     cur.execute(f"INSERT INTO p_afiliados ({', '.join(columnas)}) "
                 f"VALUES ({', '.join(['%s'] * len(columnas))})", valores)
     id_af = cur.lastrowid
@@ -1030,10 +1058,11 @@ def _insertar(cur, d: dict, cat: dict) -> int:
 
 
 def _actualizar(cur, antes: dict, d: dict, cat: dict):
-    asignaciones = ", ".join(f"{c} = %s" for c in CAMPOS)
+    campos = _campos(cur)
+    asignaciones = ", ".join(f"{c} = %s" for c in campos)
     cur.execute(f"UPDATE p_afiliados SET {asignaciones} WHERE id_afiliado = %s",
-                [d[c] for c in CAMPOS] + [antes["id_afiliado"]])
-    _registrar(cur, antes["id_afiliado"], d["cuil"], antes, d, CAMPOS, "MODIFICACION", cat)
+                [d[c] for c in campos] + [antes["id_afiliado"]])
+    _registrar(cur, antes["id_afiliado"], d["cuil"], antes, d, campos, "MODIFICACION", cat)
 
     # Un titular que cambia de CUIL arrastra a su grupo y a sus relaciones
     # laborales, que lo referencian por CUIL y no por id. Sin esto, corregir un
@@ -1451,6 +1480,7 @@ def _pantalla(afiliado, atributos_sel, errores, modo: str):
             grupo, contactos_af, movimientos, empleador = [], [], [], None
             relaciones, documentos, tipos_doc_adj, doc_faltantes = [], [], [], []
             cfg_social, recibos_social, transf_social = None, [], []
+            reintegros_af, puede_reint = [], puede("/reintegros/solicitud") or puede("/reintegros/auditoria") or puede("/reintegros/ordenes")
             areas = _contactos.areas(cur)
             ref = afiliado or {}
             if ref.get("cuil_titular"):
@@ -1476,6 +1506,14 @@ def _pantalla(afiliado, atributos_sel, errores, modo: str):
                 movimientos = cur.fetchall()
                 # Solapa «Cuota social»: los recibos al afiliado (la cuota social YMCA que
                 # transfiere) y sus transferencias del extracto sin recibo (recibos_afiliado.py).
+                # Solapa «Reintegros»: los gastos en que es beneficiario o que están a su nombre.
+                if puede_reint:
+                    import reintegros_datos as _reint
+                    try:
+                        reintegros_af = _reint.del_afiliado(cur, afiliado["id_afiliado"])
+                    except Exception:
+                        # Sin la columna clase_reintegro (falta el script de 11/11/2026) u otra tabla.
+                        log.exception("No se pudieron leer los reintegros del afiliado")
                 cfg_social = _ra.config(cur)
                 if cfg_social:
                     recibos_social = _ra.del_afiliado(cur, afiliado.get("cuil"))
@@ -1498,6 +1536,8 @@ def _pantalla(afiliado, atributos_sel, errores, modo: str):
         relaciones=relaciones, documentos=documentos, tipos_doc_adj=tipos_doc_adj,
         doc_faltantes=doc_faltantes, doc_extensiones=sorted(_doc.EXTENSIONES), doc_max_mb=_doc.MAX_MB,
         cfg_social=cfg_social, recibos_social=recibos_social, transf_social=transf_social,
+        reintegros_af=reintegros_af, puede_reint=puede_reint,
+        puede_cargar_reint=puede("/reintegros/solicitud"),
         puede_emitir_recibo=puede("/fiscalizacion/recibos"), puede_ver_recibo=puede("/fiscalizacion/recibos") or puede("/tesoreria/recibos"),
         errores=errores, hoy=date.today(),
         motivo_baja=cat["etiquetas"]["id_motivo_baja"].get(str((afiliado or {}).get("id_motivo_baja"))),

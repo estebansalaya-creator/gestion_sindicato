@@ -284,10 +284,13 @@ def cbu_beneficiarios(cur, orden) -> list[dict]:
                         WHERE ad.id_orden = %s AND (COALESCE(p.cbu, '') <> '' OR COALESCE(p.cbu_alias, '') <> '')
                         ORDER BY p.razon_social""", (id_orden,))
     elif clase == "reintegro":
-        cur.execute("""SELECT DISTINCT rd.nombre,
+        from db import hay_columna
+        alias_af = "NULLIF(TRIM(a.alias_pago), '')" if hay_columna(cur, "p_afiliados", "alias_pago") else "NULL"
+        cur.execute(f"""SELECT DISTINCT rd.nombre,
                               COALESCE(NULLIF(TRIM(rd.cbu_destino), ''), NULLIF(TRIM(r.cbu_destino), ''),
                                        NULLIF(TRIM(a.cbu_pago), '')) AS cbu,
-                              COALESCE(NULLIF(TRIM(rd.alias_destino), ''), NULLIF(TRIM(r.alias_destino), '')) AS alias
+                              COALESCE(NULLIF(TRIM(rd.alias_destino), ''), NULLIF(TRIM(r.alias_destino), ''),
+                                       {alias_af}) AS alias
                          FROM pago_ordenes_reintegro_det rd
                          LEFT JOIN c_reintegro_afiliados r ON r.id = rd.id_reintegro
                          LEFT JOIN p_afiliados a ON a.id_afiliado = rd.id_afiliado
