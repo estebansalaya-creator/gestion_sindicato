@@ -286,6 +286,10 @@ def _guardar_solicitud():
     if errores:
         flash("!No se adjuntaron: " + " ".join(errores))
 
+    # Quien tiene la auditoría no manda a auditoría: lo que envía queda aprobado
+    # (pedido del 17/12/2026).
+    if accion == "enviar" and puede_auditar():
+        accion = "enviar_y_auditar"
     try:
         if accion == "enviar_y_auditar":
             # Cargar y auditar en un paso, para quien tiene las dos pantallas:

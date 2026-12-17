@@ -23,9 +23,12 @@
 
 <div class="card">
   {% call ui.barra_filtros('Filtrar por número o beneficiario…', tam_pagina=50) %}
+    {# Arranca en «Aprobada» (lo que hay que pagar) solo si hay alguna: sin aprobadas
+       la grilla se vaciaba apenas cargaba y parecía que el filtro borraba la consulta. #}
+    {% set hay_aprobadas = ordenes | selectattr('estado', 'equalto', 'aprobada') | list | length > 0 %}
     {% call ui.filtro('Estado') %}<select class="filtro" id="f-estado">
-      {% for k, t in estados %}<option value="{{ k }}" {{ 'selected' if k == 'aprobada' }}>{{ t }}</option>{% endfor %}
-      <option value="">Todos los estados</option>
+      {% for k, t in estados %}<option value="{{ k }}" {{ 'selected' if k == 'aprobada' and hay_aprobadas }}>{{ t }}</option>{% endfor %}
+      <option value="" {{ 'selected' if not hay_aprobadas }}>Todos los estados</option>
     </select>{% endcall %}
     {% call ui.filtro('Clase') %}<select class="filtro" id="f-clase">
       <option value="">Todas las clases</option>

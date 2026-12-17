@@ -314,14 +314,14 @@
         <div class="resumen-botones">
           {{ ui.boton('Guardar borrador' if en_borrador else 'Guardar cambios', submit=True, icono_='guardar',
                       onclick="document.getElementById('accion').value='guardar';") }}
-          {% if en_borrador %}
-          {{ ui.boton('Enviar a auditoría', 'secondary', submit=True, onclick='return enviarAuditoria();') }}
-          {% endif %}
-          {# Para quien además audita: en la ventanilla recibe los comprobantes,
-             los mira y resuelve. Aprueba por lo solicitado; reconocer menos se
-             hace en la pantalla de auditoría. #}
+          {# Quien además audita no manda a auditoría: lo que carga queda aprobado
+             (pedido del 17/12/2026). En la ventanilla recibe los comprobantes, los
+             mira y resuelve. Aprueba por lo solicitado; reconocer menos se hace
+             en la pantalla de auditoría. #}
           {% if puede_auditar %}
-          {{ ui.boton('Guardar y auditar', 'ok', submit=True, icono_='ok', onclick='return auditarAhora();') }}
+          {{ ui.boton('Guardar y aprobar', 'ok', submit=True, icono_='ok', onclick='return auditarAhora();') }}
+          {% elif en_borrador %}
+          {{ ui.boton('Enviar a auditoría', 'secondary', submit=True, onclick='return enviarAuditoria();') }}
           {% endif %}
           {% if editando %}
           {# El PDF sale de lo guardado, no de lo que hay en pantalla. #}

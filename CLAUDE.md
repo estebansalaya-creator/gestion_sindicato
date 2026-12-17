@@ -1484,6 +1484,9 @@ la vista y las opciones de menú 81-83.
   Reintegro» (81) carga; «Auditoría de Reintegros» (82) audita, rechaza, anula y corrige una ya
   auditada; «Órdenes de Pago de Reintegros» (83) genera órdenes. La ficha la ve quien tenga
   cualquiera de las tres. En gestion_adm la auditoría se podía postear sin permiso.
+- **Quien audita aprueba al cargar** (pedido del 17/12/2026): con la opción de Auditoría (82), la solicitud no va a
+  auditoría: «Guardar y aprobar» (y el «enviar» que llegue al servidor) la deja aprobada por lo solicitado, con su
+  usuario como auditor. Reconocer menos, en la pantalla de auditoría.
 - **Corregir una auditada** la devuelve a auditoría con los importes aprobados en blanco: lo
   autorizado se resolvió sobre otros renglones. Lo que cierra la edición es la orden de pago.
 - **Órdenes**: una por titular, en `pago_ordenes` clase `reintegro`, en borrador. Un reintegro se

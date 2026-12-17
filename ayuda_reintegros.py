@@ -33,8 +33,9 @@ SECCIONES = [
      "Por renglón: el integrante del grupo familiar, el concepto, la fecha del gasto, el número de "
      "comprobante y el importe. <b>Agregar renglón</b> para más.",
      "Adjuntá los comprobantes (PDF o imagen, hasta 10 MB) y, si se paga por transferencia, el CBU o alias.",
-     "<b>Guardar borrador</b> (sigue editable), <b>Enviar a auditoría</b> o, quien también audita, "
-     "<b>Guardar y auditar</b>.",
+     "<b>Guardar borrador</b> (sigue editable) o <b>Enviar a auditoría</b>. Quien también audita no la "
+     "manda a auditoría: con <b>Guardar y aprobar</b> queda aprobada por lo solicitado, lista para la "
+     "orden de pago (para reconocer menos, la pantalla de auditoría).",
    ]},
    {"tipo": "campos", "items": [
      ("Borrador", "Cargada, sin enviar."),
