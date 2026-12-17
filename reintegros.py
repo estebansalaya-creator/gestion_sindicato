@@ -711,7 +711,8 @@ def ordenes_generar():
     try:
         for g in svc.generar_ordenes_pago(ids, _usuario_id(), importes):
             flash(f"Orden {g['nro_orden']} — {g['titular']} · {g['reintegros']} "
-                  f"reintegro{'s' if g['reintegros'] != 1 else ''} · $ {_pesos(g['importe'])}")
+                  f"reintegro{'s' if g['reintegros'] != 1 else ''} · $ {_pesos(g['importe'])}"
+                  + (f" · {g['aprobacion']}" if g.get("aprobacion") else ""))
     except ReintegroError as e:
         flash(f"!{e}")
         return redirect(url_for("reintegros.ordenes"))

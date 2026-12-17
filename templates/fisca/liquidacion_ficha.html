@@ -21,7 +21,8 @@
   <div class="page-header-acciones">
     {{ ui.boton('Volver al período', 'secondary', href=url_for('fisca_liq.liquidacion', periodo=liq.periodo), icono_='volver') }}
     {% if puede_empleador and liq.id_empresa %}{{ ui.boton('Ficha del empleador', 'secondary', href=url_for('empleadores.abm_empleadores', edit=liq.id_empresa)) }}{% endif %}
-    {{ ui.boton('Imprimir', 'secondary', onclick='window.print()', icono_='imprimir') }}
+    {# El reporte en PDF: CUIL, nombre y cuota, sin la remuneración (pedido del 17/12/2026). #}
+    {{ ui.boton('Imprimir', 'secondary', href=url_for('fisca_liq.liquidacion_pdf', id_liq=liq.id), icono_='imprimir', blank=True) }}
   </div>
 </div>
 

@@ -865,6 +865,53 @@ def liquidacion_ficha(id_liq):
                            puede_empleador=puede(url_for("empleadores.abm_empleadores")))
 
 
+@fisca_liq_bp.route("/liquidacion/<int:id_liq>/pdf")
+def liquidacion_pdf(id_liq):
+    """El reporte de la liquidación (pedido del 17/12/2026: «Imprimir» tiene que ser un reporte con CUIL,
+    nombre y cuota, sin la remuneración): el membrete, el empleador, el período, el vencimiento y un
+    renglón por afiliado con su cuota, con el total."""
+
+    from flask import send_file
+
+    import pagos_pdf as PP
+    salida = _guardia()
+    if salida:
+        return salida
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT l.*, e.razon_social FROM fisca_liquidacion l
+                             LEFT JOIN p_empresas e ON e.CUIT = CAST(l.cuit AS UNSIGNED)
+                            WHERE l.id = %s""", (id_liq,))
+            liq = cur.fetchone()
+            if not liq:
+                flash("!No existe esa liquidación.")
+                return redirect(url_for("fisca_liq.liquidacion"))
+            cur.execute("""SELECT d.cuil, COALESCE(d.apellido_nombres, a.apellido_nombres) AS nombre, d.cuota
+                             FROM fisca_liquidacion_detalle d
+                             LEFT JOIN p_afiliados a ON a.id_afiliado = d.id_afiliado
+                            WHERE d.id_liquidacion = %s ORDER BY nombre, d.cuil""", (id_liq,))
+            lineas = cur.fetchall()
+    periodo = str(liq["periodo"])
+    per = f"{periodo[:4]}-{periodo[4:]}"
+    doc = PP._Doc("Cuota sindical", per, "Anulada" if liq.get("estado") == "anulada" else None)
+    doc.datos("EMPLEADOR", [("Razón social", PP._txt(liq.get("razon_social"))), ("CUIT", PP._cuit(liq["cuit"]))])
+    alicuota = liq.get("alicuota")
+    doc.datos("LIQUIDACIÓN", [
+        ("Período", per),
+        ("Alícuota", f"{Decimal(str(alicuota)):.2f} %".replace(".", ",") if alicuota else None),
+        ("Afiliados", str(len(lineas))),
+        ("Vence", PP._fecha(liq.get("vencimiento"))),
+        ("Cuota a pagar", PP._pesos(liq.get("importe")))])
+    filas = [[PP._txt(l["cuil"]), PP._txt(l["nombre"]) or "—", PP._pesos(l["cuota"]).replace("$ ", "")]
+             for l in lineas]
+    doc.tabla("AFILIADOS", ["CUIL", "Apellido y nombres", "Cuota"], filas, [3.0, 10.4, 3.6],
+              derecha=(2,), total=("Total", PP._pesos(liq.get("importe")).replace("$ ", "")))
+    buf = doc.pdf(f"Cuota sindical {per} CUIT {liq['cuit']}")
+    buf.seek(0)
+    return send_file(buf, mimetype="application/pdf", as_attachment=False,
+                     download_name=f"Cuota sindical {per} CUIT {liq['cuit']}.pdf")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Consola: python fisca_liquidacion.py 202401 202609 [--simular] [--usuario mail@…]
 # ─────────────────────────────────────────────────────────────────────────────

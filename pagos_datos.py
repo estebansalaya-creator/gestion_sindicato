@@ -445,6 +445,22 @@ def aprobar(cur, id_orden: int, id_usuario, obs: str | None) -> str:
     return f"Nivel {nivel} aprobado. Falta{'n' if pendientes > 1 else ''} {pendientes} nivel{'es' if pendientes > 1 else ''}."
 
 
+def aprobar_al_crear(cur, id_orden: int, id_usuario) -> str | None:
+    """Una orden recién creada por quien es aprobador (pedido del 17/12/2026: las
+    órdenes de reintegros que genera un aprobador salen aprobadas). Abre los
+    niveles configurados y firma los que tiene esa persona: con todos firmados la
+    orden queda «aprobada»; si falta otro nivel, «pendiente de aprobación». Si no
+    es aprobador o no hay niveles, la orden sigue en borrador (None)."""
+    lista = niveles(cur)
+    if not lista or nivel_usuario(cur, id_usuario) is None:
+        return None
+    enviar_a_aprobacion(cur, id_orden, None)
+    msg = None
+    while niveles_pendientes_de(cur, id_orden, id_usuario):
+        msg = aprobar(cur, id_orden, id_usuario, "Aprobada al generarla.")
+    return msg
+
+
 def rechazar(cur, id_orden: int, id_usuario, obs: str | None) -> str:
     cur.execute("SELECT estado FROM pago_ordenes WHERE id = %s FOR UPDATE", (id_orden,))
     o = cur.fetchone()

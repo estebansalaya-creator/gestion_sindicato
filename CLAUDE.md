@@ -1492,6 +1492,8 @@ la vista y las opciones de menú 81-83.
 - **Órdenes**: una por titular, en `pago_ordenes` clase `reintegro`, en borrador. Un reintegro se
   puede pagar en partes: el saldo es lo aprobado menos lo que está en órdenes no anuladas. Aprobar
   y pagar la orden es del circuito de pagos, que todavía no tiene pantallas acá.
+  **Quien genera la orden y es aprobador de pagos** (`pago_config_aprobadores`) la deja aprobada (pedido del
+  17/12/2026, `pagos_datos.aprobar_al_crear`): firma sus niveles; si falta otro, queda pendiente de aprobación.
 - **Conceptos**: los marcados `es_reintegro` (los de AEDA: subsidios, movilidad, honorarios, gastos
   gremiales). Para ofrecer otro, marcarlo; no hay predeterminado.
 - **Subsidio o reintegro**: lo dice el concepto (`c_concepto_de_gastos.clase_reintegro`,

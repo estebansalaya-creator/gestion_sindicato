@@ -1145,9 +1145,14 @@ def generar_ordenes_pago(ids_reintegro: list, id_usuario,
                                 "WHERE id = %s",
                                 (id_orden, "pago_parcial" if queda > 0 else "con_orden", r["id"]))
 
+                # Quien genera y es aprobador de pagos la deja aprobada (17/12/2026).
+                import pagos_datos
+                aprobacion = pagos_datos.aprobar_al_crear(cur, id_orden, id_usuario)
+
                 generadas.append({"id_orden": id_orden, "nro_orden": nro_orden,
                                   "titular": cabeza["titular"], "cuil": cabeza["cuil"],
-                                  "reintegros": len(renglones), "importe": total})
+                                  "reintegros": len(renglones), "importe": total,
+                                  "aprobacion": aprobacion})
         conn.commit()
         return generadas
     except Exception:
