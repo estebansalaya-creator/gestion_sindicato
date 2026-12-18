@@ -298,9 +298,14 @@ def _crear_movimiento(cur, tipo, fecha, id_sale, id_entra, importe, comentario, 
 
 
 def _cuenta_admitida(c, tipos) -> bool:
-    if not c or not c["habilitada"] or c["tipo_de_cuenta"] == "I":
+    """La cuenta de inversiones (tipo I) entra solo en el movimiento entre cuentas (pedido del 18/12/2026: pasar
+    del plazo fijo a la cuenta corriente lo que no está cargado como inversión). Los plazos fijos cargados en
+    Inversiones se rescatan desde ahí, que además los da por rescatados."""
+    if not c or not c["habilitada"]:
         return False
-    return tipos is None or c["tipo_de_cuenta"] in tipos
+    if tipos is None:
+        return True
+    return c["tipo_de_cuenta"] != "I" and c["tipo_de_cuenta"] in tipos
 
 
 @tes_mov_bp.route("/movimientos/nuevo/<operacion>", methods=["GET", "POST"])
@@ -444,7 +449,7 @@ def movimiento_nuevo(operacion):
 
     with get_connection() as conn:
         with conn.cursor() as cur:
-            todas = [c for c in _cuentas(cur) if c["tipo_de_cuenta"] != "I"]
+            todas = _cuentas(cur)
             valores_cartera, chequeras = [], []
             if operacion == "deposito":
                 cur.execute("""SELECT v.id, v.tipo_valor, v.nro_cheque, v.importe, v.fecha_vencimiento,

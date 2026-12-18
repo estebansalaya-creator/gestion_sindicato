@@ -93,7 +93,8 @@ SECCIONES = [
  "resumen": "Plata que pasa de una cuenta propia a otra. No hay tercero.",
  "bloques": [
    {"tipo": "campos", "items": [
-     ("Movimiento entre cuentas", "De cualquier cuenta a cualquier otra (menos inversiones)."),
+     ("Movimiento entre cuentas", "De cualquier cuenta a cualquier otra, también la de inversiones (lo que no está "
+                                  "cargado como plazo fijo). Un plazo fijo cargado en Inversiones se rescata desde ahí."),
      ("Depósito bancario", "De la caja o de la cartera a un banco. Con valores elegidos, el importe es "
       "su suma y salen de la cartera donde están (un cheque diferido no se deposita antes de su fecha); "
       "sin valores, es efectivo."),
