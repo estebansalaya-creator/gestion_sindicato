@@ -204,11 +204,12 @@ def orden(o: dict) -> io.BytesIO:
                     _pesos(c.get("importe"))] for c in o["detalle_concepto"]],
                   [4.6, 6.4, 2.0, 3.0], derecha=(3,), total=("Total", _pesos(o.get("importe_total"))))
     if o["detalle_reintegro"]:
-        doc.tabla("REINTEGROS", ["Solicitud", "Titular", "CUIL", "CBU / alias", "Importe"],
+        doc.tabla("REINTEGROS", ["Solicitud", "Titular", "CUIL", "Conceptos", "CBU / alias", "Importe"],
                   [[_txt(r.get("nro_solicitud")), _txt(r.get("nombre")), _cuit(r.get("cuil")),
+                    _txt(r.get("conceptos")) or "—",
                     _txt(r.get("cbu_destino") or r.get("alias_destino")), _pesos(r.get("importe"))]
                    for r in o["detalle_reintegro"]],
-                  [2.8, 4.6, 2.6, 4.0, 2.4], derecha=(4,), total=("Total", _pesos(o.get("importe_total"))))
+                  [2.2, 3.4, 2.3, 3.4, 2.8, 2.3], derecha=(5,), total=("Total", _pesos(o.get("importe_total"))))
 
     vivos = [p for p in o["pagos"] if p["estado"] != "anulado"]
     instrumentos = [(p, i) for p in vivos for i in p["instrumentos"]]

@@ -844,7 +844,12 @@ def orden_completa(cur, id_orden: int) -> dict | None:
                      LEFT JOIN c_motivos_de_ingreso mi ON mi.id = cd.id_motivo_ingreso
                     WHERE cd.id_orden = %s ORDER BY cd.id""", (id_orden,))
     orden["detalle_concepto"] = list(cur.fetchall())
-    cur.execute("""SELECT rd.*, r.nro_solicitud, r.fecha_solicitud, r.importe_aprobado
+    # Los conceptos de la solicitud (pedido del 18/12/2026: que la orden diga qué subsidio o reintegro paga).
+    cur.execute("""SELECT rd.*, r.nro_solicitud, r.fecha_solicitud, r.importe_aprobado,
+                          (SELECT GROUP_CONCAT(DISTINCT cg.descripcion ORDER BY cg.descripcion SEPARATOR ', ')
+                             FROM c_reintegro_afiliados_detalle d
+                             JOIN c_concepto_de_gastos cg ON cg.id = d.id_concepto_gasto
+                            WHERE d.id_reintegro = rd.id_reintegro) AS conceptos
                      FROM pago_ordenes_reintegro_det rd
                      JOIN c_reintegro_afiliados r ON r.id = rd.id_reintegro
                     WHERE rd.id_orden = %s ORDER BY r.nro_solicitud""", (id_orden,))

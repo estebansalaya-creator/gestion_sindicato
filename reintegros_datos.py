@@ -1197,6 +1197,11 @@ def listar_ordenes() -> list[dict]:
                           FROM pago_ordenes_reintegro_det rd WHERE rd.id_orden = o.id) AS cuil,
                        (SELECT GROUP_CONCAT(DISTINCT rd.cbu_destino SEPARATOR ' / ')
                           FROM pago_ordenes_reintegro_det rd WHERE rd.id_orden = o.id) AS cbu,
+                       (SELECT GROUP_CONCAT(DISTINCT cg.descripcion ORDER BY cg.descripcion SEPARATOR ', ')
+                          FROM pago_ordenes_reintegro_det rd
+                          JOIN c_reintegro_afiliados_detalle d ON d.id_reintegro = rd.id_reintegro
+                          JOIN c_concepto_de_gastos cg ON cg.id = d.id_concepto_gasto
+                         WHERE rd.id_orden = o.id) AS conceptos,
                        (SELECT GROUP_CONCAT(CONCAT(r2.id, ':', r2.nro_solicitud)
                                             ORDER BY r2.nro_solicitud SEPARATOR ',')
                           FROM pago_ordenes_reintegro_det rd

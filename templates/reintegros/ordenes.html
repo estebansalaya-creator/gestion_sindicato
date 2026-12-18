@@ -140,6 +140,7 @@
             <th>Beneficiario</th>
             <th>CUIL</th>
             <th>Solicitudes</th>
+            <th>Conceptos</th>
             <th class="th-right">Importe</th>
             <th class="th-right">Pagado</th>
             <th>Aprobación</th>
@@ -159,6 +160,7 @@
             <td class="td-mono" data-valor="{{ o.solicitudes|map(attribute='nro')|join(', ') }}">
               {% for s in o.solicitudes %}<a href="{{ url_for('reintegros.ficha', id_reintegro=s.id) }}">{{ s.nro }}</a>{{ ', ' if not loop.last }}{% endfor %}
             </td>
+            <td class="td-wrap">{{ o.conceptos or '—' }}</td>
             <td class="td-right" data-num="{{ o.importe_total }}">{{ o.importe_total|miles }}</td>
             <td class="td-right" data-num="{{ o.pagado }}">{{ o.pagado|miles if o.pagado|float > 0 else '—' }}</td>
             <td>{{ o.niveles_aprobados }}/{{ o.niveles_requeridos }}</td>
@@ -166,7 +168,7 @@
             <td class="td-muted">{{ o.nombre_usuario or '—' }}</td>
           </tr>
           {% else %}
-          <tr class="no-data-row"><td colspan="11" class="no-data">Todavía no se generó ninguna orden de pago de reintegros.</td></tr>
+          <tr class="no-data-row"><td colspan="12" class="no-data">Todavía no se generó ninguna orden de pago de reintegros.</td></tr>
           {% endfor %}
         </tbody>
       </table>

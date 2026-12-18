@@ -183,7 +183,7 @@
     {{ ui.card_head('Reintegros') }}
     <div class="data-table-wrap">
       <table class="data-table">
-        <thead><tr><th class="col-acciones">Ver</th><th>Solicitud</th><th>Titular</th><th>CUIL</th><th>CBU / alias</th><th>Descripción</th><th class="th-right">Importe</th></tr></thead>
+        <thead><tr><th class="col-acciones">Ver</th><th>Solicitud</th><th>Titular</th><th>CUIL</th><th>CBU / alias</th><th>Conceptos</th><th>Descripción</th><th class="th-right">Importe</th></tr></thead>
         <tbody>
           {% for r in o.detalle_reintegro %}
           <tr>
@@ -191,6 +191,7 @@
             <td class="td-mono">{{ r.nro_solicitud }}</td><td class="td-fuerte">{{ r.nombre }}</td>
             <td class="td-mono">{{ r.cuil or '' }}</td>
             <td class="td-mono">{{ r.cbu_destino or r.alias_destino or '—' }}</td>
+            <td class="td-wrap">{{ r.conceptos or '—' }}</td>
             <td class="td-wrap">{{ r.descripcion or '' }}</td>
             <td class="td-right td-mono td-fuerte">{{ (r.importe or 0) | miles }}</td>
           </tr>
