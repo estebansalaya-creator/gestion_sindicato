@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Recibos por empresa{% endblock %}
+
+{#
+  Tesorería › Recibos Emitidos › Por empresa (recibos_emitidos.lista_por_empresa):
+  los recibos de un rango de fechas (la del recibo), sumados por empleador o
+  afiliado. Mismos filtros que la grilla; Excel y PDF con el resultado.
+  Sin fechas en la URL arranca en el mes en curso.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Recibos por empresa</h1>
+    <p>Los recibos emitidos {{ rango }}, sumados por empleador o afiliado.</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Recibos emitidos', 'secondary', href=url_for('rec_emi.lista', **args)) }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('planilla', 20) }}</div>
+    <div><div class="kpi-lbl">Empresas</div><div class="kpi-val">{{ tot.empresas }}</div>
+      <div class="kpi-sub">{{ tot.n }} recibo(s)</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Importe</div><div class="kpi-val monto">{{ tot.importe | miles }}</div>
+      <div class="kpi-sub">aplicado a cuotas: {{ tot.aplicado | miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Sin aplicar</div><div class="kpi-val monto">{{ tot.sin_aplicar | miles }}</div>
+      <div class="kpi-sub">a favor de los empleadores</div></div></div>
+</div>
+
+<div class="card">
+  <form method="get" action="{{ url_for('rec_emi.lista_por_empresa') }}" class="filter-bar">
+    <label class="filtro-campo filtro-buscar"><span class="filtro-lbl">Buscar</span>
+      <input type="search" name="q" value="{{ f.q }}" class="filter-input" placeholder="Empleador, afiliado o CUIT/CUIL…"></label>
+    {% call ui.filtro('Desde') %}<input type="date" name="desde" value="{{ f.desde }}">{% endcall %}
+    {% call ui.filtro('Hasta') %}<input type="date" name="hasta" value="{{ f.hasta }}">{% endcall %}
+    {% call ui.filtro('Clase') %}<select name="clase">
+      <option value="">Todas</option>
+      {% for k, t in clases.items() %}<option value="{{ k }}" {{ 'selected' if f.clase == k }}>{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Talonario') %}<select name="talonario">
+      <option value="">Todos</option>
+      {% for t in talonarios %}<option value="{{ t.id }}" {{ 'selected' if f.talonario == t.id|string }}>{{ t.letra }} {{ '%04d' | format(t.punto_de_venta) }} · {{ t.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta') %}<select name="cuenta">
+      <option value="">Todas</option>
+      {% for c in cuentas %}<option value="{{ c.id }}" {{ 'selected' if f.cuenta == c.id|string }}>{{ c.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Estado') %}<select name="estado">
+      {% for k, t in estados.items() %}<option value="{{ k }}" {{ 'selected' if f.estado == k }}>{{ t }}</option>{% endfor %}
+    </select>{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Filtrar</button>
+    <div class="filter-bar-fin">
+      {% if filas %}
+      <a href="{{ url_for('rec_emi.lista_por_empresa', formato='xlsx', **args) }}" class="btn btn-excel btn-sm">{{ ui.icono('planilla') }}Exportar a Excel</a>
+      {{ ui.boton('PDF', 'secondary', href=url_for('rec_emi.lista_por_empresa', formato='pdf', **args), icono_='imprimir', blank=True) }}
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-por-empresa">
+      <thead>
+        <tr>
+          <th class="col-acciones" data-no-sort>Acciones</th>
+          <th>CUIT / CUIL</th>
+          <th>Empleador o afiliado</th>
+          <th class="th-right">Recibos</th>
+          <th class="th-center">Primer recibo</th>
+          <th class="th-center">Último recibo</th>
+          <th class="th-right">Importe</th>
+          <th class="th-right">Aplicado</th>
+          <th class="th-right">Sin aplicar</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in filas %}
+        <tr>
+          <td><div class="acciones">
+            {{ ui.accion('ver', href=url_for('rec_emi.lista', **dict(args, q=r.cuit)), titulo='Ver sus recibos') }}
+          </div></td>
+          <td class="td-mono">{{ r.cuit or '—' }}</td>
+          <td class="td-fuerte">{{ r.razon_social or 'Sin identificar' }}
+            <div class="chico muted">{% if r.n_cuota %}{{ r.n_cuota }} de cuota sindical{% endif %}{% if r.n_fisca %}{{ ' · ' if r.n_cuota }}{{ r.n_fisca }} de fiscalización{% endif %}{% if r.n_afiliado %}{{ ' · ' if r.n_cuota or r.n_fisca }}{{ r.n_afiliado }} de cuota social{% endif %}</div></td>
+          <td class="td-right" data-num="{{ r.n }}">{{ r.n }}</td>
+          <td class="td-center" data-valor="{{ r.primera.isoformat() if r.primera }}">{{ r.primera.strftime('%d/%m/%Y') if r.primera else '—' }}</td>
+          <td class="td-center" data-valor="{{ r.ultima.isoformat() if r.ultima }}">{{ r.ultima.strftime('%d/%m/%Y') if r.ultima else '—' }}</td>
+          <td class="td-right td-fuerte nowrap" data-num="{{ r.importe }}">{{ r.importe | miles }}</td>
+          <td class="td-right nowrap" data-num="{{ r.aplicado }}">{{ r.aplicado | miles }}</td>
+          <td class="td-right nowrap" data-num="{{ r.sin_aplicar }}">{{ r.sin_aplicar | miles if r.sin_aplicar > 0.005 else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="9" class="no-data">No hay recibos {{ rango }} con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

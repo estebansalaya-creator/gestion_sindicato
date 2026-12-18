@@ -292,3 +292,103 @@ def exportar():
     return send_file(io.BytesIO(xlsx(nombre, columnas, datos)),
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                      as_attachment=True, download_name=f"Recibos_emitidos_{datetime.now():%Y%m%d_%H%M}.xlsx")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Por empresa (pedido del 18/12/2026): los recibos de un rango de fechas,
+# sumados por empleador (o afiliado), con los mismos filtros que la grilla.
+# ─────────────────────────────────────────────────────────────────────────────
+
+def por_empresa(cur, f: dict) -> list:
+    """Un renglón por CUIT (o CUIL del afiliado): cantidad, importe, aplicado, primera y última fecha."""
+    w, params = where(f)
+    cur.execute(f"""
+        SELECT COALESCE(d.cuit, af.cuil) AS cuit, MAX({SQL_RAZON}) AS razon_social, MAX(e.id) AS id_empresa,
+               COUNT(*) AS n, COALESCE(SUM(o.importe_total), 0) AS importe,
+               COALESCE(SUM({SQL_APLICADO}), 0) AS aplicado,
+               SUM(o.clase = 'cuota_sindical') AS n_cuota, SUM(o.clase = 'fiscalizacion') AS n_fisca,
+               SUM(o.clase = 'afiliado') AS n_afiliado,
+               MIN(o.fecha) AS primera, MAX(o.fecha) AS ultima
+        {_sql_from(cur)} {w}
+        GROUP BY COALESCE(d.cuit, af.cuil)
+        ORDER BY importe DESC""", params)
+    filas = cur.fetchall()
+    for r in filas:
+        r["sin_aplicar"] = (r["importe"] or 0) - (r["aplicado"] or 0)
+    return filas
+
+
+def _titulo_rango(f: dict) -> str:
+    def d(v):
+        return f"{v[8:]}/{v[5:7]}/{v[:4]}" if v else ""
+    if f["desde"] and f["hasta"]:
+        return f"del {d(f['desde'])} al {d(f['hasta'])}"
+    if f["desde"]:
+        return f"desde el {d(f['desde'])}"
+    if f["hasta"]:
+        return f"hasta el {d(f['hasta'])}"
+    return "todas las fechas"
+
+
+@rec_emi_bp.route("/recibos/por_empresa")
+def lista_por_empresa():
+    """Los recibos por empresa en un rango de fechas; ?formato=xlsx|pdf baja el reporte."""
+    salida = _guardia()
+    if salida:
+        return salida
+    f = leer_filtros(request.args)
+    f["nro"] = ""                        # el número exacto es de un recibo, no de un resumen
+    if not request.args and not f["desde"]:
+        hoy = datetime.now()
+        f["desde"], f["hasta"] = f"{hoy:%Y-%m}-01", f"{hoy:%Y-%m-%d}"
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            filas = por_empresa(cur, f)
+            cat = _catalogos(cur)
+    tot = {"empresas": len(filas), "n": sum(int(r["n"]) for r in filas),
+           "importe": sum(r["importe"] or 0 for r in filas), "aplicado": sum(r["aplicado"] or 0 for r in filas)}
+    tot["sin_aplicar"] = tot["importe"] - tot["aplicado"]
+    formato = request.args.get("formato")
+    if formato == "xlsx":
+        return _xlsx_por_empresa(f, filas)
+    if formato == "pdf":
+        return _pdf_por_empresa(f, filas, tot)
+    args = {k: v for k, v in args_url(f).items() if k not in ("orden", "dir", "tam", "nro")}
+    args["desde"], args["hasta"] = f["desde"] or None, f["hasta"] or None
+    return render_template("tesoreria/recibos_por_empresa.html", filas=filas, tot=tot, f=f, args=args,
+                           rango=_titulo_rango(f), clases=CLASES, estados=ESTADOS, **cat)
+
+
+def _xlsx_por_empresa(f, filas):
+    columnas = [{"titulo": t, "tipo": tp} for t, tp in [
+        ("CUIT / CUIL", "t"), ("Empleador o afiliado", ""), ("Recibos", "n"), ("Cuota sindical", "n"),
+        ("Fiscalización", "n"), ("Afiliado", "n"), ("Primer recibo", ""), ("Último recibo", ""),
+        ("Importe", "n"), ("Aplicado", "n"), ("Sin aplicar", "n")]]
+
+    def num(v):
+        return f"{float(v or 0):.2f}".replace(".", ",")
+    datos = [[r["cuit"] or "", r["razon_social"] or "", int(r["n"]), int(r["n_cuota"] or 0),
+              int(r["n_fisca"] or 0), int(r["n_afiliado"] or 0),
+              r["primera"].strftime("%d/%m/%Y") if r["primera"] else "",
+              r["ultima"].strftime("%d/%m/%Y") if r["ultima"] else "",
+              num(r["importe"]), num(r["aplicado"]), num(r["sin_aplicar"])] for r in filas]
+    return send_file(io.BytesIO(xlsx(f"Recibos por empresa {_titulo_rango(f)}", columnas, datos)),
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     as_attachment=True, download_name=f"Recibos_por_empresa_{datetime.now():%Y%m%d_%H%M}.xlsx")
+
+
+def _pdf_por_empresa(f, filas, tot):
+    import pagos_pdf as PP
+    doc = PP._Doc("Recibos emitidos por empresa", _titulo_rango(f))
+    filtro = [("Fechas", _titulo_rango(f).capitalize())]
+    if f["clase"]:
+        filtro.append(("Clase", CLASES[f["clase"]]))
+    filtro.append(("Estado", ESTADOS[f["estado"]]))
+    filtro += [("Empresas", str(tot["empresas"])), ("Recibos", str(tot["n"]))]
+    doc.datos("REPORTE", filtro)
+    doc.tabla("POR EMPRESA", ["CUIT / CUIL", "Empleador o afiliado", "Recibos", "Importe"],
+              [[r["cuit"] or "—", PP._txt(r["razon_social"]) or "—", str(r["n"]), PP._pesos(r["importe"])]
+               for r in filas],
+              [2.6, 9.6, 1.8, 3.0], derecha=(2, 3), total=("Total", PP._pesos(tot["importe"])))
+    return send_file(doc.pdf("Recibos por empresa"), mimetype="application/pdf",
+                     download_name=f"Recibos_por_empresa_{datetime.now():%Y%m%d}.pdf")

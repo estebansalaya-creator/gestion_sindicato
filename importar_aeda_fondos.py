@@ -764,8 +764,15 @@ def _registrar_reversion(cur, id_pago):
         mf.anular(cur, "pago", id_pago, "Pago anulado")
 
 
+def _avance(texto):
+    print(f"  {datetime.now():%H:%M:%S}  {texto}", flush=True)
+
+
 def aplicar(cur, plan: Plan, destino: dict) -> None:
     usuario = destino["usuario"]["id"]
+    _avance(f"grabando: {len(plan.instrumentos)} instrumento(s), {len(plan.pagos_concepto)} gasto(s) vario(s), "
+            f"{len(plan.movimientos)} pase(s) y depósito(s), {len(plan.ingresos)} ingreso(s), "
+            f"{len(plan.valores)} valor(es)")
 
     # Pagos: instrumentos de los ya importados y gastos varios nuevos.
     tocados = set()
@@ -785,16 +792,27 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
     # El libro de cada pago con instrumentos: lo nuevo, y lo que se anuló acá o en
     # AEDA después (registrar_pago anula el renglón de un pago anulado).
     # Una reversión de AEDA (pago en negativo) devuelve la plata: va al debe.
-    cur.execute("""SELECT i.id_pago, SUM(i.importe) AS total FROM pago_pagos_instrumentos i
+    # Solo los que hace falta: rehacer el libro de todos los pagos de AEDA en cada
+    # corrida eran miles de idas y vueltas a Railway (la corrida parecía colgada).
+    # Van los tocados ahora, los anulados en esta corrida, los que no tienen su
+    # renglón vivo y los anulados que todavía lo tienen.
+    tocados |= {p["id_pago"] for p in plan.anular_pagos}
+    cur.execute("""SELECT i.id_pago, SUM(i.importe) AS total, p.estado,
+                          (SELECT COUNT(*) FROM c_movimientos_de_fondos m
+                            WHERE m.pago_pagosId = i.id_pago AND m.fecha_anulacion IS NULL) AS vivos
+                     FROM pago_pagos_instrumentos i
                      JOIN pago_pagos p ON p.id = i.id_pago WHERE p.nro_pago LIKE 'AEDA-PG-%'
-                    GROUP BY i.id_pago""")
-    for f in cur.fetchall():
+                    GROUP BY i.id_pago, p.estado""")
+    pendientes = [f for f in cur.fetchall()
+                  if f["id_pago"] in tocados or (f["estado"] == "anulado") == bool(f["vivos"])]
+    _avance(f"libro de {len(pendientes)} pago(s)")
+    for f in pendientes:
         if f["total"] < 0:
             _registrar_reversion(cur, f["id_pago"])
         else:
             mf.registrar_pago(cur, f["id_pago"])
 
-    # Pases y depósitos.
+    _avance("pases y depósitos")
     mov_de = {k: v["id"] for k, v in destino["movimientos"].items()}
     for m in plan.movimientos:
         cur.execute("""INSERT INTO c_movimiento_entre_cuentas (fecha_emision, tipo_movimiento, importe, comentario,
@@ -817,11 +835,14 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
     # Ingresos. Los cobros (AEDA-RC-N) son recibos: van al talonario de AEDA de su
     # clase con el número de cobro de AEDA (recibos_talonario.py,
     # sql/fisca_recibos_talonarios_20261114.sql). Sin el script, como antes.
+    _avance("ingresos")
     ing_de = {k: v["id"] for k, v in destino["ingresos"].items()}
     con_talonario = RT.hay_esquema(cur)
     talonarios_aeda = ({c: RT.id_de_aeda(cur, c) for c in RT.CLASES} if con_talonario else {})
     usados = set()
-    for o in plan.ingresos:
+    for n, o in enumerate(plan.ingresos, 1):
+        if n % 50 == 0:
+            _avance(f"  {n} de {len(plan.ingresos)} ingresos")
         m = RE_ING.match(o["nro_orden"])
         clase, id_tal, nro_rec = "varios", None, None
         if con_talonario and m and m.group(1) == "RC":
@@ -861,9 +882,10 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
     # Los cobros nuevos, a la cuota de su período; lo aplicado a los anulados sale
     # (fisca_aplicaciones.py). Sin el esquema de aplicaciones, no se hace.
     if (plan.ingresos or plan.anular_ingresos) and not fisca_aplicaciones.falta_esquema(cur):
+        _avance("aplicación de los cobros a las cuotas")
         fisca_aplicaciones.aplicar_automatico(cur, id_usuario=usuario)
 
-    # Valores de terceros y su historia.
+    _avance("valores de terceros")
     valor_de = {k: v["id"] for k, v in destino["valores"].items()}
     for v in plan.valores:
         cur.execute("""INSERT INTO c_valores_de_terceros
@@ -967,6 +989,7 @@ def main():
     args = parser.parse_args()
     inicio = datetime.now()
 
+    _avance("leyendo AEDA")
     cn = conexion_aeda()
     try:
         aeda = leer_aeda(cn)
@@ -975,7 +998,9 @@ def main():
 
     with get_connection() as conn:
         with conn.cursor() as cur:
+            _avance("leyendo lo ya importado")
             destino = leer_destino(cur, args.usuario)
+        _avance("armando el plan")
         plan = armar_plan(aeda, destino)
         # La simulación también graba, dentro de la transacción, y la deshace:
         # el control del informe es el que va a quedar.
@@ -983,6 +1008,7 @@ def main():
         try:
             with conn.cursor() as cur:
                 aplicar(cur, plan, destino)
+                _avance("control de saldos")
                 control = verificar(cur, plan, destino)
             no_dan = [f for f in control if abs(f["diferencia"]) > TOL]
             if args.aplicar and (not no_dan or args.forzar):

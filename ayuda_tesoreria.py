@@ -69,7 +69,7 @@ SECCIONES = [
  "id": "tes_recibos",
  "titulo": "Recibos Emitidos",
  "url": "/tesoreria/recibos",
- "endpoints": ["rec_emi.lista"],
+ "endpoints": ["rec_emi.lista", "rec_emi.lista_por_empresa"],
  "resumen": "Los recibos de cuota sindical y de fiscalización ya emitidos, para buscarlos e imprimirlos.",
  "bloques": [
    {"tipo": "texto", "html":
@@ -82,6 +82,11 @@ SECCIONES = [
       "fiscalización, lo imputado a las cuotas del acuerdo. Lo que falta queda a favor del empleador."),
      ("Estado", "Vigentes por defecto; los anulados, con el motivo. Se anula en Anulaciones."),
    ]},
+   {"tipo": "texto", "html":
+    "<b>Por empresa</b>: los recibos de un rango de fechas (la fecha del recibo), sumados por empleador o "
+    "afiliado: cantidad, primero y último, importe, aplicado y sin aplicar. Arranca en el mes en curso y tiene "
+    "los mismos filtros (clase, talonario, cuenta, estado). Se baja a Excel o PDF; el ojo abre los recibos de "
+    "esa empresa con las mismas fechas."},
  ]},
 
 {
