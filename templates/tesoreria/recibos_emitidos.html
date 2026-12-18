@@ -19,6 +19,7 @@
     <p>Los recibos de cuota sindical y de fiscalización —los emitidos en el sistema y los que vinieron de AEDA— y los recibos a afiliados por la cuota social.</p>
   </div>
   <div class="page-header-acciones">
+    {{ ui.boton('Cobros por mes', 'secondary', href=url_for('rec_emi.cobros_mes', clase=f.clase or None), icono_='planilla') }}
     {{ ui.boton('Por empresa', 'secondary', href=url_for('rec_emi.lista_por_empresa', **dict(args_export, orden=None, dir=None, tam=None, nro=None)), icono_='planilla') }}
     {% if puede_emision %}{{ ui.boton('Emisión de recibos', 'secondary', href=url_for('fisca_rec.lista'), icono_='agregar') }}{% endif %}
     {% if puede_anular %}{{ ui.boton('Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='ingreso')) }}{% endif %}

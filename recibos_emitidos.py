@@ -392,3 +392,111 @@ def _pdf_por_empresa(f, filas, tot):
               [2.6, 9.6, 1.8, 3.0], derecha=(2, 3), total=("Total", PP._pesos(tot["importe"])))
     return send_file(doc.pdf("Recibos por empresa"), mimetype="application/pdf",
                      download_name=f"Recibos_por_empresa_{datetime.now():%Y%m%d}.pdf")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Cobros por empleador y mes (pedido del 18/12/2026, el /aeda/cobros de
+# gestion_adm): un renglón por empleador y una columna por mes de la FECHA del
+# recibo (cuándo se cobró, no el período que paga).
+# ─────────────────────────────────────────────────────────────────────────────
+
+MAX_MESES = 36
+ORDEN_MES = {"razon": "Razón social", "total": "Total cobrado", "cuit": "CUIT"}
+
+
+def _mes(valor, defecto: str) -> str:
+    v = (valor or "").strip()
+    return v if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", v) else defecto
+
+
+def _meses(desde: str, hasta: str) -> list[str]:
+    a, m = int(desde[:4]), int(desde[5:])
+    salida = []
+    while f"{a:04d}-{m:02d}" <= hasta and len(salida) < MAX_MESES:
+        salida.append(f"{a:04d}-{m:02d}")
+        a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    return salida
+
+
+def filtros_mes(args) -> dict:
+    hoy = datetime.now()
+    desde = _mes(args.get("mes_desde"), f"{hoy:%Y}-01")
+    hasta = _mes(args.get("mes_hasta"), f"{hoy:%Y-%m}")
+    if hasta < desde:
+        desde, hasta = hasta, desde
+    meses = _meses(desde, hasta)
+    hasta = meses[-1]
+    a, m = int(hasta[:4]), int(hasta[5:])
+    ultimo = (datetime(a + (m == 12), 1 if m == 12 else m + 1, 1) - datetime(a, m, 1)).days
+    f = leer_filtros({"clase": args.get("clase"), "cuenta": args.get("cuenta"),
+                      "desde": f"{desde}-01", "hasta": f"{hasta}-{ultimo:02d}"})
+    f.update({"mes_desde": desde, "mes_hasta": hasta, "meses": meses,
+              "cuit": re.sub(r"\D", "", args.get("cuit") or "")[:11],
+              "razon": (args.get("razon") or "").strip()[:100],
+              "orden_mes": args.get("orden") if args.get("orden") in ORDEN_MES else "razon"})
+    return f
+
+
+def cobros_por_mes(cur, f: dict) -> tuple[list, dict]:
+    """(empleadores, totales por mes). Solo recibos vigentes, con los filtros de `f`."""
+    w, params = where(f)
+    if f["cuit"]:
+        w += " AND COALESCE(d.cuit, af.cuil) LIKE %s"; params.append(f"%{f['cuit']}%")
+    if f["razon"]:
+        w += f" AND ({SQL_RAZON} LIKE %s OR e.nombre_fantasia LIKE %s)"; params += [f"%{f['razon']}%"] * 2
+    cur.execute(f"""
+        SELECT COALESCE(d.cuit, af.cuil) AS cuit, MAX({SQL_RAZON}) AS razon_social,
+               DATE_FORMAT(o.fecha, '%%Y-%%m') AS mes, COUNT(*) AS n, SUM(o.importe_total) AS importe
+        {_sql_from(cur)} {w}
+        GROUP BY COALESCE(d.cuit, af.cuil), DATE_FORMAT(o.fecha, '%%Y-%%m')""", params)
+    por, tot = {}, {"meses": {m: 0 for m in f["meses"]}, "total": 0, "n": 0}
+    for r in cur.fetchall():
+        e = por.setdefault(r["cuit"], {"cuit": r["cuit"], "razon_social": r["razon_social"], "meses": {},
+                                       "total": 0, "n": 0})
+        e["razon_social"] = e["razon_social"] or r["razon_social"]
+        e["meses"][r["mes"]] = r["importe"]
+        e["total"] += r["importe"]; e["n"] += r["n"]
+        if r["mes"] in tot["meses"]:
+            tot["meses"][r["mes"]] += r["importe"]
+        tot["total"] += r["importe"]; tot["n"] += r["n"]
+    filas = list(por.values())
+    if f["orden_mes"] == "total":
+        filas.sort(key=lambda e: -e["total"])
+    elif f["orden_mes"] == "cuit":
+        filas.sort(key=lambda e: e["cuit"] or "")
+    else:
+        filas.sort(key=lambda e: ((e["razon_social"] or "~").upper(), e["cuit"] or ""))
+    return filas, tot
+
+
+@rec_emi_bp.route("/recibos/por_mes")
+def cobros_mes():
+    """Cobros por empleador, un mes por columna; ?formato=xlsx baja la planilla."""
+    salida = _guardia()
+    if salida:
+        return salida
+    f = filtros_mes(request.args)
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            filas, tot = cobros_por_mes(cur, f)
+            cat = _catalogos(cur)
+    args = {"mes_desde": f["mes_desde"], "mes_hasta": f["mes_hasta"], "clase": f["clase"] or None,
+            "cuenta": f["cuenta"] or None, "cuit": f["cuit"] or None, "razon": f["razon"] or None,
+            "orden": None if f["orden_mes"] == "razon" else f["orden_mes"]}
+    if request.args.get("formato") == "xlsx":
+        columnas = ([{"titulo": "CUIT / CUIL", "tipo": "t"}, {"titulo": "Razón social", "tipo": ""}]
+                    + [{"titulo": m, "tipo": "n"} for m in f["meses"]]
+                    + [{"titulo": "Total", "tipo": "n"}, {"titulo": "Recibos", "tipo": "n"}])
+
+        def num(v):
+            return f"{float(v or 0):.2f}".replace(".", ",") if v else ""
+        datos = [[e["cuit"] or "", e["razon_social"] or "Sin identificar"]
+                 + [num(e["meses"].get(m)) for m in f["meses"]] + [num(e["total"]), e["n"]] for e in filas]
+        datos.append(["", "TOTAL"] + [num(tot["meses"][m]) for m in f["meses"]] + [num(tot["total"]), tot["n"]])
+        return send_file(io.BytesIO(xlsx(f"Cobros por empleador {f['mes_desde']} a {f['mes_hasta']}",
+                                         columnas, datos)),
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                         as_attachment=True,
+                         download_name=f"Cobros_por_empleador_{f['mes_desde']}_{f['mes_hasta']}.xlsx")
+    return render_template("tesoreria/recibos_por_mes.html", filas=filas, tot=tot, f=f, args=args,
+                           clases=CLASES, orden_mes=ORDEN_MES, max_meses=MAX_MESES, **cat)

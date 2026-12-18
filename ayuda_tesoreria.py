@@ -69,7 +69,7 @@ SECCIONES = [
  "id": "tes_recibos",
  "titulo": "Recibos Emitidos",
  "url": "/tesoreria/recibos",
- "endpoints": ["rec_emi.lista", "rec_emi.lista_por_empresa"],
+ "endpoints": ["rec_emi.lista", "rec_emi.lista_por_empresa", "rec_emi.cobros_mes"],
  "resumen": "Los recibos de cuota sindical y de fiscalización ya emitidos, para buscarlos e imprimirlos.",
  "bloques": [
    {"tipo": "texto", "html":
@@ -87,6 +87,11 @@ SECCIONES = [
     "afiliado: cantidad, primero y último, importe, aplicado y sin aplicar. Arranca en el mes en curso y tiene "
     "los mismos filtros (clase, talonario, cuenta, estado). Se baja a Excel o PDF; el ojo abre los recibos de "
     "esa empresa con las mismas fechas."},
+   {"tipo": "texto", "html":
+    "<b>Cobros por mes</b>: un renglón por empleador y una columna por mes de la <b>fecha del recibo</b> (cuándo "
+    "se cobró, no el período que paga), con el total por empleador y por mes; recibos vigentes, de AEDA y del "
+    "sistema. Filtros: mes desde y hasta (hasta 36 meses), concepto, cuenta, CUIT y razón social; se ordena por "
+    "razón social, total o CUIT y se baja a Excel. El CUIT abre sus recibos de esos meses."},
  ]},
 
 {
