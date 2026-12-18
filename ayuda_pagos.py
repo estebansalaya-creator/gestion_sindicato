@@ -94,7 +94,8 @@ SECCIONES = [
    {"tipo": "campos", "items": [
      ("Anular el pago", "Solo el Administrador, con motivo. No si el período está cerrado, si algo "
       "está conciliado o si ya salió en una transferencia masiva. La orden vuelve a «aprobada»."),
-     ("Anular la orden", "Solo sin un pago vivo. Libera los comprobantes."),
+     ("Anular la orden", "Solo sin un pago vivo. Libera los comprobantes. La anula el Administrador; la de un "
+                         "reintegro, también quien es aprobador de pagos."),
    ]},
  ]},
 

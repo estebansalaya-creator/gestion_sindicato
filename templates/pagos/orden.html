@@ -9,7 +9,7 @@
     borrador              mandar a aprobación (quien arma esa clase)
     pendiente_aprobacion  aprobar o rechazar su nivel (quien está en Config. Aprobadores)
     aprobada              pagar: fecha, instrumentos, retenciones (Emisión de Pagos)
-    sin pago vivo         anular la orden (Administrador)
+    sin pago vivo         anular la orden (Administrador; la de un reintegro, también un aprobador)
     pago emitido          anular el pago (Administrador): vuelve a «aprobada»
 
   El pago: los instrumentos tienen que sumar el NETO (orden − retenciones); las
@@ -320,7 +320,7 @@
       <p class="campo-ayuda separado">Rechazada. Para rehacerla, se anula —eso libera sus comprobantes— y se arma de nuevo.</p>
     {% endif %}
 
-    {% if es_admin and o.estado != 'anulada' and not o.pago_vivo %}
+    {% if puede_anular and o.estado != 'anulada' and not o.pago_vivo %}
     <div class="resumen-botones">
       {{ ui.boton('Anular la orden', 'danger', icono_='baja', onclick="abrirModal('modal-anular')") }}
     </div>

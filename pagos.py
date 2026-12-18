@@ -306,6 +306,15 @@ def concepto_nueva():
 # La orden
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _puede_anular_orden(cur, o) -> bool:
+    """Anular una orden (sin pago vivo) es del Administrador; la de un reintegro, también de quien es aprobador
+    de pagos (pedido del 18/12/2026: quien genera las órdenes de reintegros y las aprueba tiene que poder
+    deshacerlas)."""
+    if tiene_rol("Administrador"):
+        return True
+    return o.get("clase") == "reintegro" and pd.nivel_usuario(cur, _uid()) is not None
+
+
 @pagos_bp.route("/ordenes/<int:id_orden>")
 def orden(id_orden):
     # Cheques Emitidos lleva a la orden de cada cheque: verla (no operarla, que pide su pantalla).
@@ -323,13 +332,14 @@ def orden(id_orden):
             cuentas = pd.cuentas_pago(cur)
             chequeras = pd.chequeras_habilitadas(cur)
             hay_aprobadores = bool(pd.niveles(cur))
+            puede_anular = _puede_anular_orden(cur, o)
     return render_template(
         "pagos/orden.html", o=o, estados_txt=pd.ESTADOS_TXT, estado_tipo=pd.ESTADO_TIPO, clases_txt=pd.CLASES_TXT,
         tipos_instrumento=pd.TIPOS_INSTRUMENTO, beneficiarios=beneficiarios, cuentas=cuentas, chequeras=chequeras,
         cuenta_predeterminada=next((c["id"] for c in cuentas if c["predeterminada"]), None),
         mis_niveles=mis_niveles, hay_aprobadores=hay_aprobadores,
         puede_enviar=_puede(CREA_CLASE.get(o["clase"], "pagos.ordenes")),
-        puede_pagar=_puede("pagos.emision"), es_admin=tiene_rol("Administrador"),
+        puede_pagar=_puede("pagos.emision"), es_admin=tiene_rol("Administrador"), puede_anular=puede_anular,
         hoy=datetime.date.today().isoformat())
 
 
@@ -435,13 +445,17 @@ def anular_orden(id_orden):
     salida = _guardia(*VEN_ORDENES)
     if salida:
         return salida
-    if not tiene_rol("Administrador"):
-        flash("!Anular órdenes de pago es una acción de Administrador.")
-        return redirect(url_for("pagos.orden", id_orden=id_orden))
     with get_connection() as conn:
         conn.begin()
         try:
             with conn.cursor() as cur:
+                cur.execute("SELECT id, clase FROM pago_ordenes WHERE id = %s", (id_orden,))
+                o = cur.fetchone()
+                if not o or not _puede_anular_orden(cur, o):
+                    conn.rollback()
+                    flash("!Anular esta orden de pago es una acción de Administrador"
+                          + (" o de un aprobador de pagos." if o and o["clase"] == "reintegro" else "."))
+                    return redirect(url_for("pagos.orden", id_orden=id_orden))
                 r = pago_anulacion.anular_orden(cur, id_orden, request.form.get("motivo"), _uid())
             conn.commit()
         except ValueError as e:
