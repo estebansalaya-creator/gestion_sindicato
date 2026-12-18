@@ -89,6 +89,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 # importar_aeda carga el .env y trae la conexión a AEDA.
 from importar_aeda import CARPETA_LOGS, _filas, conexion_aeda, limpio, normalizar, salir, solo_digitos
@@ -289,6 +290,8 @@ class Plan:
     valores: list = field(default_factory=list)
     valoresmv: list = field(default_factory=list)
     esperado: dict = field(default_factory=lambda: defaultdict(Decimal))   # cuenta → saldo de AEDA
+    esperado_dia: dict = field(default_factory=lambda: defaultdict(Decimal))   # (cuenta, día) → neto de AEDA
+    renglones_aeda: dict = field(default_factory=lambda: defaultdict(list))   # (cuenta, día) → renglones
     informe: list = field(default_factory=list)
     cuenta: dict = field(default_factory=dict)
     por_origen: dict = field(default_factory=lambda: defaultdict(lambda: [0, CERO]))
@@ -353,6 +356,8 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
         por_ref[(m["_ref"], m["ref_nro"])].append(m)
         if not _anulado(m["status"]):
             plan.esperado[m["_cuenta"]] += _d(m["credito"]) - _d(m["debito"])
+            plan.esperado_dia[(m["_cuenta"], m["_fecha"])] += _d(m["credito"]) - _d(m["debito"])
+            plan.renglones_aeda[(m["_cuenta"], m["_fecha"])].append(m)
 
     # ── Pagos (OP): instrumentos de los ya importados; V como orden por concepto ──
     items = defaultdict(list)
@@ -940,6 +945,57 @@ def verificar(cur, plan: Plan, destino: dict) -> list[dict]:
     return filas
 
 
+def diferencias_por_dia(cur, plan: Plan, cuentas: list) -> list[dict]:
+    """En las cuentas que no dan, los días en que el libro y AEDA no suman lo mismo,
+    con los renglones de los dos lados (para encontrar el movimiento que falta).
+    Un día corrido (el pago en el libro un día y en AEDA otro) sale como dos días
+    que se compensan."""
+    if not cuentas:
+        return []
+    marcas = ",".join(["%s"] * len(cuentas))
+    cur.execute(f"""SELECT m.c_cuentas_de_fondosId AS cuenta, m.fecha, m.importe_debe - m.importe_haber AS neto,
+                           m.concepto, COALESCE(p.nro_pago, o.nro_orden, e.comentario) AS origen
+                      FROM c_movimientos_de_fondos m
+                      LEFT JOIN pago_pagos p ON p.id = m.pago_pagosId
+                      LEFT JOIN ingreso_ordenes o ON o.id = m.ingreso_ordenesId
+                      LEFT JOIN c_movimiento_entre_cuentas e ON e.id = m.c_movimiento_entre_cuentasId
+                     WHERE m.fecha_anulacion IS NULL AND m.c_cuentas_de_fondosId IN ({marcas})
+                       AND (p.nro_pago LIKE 'AEDA-PG-%%' OR o.nro_orden LIKE 'AEDA-%%' OR e.comentario LIKE '[AEDA %%')""",
+                cuentas)
+    libro_dia, renglones_libro = defaultdict(Decimal), defaultdict(list)
+    for f in cur.fetchall():
+        dia = _dia(f["fecha"])
+        libro_dia[(f["cuenta"], dia)] += _d(f["neto"])
+        renglones_libro[(f["cuenta"], dia)].append(f)
+    salida = []
+    claves = {k for k in plan.esperado_dia if k[0] in cuentas} | set(libro_dia)
+    for k in sorted(claves, key=lambda k: (k[0], k[1] or date.min)):
+        aeda, sind = plan.esperado_dia.get(k, CERO), libro_dia.get(k, CERO)
+        if abs(sind - aeda) > TOL:
+            salida.append({"cuenta": k[0], "dia": k[1], "aeda": aeda, "sindicato": sind, "diferencia": sind - aeda,
+                           "renglones_aeda": plan.renglones_aeda.get(k, []),
+                           "renglones_libro": renglones_libro.get(k, [])})
+    return salida
+
+
+def escribir_diferencias(base: Path, difs: list, nombres: dict) -> Path:
+    archivo = base.with_name(base.name + "_diferencias.csv")
+    with open(archivo, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(["cuenta", "dia", "lado", "importe (+ entra, - sale)", "referencia", "detalle"])
+        for d in difs:
+            cuenta = nombres.get(d["cuenta"], d["cuenta"])
+            w.writerow([cuenta, _csv(d["dia"]), "DIFERENCIA DEL DÍA", _csv(d["diferencia"]),
+                        f"AEDA {_csv(d['aeda'])} / sindicato {_csv(d['sindicato'])}", ""])
+            for m in d["renglones_aeda"]:
+                w.writerow([cuenta, _csv(d["dia"]), "AEDA", _csv(_d(m["credito"]) - _d(m["debito"])),
+                            f"{m['_ref']} {m['ref_nro']} (bancomovs {m['bancomovs_id']})", limpio(m["obs"])])
+            for r in d["renglones_libro"]:
+                w.writerow([cuenta, _csv(d["dia"]), "sindicato", _csv(_d(r["neto"])), r["origen"] or "",
+                            r["concepto"] or ""])
+    return archivo
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Informe
 # ─────────────────────────────────────────────────────────────────────────────
@@ -955,7 +1011,8 @@ def _csv(v):
     return v
 
 
-def escribir_informe(plan: Plan, estado: str, inicio: datetime, usuario: dict, control: list | None):
+def escribir_informe(plan: Plan, estado: str, inicio: datetime, usuario: dict, control: list | None,
+                     difs: list | None = None, nombres: dict | None = None):
     CARPETA_LOGS.mkdir(exist_ok=True)
     base = CARPETA_LOGS / f"importar_aeda_fondos_{inicio:%Y%m%d_%H%M%S}"
     detalle, resumen = base.with_suffix(".csv"), base.with_suffix(".txt")
@@ -976,6 +1033,15 @@ def escribir_informe(plan: Plan, estado: str, inicio: datetime, usuario: dict, c
             marca = "" if abs(f["diferencia"]) <= TOL else "   ← NO DA"
             lineas.append(f"    {f['nombre'][:32]:<32} {_pesos(f['aeda']):>22} {_pesos(f['sindicato']):>22} "
                           f"{_pesos(f['diferencia']):>18} {f['renglones']:>9}{marca}")
+    if difs:
+        archivo = escribir_diferencias(base, difs, nombres or {})
+        lineas += ["", f"  Días en que no da (las cuentas marcadas; {len(difs)} día(s), detalle en {archivo.name}):",
+                   f"    {'cuenta':<32} {'día':>10} {'AEDA':>18} {'sindicato':>18} {'diferencia':>16}"]
+        for d in difs[:40]:
+            lineas.append(f"    {str((nombres or {}).get(d['cuenta'], d['cuenta']))[:32]:<32} {_csv(d['dia']) or '—':>10} "
+                          f"{_pesos(d['aeda']):>18} {_pesos(d['sindicato']):>18} {_pesos(d['diferencia']):>16}")
+        if len(difs) > 40:
+            lineas.append(f"    … y {len(difs) - 40} más en el archivo")
     lineas += ["", f"Detalle: {detalle.name}"]
     resumen.write_text("\n".join(lineas) + "\n", encoding="utf-8")
     return resumen
@@ -1010,7 +1076,8 @@ def main():
                 aplicar(cur, plan, destino)
                 _avance("control de saldos")
                 control = verificar(cur, plan, destino)
-            no_dan = [f for f in control if abs(f["diferencia"]) > TOL]
+                no_dan = [f for f in control if abs(f["diferencia"]) > TOL]
+                difs = diferencias_por_dia(cur, plan, [f["cuenta"] for f in no_dan]) if no_dan else []
             if args.aplicar and (not no_dan or args.forzar):
                 conn.commit()
                 estado = "APLICADA" + (" (forzada: hay cuentas que no dan)" if no_dan else "")
@@ -1024,7 +1091,7 @@ def main():
             print(f"\n  Falló la importación; no se grabó nada. Plan en {resumen}\n")
             raise
 
-    resumen = escribir_informe(plan, estado, inicio, destino["usuario"], control)
+    resumen = escribir_informe(plan, estado, inicio, destino["usuario"], control, difs, destino["nombre_cuenta"])
     print()
     print(resumen.read_text(encoding="utf-8"))
     if not args.aplicar:

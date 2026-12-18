@@ -39,8 +39,10 @@ RE_NUMERO = re.compile(r"^-?[\d.]*\d(,\d+)?$")
 RE_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 EPOCA_EXCEL = date(1899, 12, 30)
 
-# Estilos (índices de cellXfs en styles.xml).
-S_TEXTO, S_ENCABEZADO, S_DECIMAL, S_FECHA, S_ENTERO = 0, 1, 2, 3, 4
+# Estilos (índices de cellXfs en styles.xml). El 0 es el de toda celda sin
+# estilo, también las vacías: tiene que ser «General». Hasta el 18/12/2026 era
+# el de texto, y una fórmula escrita después en la planilla quedaba como texto.
+S_GENERAL, S_ENCABEZADO, S_DECIMAL, S_FECHA, S_ENTERO, S_TEXTO = 0, 1, 2, 3, 4, 5
 
 
 def _numero(texto: str):
@@ -146,12 +148,13 @@ def xlsx(nombre: str, columnas: list[dict], filas: list[list], encabezado: list[
         '<fill><patternFill patternType="solid"><fgColor rgb="FF1C5A8F"/></patternFill></fill></fills>'
         '<borders count="1"><border/></borders>'
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-        '<cellXfs count="5">'
-        '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+        '<cellXfs count="6">'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
         '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
         '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
         '<xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
         '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
     )
 
