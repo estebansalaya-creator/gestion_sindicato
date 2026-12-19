@@ -91,7 +91,9 @@ SECCIONES = [
     "<b>Cobros por mes</b>: un renglón por empleador y una columna por mes de la <b>fecha del recibo</b> (cuándo "
     "se cobró, no el período que paga), con el total por empleador y por mes; recibos vigentes, de AEDA y del "
     "sistema. Filtros: mes desde y hasta (hasta 36 meses), concepto, cuenta, CUIT y razón social; se ordena por "
-    "razón social, total o CUIT y se baja a Excel. El CUIT abre sus recibos de esos meses."},
+    "razón social, total o CUIT y se baja a Excel. El CUIT abre sus recibos de esos meses. La cuota social YMCA "
+    "que cobró AEDA no tiene recibo por afiliado (era una orden por mes): sale en un renglón aparte, «Cuota social "
+    "YMCA (AEDA, sin detalle por afiliado)», con el concepto Afiliado o Todos."},
  ]},
 
 {

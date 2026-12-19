@@ -459,6 +459,7 @@ def cobros_por_mes(cur, f: dict) -> tuple[list, dict]:
         if r["mes"] in tot["meses"]:
             tot["meses"][r["mes"]] += r["importe"]
         tot["total"] += r["importe"]; tot["n"] += r["n"]
+    _sumar_ymca_aeda(cur, f, por, tot)
     filas = list(por.values())
     if f["orden_mes"] == "total":
         filas.sort(key=lambda e: -e["total"])
@@ -467,6 +468,46 @@ def cobros_por_mes(cur, f: dict) -> tuple[list, dict]:
     else:
         filas.sort(key=lambda e: ((e["razon_social"] or "~").upper(), e["cuit"] or ""))
     return filas, tot
+
+
+CLAVE_YMCA_AEDA = "AEDA-YMCA"
+TEXTO_YMCA_AEDA = "Cuota social YMCA (AEDA, sin detalle por afiliado)"
+
+
+def _sumar_ymca_aeda(cur, f: dict, por: dict, tot: dict) -> None:
+    """La cuota social que cobró AEDA (pedido del 18/12/2026): AEDA la registraba en una
+    orden de ingreso por mes y cuenta, sin talonario ni CUIL (AEDA-OI con el motivo de
+    la cuota social de Datos del Sindicato). No son recibos: van en un renglón aparte,
+    con el concepto «Afiliado» o «Todos», y no con un filtro de CUIT."""
+    if f["clase"] not in ("", "afiliado") or f["cuit"]:
+        return
+    if f["razon"] and f["razon"].upper() not in TEXTO_YMCA_AEDA.upper():
+        return
+    cond = ["o.nro_orden LIKE 'AEDA-OI-%%'", "o.id_talonario IS NULL", "o.estado <> 'anulado'",
+            "o.fecha >= %s", "o.fecha <= %s",
+            "d.id_motivo_ingreso = (SELECT recibo_afiliado_motivo FROM s_institucion LIMIT 1)"]
+    params = [f["desde"], f["hasta"]]
+    if f["cuenta"]:
+        cond.append("EXISTS (SELECT 1 FROM ingreso_ordenes_cuentas c WHERE c.id_orden = o.id AND c.id_cuenta_fondos = %s)")
+        params.append(int(f["cuenta"]))
+    try:
+        cur.execute(f"""SELECT DATE_FORMAT(o.fecha, '%%Y-%%m') AS mes, COUNT(DISTINCT o.id) AS n,
+                               SUM(d.importe) AS importe
+                          FROM ingreso_ordenes o JOIN ingreso_ordenes_detalle d ON d.id_orden = o.id
+                         WHERE {" AND ".join(cond)}
+                         GROUP BY DATE_FORMAT(o.fecha, '%%Y-%%m')""", params)
+    except Exception:                    # sin la columna de Datos del Sindicato (falta el script)
+        return
+    for r in cur.fetchall():
+        if not r["importe"]:
+            continue
+        e = por.setdefault(CLAVE_YMCA_AEDA, {"cuit": None, "razon_social": TEXTO_YMCA_AEDA, "meses": {},
+                                             "total": 0, "n": 0, "ymca_aeda": True})
+        e["meses"][r["mes"]] = r["importe"]
+        e["total"] += r["importe"]; e["n"] += r["n"]
+        if r["mes"] in tot["meses"]:
+            tot["meses"][r["mes"]] += r["importe"]
+        tot["total"] += r["importe"]; tot["n"] += r["n"]
 
 
 @rec_emi_bp.route("/recibos/por_mes")
