@@ -384,8 +384,105 @@ def metricas():
 
     if control and not any(c["clave"] == control for c in m["controles"]):
         control = ""
+    if request.args.get("formato") == "pdf":
+        return _pdf(m, estado, personas, desde, hasta, hoy)
     puede_abm = puede(url_for("afiliados.abm_afiliados"))
     return render_template("afiliados/metricas.html", m=m, errores=errores, estado=estado, personas=personas,
                            desde=desde, hasta=hasta, defecto_desde=defecto_desde, hoy=hoy,
                            control=control, detalle=detalle, puede_abm=puede_abm, ddjj_cuenta=ddjj_cuenta,
                            puede_empleadores=puede(url_for("empleadores.abm_empleadores")))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# El PDF de la pantalla (pedido del 21/12/2026: «poder sacar pdf del encabezado»)
+# ─────────────────────────────────────────────────────────────────────────────
+
+#: En el PDF, los empleadores con más afiliados (el resto se cuenta al pie).
+PDF_EMPLEADORES = 40
+
+
+def _ent(v) -> str:
+    return f"{int(v or 0):,}".replace(",", ".")
+
+
+def _dec(v, d=1) -> str:
+    return f"{float(v or 0):.{d}f}".replace(".", ",")
+
+
+def _pct(n, total) -> str:
+    return (_dec(100 * (n or 0) / total) if total else "0,0") + " %"
+
+
+def _pdf(m: dict, estado: str, personas: str, desde: date, hasta: date, hoy: date):
+    """Lo mismo que la pantalla, con los mismos filtros, en tablas: indicadores,
+    altas y bajas por mes, edad y sexo, antigüedad, empleadores, repartos,
+    motivos de baja y controles. Con el membrete de Datos del Sindicato."""
+    from html import escape
+
+    from flask import send_file
+
+    import pagos_pdf as PP
+    k = m["kpi"]
+    doc = PP._Doc("Métricas del padrón", hoy.strftime("%d/%m/%Y"))
+    doc.datos("FILTROS", [
+        ("Estado", "Padrón completo" if estado == "todos" else "Activos"),
+        ("Personas", "Solo titulares" if personas == "titulares" else "Titulares y familiares"),
+        ("Altas y bajas", f"del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}"),
+        ("Nota", "Los indicadores, los empleadores y los controles son el padrón de hoy y no siguen los filtros; "
+                 "las altas y bajas se cuentan sobre el padrón completo.")])
+    neto = m["altas"] - m["bajas"]
+    doc.tabla("INDICADORES", ["Indicador", "Valor", "Detalle"], [
+        ["Afiliados activos", _ent(k["titulares"]), "titulares"],
+        ["Familiares a cargo", _ent(k["familiares"]), f"{_ent(k['personas'])} personas en el padrón"],
+        ["Grupo familiar", _dec(k["personas"] / k["titulares"] if k["titulares"] else 0, 2), "personas por afiliado"],
+        ["Edad promedio", _dec(k["edad_titulares"]), "años, de los afiliados"],
+        ["Empleadores", _ent(k["empleadores"]), "con afiliados activos"],
+        ["Altas − bajas del período", ("+" if neto > 0 else "") + _ent(neto).replace("-", "−"),
+         f"{_ent(m['altas'])} altas, {_ent(m['bajas'])} bajas"]], [6.0, 3.0, 8.0], derecha=(1,))
+    filas = [[f"{e['periodo'][:4]}-{e['periodo'][4:]}", _ent(e["altas"]), _ent(e["bajas"]),
+              ("+" if e["neto"] > 0 else "") + _ent(e["neto"]).replace("-", "−")] for e in m["evolucion"]]
+    filas.append(["<b>Total</b>", f"<b>{_ent(m['altas'])}</b>", f"<b>{_ent(m['bajas'])}</b>",
+                  "<b>" + ("+" if neto > 0 else "") + _ent(neto).replace("-", "−") + "</b>"])
+    doc.tabla("ALTAS Y BAJAS POR MES", ["Mes", "Altas", "Bajas", "Neto"], filas, [5.0, 4.0, 4.0, 4.0],
+              derecha=(1, 2, 3))
+    tot_ed = sum(e["varones"] + e["mujeres"] for e in m["edades"])
+    filas = [[e["rango"], _ent(e["varones"]), _ent(e["mujeres"]), _ent(e["varones"] + e["mujeres"]),
+              _pct(e["varones"] + e["mujeres"], tot_ed)] for e in m["edades"]]
+    if m["edad_sin_dato"]:
+        filas.append(["Sin fecha de nacimiento", "", "", _ent(m["edad_sin_dato"]), ""])
+    doc.tabla("EDAD Y SEXO", ["Edad", "Varones", "Mujeres", "Total", "%"], filas, [5.0, 3.0, 3.0, 3.0, 3.0],
+              derecha=(1, 2, 3, 4))
+
+    def reparto(titulo, rotulo, filas, total=None):
+        total = total if total is not None else sum(f["n"] for f in filas)
+        doc.tabla(titulo, [rotulo, "Cantidad", "%"],
+                  [[escape(str(f["etiqueta"])), _ent(f["n"]), _pct(f["n"], total)] for f in filas],
+                  [11.0, 3.0, 3.0], derecha=(1, 2))
+
+    reparto("ANTIGÜEDAD EN EL GREMIO (TITULARES)", "Antigüedad", m["antiguedad"])
+    emp = m["empleadores"]
+    filas = [[escape(str(e["nombre"])), e["cuit"] or "", _ent(e["n"]), _pct(e["n"], m["titulares_filtro"]),
+              _ent(e["altas"])] for e in emp[:PDF_EMPLEADORES]]
+    if len(emp) > PDF_EMPLEADORES:
+        resto = emp[PDF_EMPLEADORES:]
+        filas.append([f"Otros {_ent(len(resto))} empleadores", "", _ent(sum(e["n"] for e in resto)),
+                      _pct(sum(e["n"] for e in resto), m["titulares_filtro"]), _ent(sum(e["altas"] for e in resto))])
+    if m["sin_empleador"]:
+        filas.append(["Sin empleador vigente", "", _ent(m["sin_empleador"]), _pct(m["sin_empleador"], m["titulares_filtro"]), ""])
+    doc.tabla("AFILIADOS POR EMPLEADOR (TITULARES ACTIVOS CON RELACIÓN VIGENTE)",
+              ["Empleador", "CUIT", "Afiliados", "%", "Altas del período"], filas, [7.6, 2.6, 2.2, 2.0, 2.6],
+              derecha=(2, 3, 4))
+    reparto("PARENTESCO", "Parentesco", m["parentesco"])
+    reparto("PROVINCIA", "Provincia", m["provincias"])
+    reparto("LOCALIDADES (LAS 15 CON MÁS AFILIADOS)", "Localidad", m["localidades"], m["total_filtro"])
+    reparto("MOTIVOS DE BAJA DEL PERÍODO", "Motivo", m["motivos"])
+    filas = [[escape(c["que"]), _ent(c["n"]) if c["n"] is not None else "—",
+              (_dec(c["pct"]) + " %") if c["n"] is not None else "—",
+              "Se consulta en la pantalla" if c["n"] is None else ("Bien" if not c["n"] else "Revisar")]
+             for c in m["controles"]]
+    doc.tabla("CONTROLES DEL PADRÓN", ["Control", "Casos", "%", "Estado"], filas, [9.5, 2.2, 2.2, 3.1],
+              derecha=(1, 2))
+    buf = doc.pdf(f"Métricas del padrón {hoy:%d/%m/%Y}")
+    buf.seek(0)
+    return send_file(buf, mimetype="application/pdf", as_attachment=False,
+                     download_name=f"Metricas del padron {hoy:%Y-%m-%d}.pdf")

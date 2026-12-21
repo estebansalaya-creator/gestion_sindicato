@@ -43,6 +43,8 @@
     <p>Quiénes son los afiliados, dónde trabajan, cómo entran y salen, y qué hay que corregir en el padrón.</p>
   </div>
   <div class="page-header-acciones">
+    {# El PDF con los mismos filtros (pedido del 21/12/2026). #}
+    {{ ui.boton('PDF', 'pdf', href=url_for('padron_metricas.metricas', estado=estado, personas=personas, desde=desde.isoformat(), hasta=hasta.isoformat(), formato='pdf'), icono_='pdf', blank=True) }}
     {{ ui.boton('Consulta del padrón', 'secondary', href=url_for('afiliados.padron'), icono_='grupo') }}
   </div>
 </div>
