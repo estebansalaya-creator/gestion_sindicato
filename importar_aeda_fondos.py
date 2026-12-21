@@ -1063,6 +1063,15 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
         cur.execute("UPDATE ingreso_ordenes SET estado = 'anulado', fecha_anulacion = NOW(), motivo_anulacion = %s, "
                     "id_usuario_anulacion = %s WHERE id = %s", (MOTIVO_ANULADO[:250], usuario, o["id"]))
         mf.anular(cur, "ingreso", o["id"], MOTIVO_ANULADO, usuario)
+        # Los cheques que entraron con el cobro se van con él (como Tesorería › Anulaciones).
+        cur.execute("""SELECT v.id FROM c_valores_de_terceros_movimientos m JOIN c_valores_de_terceros v ON v.id = m.id_valor
+                        WHERE m.id_ingreso = %s AND m.estado_anterior IS NULL AND v.estado = 'en_cartera'""", (o["id"],))
+        for x in cur.fetchall():
+            cur.execute("UPDATE c_valores_de_terceros SET estado = 'anulado', actualizado = NOW() WHERE id = %s", (x["id"],))
+            cur.execute("""INSERT INTO c_valores_de_terceros_movimientos
+                               (id_valor, estado_anterior, estado_nuevo, motivo, id_ingreso, id_usuario)
+                           VALUES (%s, 'en_cartera', 'anulado', %s, %s, %s)""",
+                        (x["id"], f"Anulación del cobro: {MOTIVO_ANULADO}"[:200], o["id"], usuario))
 
     # Los cobros nuevos, a la cuota de su período; lo aplicado a los anulados sale
     # (fisca_aplicaciones.py). Sin el esquema de aplicaciones, no se hace.

@@ -712,7 +712,7 @@ Lo que cada empleador tiene que pagar por período: `fisca_liquidacion` (una por
 
 - **Solo DDJJ de OSEDA (decidido el 12/11/2026, reemplaza lo del 11/11)**: la Remuneración imponible 5 de cada titular
   del padrón en la DDJJ del período (`f_ddjj_procesada` en contable de Railway, en vivo); la liquidación es del CUIT que
-  lo declaró. La nómina de los empleadores (`fisca_cuotarecepcion`, Importar Cuotas) ya no se usa para liquidar.
+  lo declaró. La planilla de cuotas que se importa (`fisca_cuotarecepcion`, Importar Cuotas) cuenta desde el 21/12/2026 como lo cargado por la empresa (`cuotas_cargadas`, fuente «manual»: el activo sin DDJJ y el afiliado del período que no está en su DDJJ ni en su nómina; lo cargado en el enlace gana) y al importarla se reliquidan el CUIT y sus períodos (`liquidar_cuit`, `forzar`). La DDJJ sigue mandando sobre el archivo.
   Afiliado del período = titular con alta hasta el último día y sin baja o con baja desde el primero.
 - **Activos del empleador y % con DDJJ (pedido del 12/11/2026)**: cada liquidación lleva a TODOS los titulares
   activos del empleador en el período, con DDJJ o sin ella. Activo = relación laboral con ese CUIT vigente en el

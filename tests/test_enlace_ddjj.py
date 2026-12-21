@@ -126,6 +126,8 @@ class CursorFalso:
         if "fisca_lsd_manual" in self.ultima:
             per = self.consultas[-1][1][0]
             return [f for f in self.cargadas_filas if f["periodo"] == per]
+        if "fisca_cuotarecepcion" in self.ultima:
+            return []                                       # sin planillas importadas
         return self.existentes
 
 

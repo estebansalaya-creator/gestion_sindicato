@@ -344,6 +344,21 @@ def cuotas_cargadas(cur, periodo: str, cuit: str | None = None) -> dict:
     for f in cur.fetchall():
         salida.setdefault(f["cuit"], {})[f["cuil"]] = {"cuota": Decimal(str(f["cuota"] or 0)),
                                                        "nombre": f["nombre"], "alta": f["alta"]}
+    # La planilla de cuotas que se importó (Importar Cuotas, fisca_cuotarecepcion;
+    # pedido del 21/12/2026): cuenta como lo cargado por la empresa, salvo que en
+    # su enlace haya cargado otra cosa para ese CUIL.
+    try:
+        cur.execute(f"""SELECT cuit, cuil, cuota FROM fisca_cuotarecepcion
+                         WHERE periodo = %s{" AND cuit = %s" if cuit else ""}""",
+                    (int(periodo), cuit) if cuit else (int(periodo),))
+        for f in cur.fetchall():
+            mias = salida.setdefault(str(f["cuit"]), {})
+            if f["cuil"] and str(f["cuil"]) not in mias:
+                mias[str(f["cuil"])] = {"cuota": Decimal(str(f["cuota"] or 0)), "nombre": None, "alta": None,
+                                        "archivo": True}
+    except pymysql.MySQLError as e:
+        if not (e.args and e.args[0] in (1054, 1146)):
+            raise
     return salida
 
 
@@ -419,6 +434,21 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
                                  "remuneracion": remuneracion_de_cuota(cuota, alicuota), "fuente": "alta",
                                  "activo": False, "cuota_fija": cuota}
 
+    # La planilla importada de un afiliado del período que no está en su DDJJ ni
+    # en su nómina: la empresa dice que le retuvo la cuota, va con esa cuota.
+    for cuit, mias in cargadas.items():
+        for cuil, c in mias.items():
+            if not c.get("archivo") or cuil not in del_periodo:
+                continue
+            e = empleadores.setdefault(cuit, {"lineas": {}})
+            if cuil in e["lineas"]:
+                continue
+            a = del_periodo[cuil]
+            cuota = c["cuota"].quantize(CENT, rounding=ROUND_HALF_UP)
+            e["lineas"][cuil] = {"cuil": cuil, "id_afiliado": a.get("id_afiliado"), "nombre": a.get("apellido_nombres"),
+                                 "remuneracion": remuneracion_de_cuota(cuota, alicuota), "fuente": "manual",
+                                 "activo": False, "cuota_fija": cuota}
+
     for cuit in list(empleadores):
         e = empleadores[cuit]
         lineas = []
@@ -436,7 +466,7 @@ def armar(periodo: str, padron: dict, ddjj: list[dict], alicuota: Decimal,
         e["lineas"] = lineas
         e["activos"] = len(activos.get(cuit, {}))
         e["con_ddjj"] = sum(1 for l in lineas if l["activo"] and l["fuente"] == "ddjj")
-        e["fuera_nomina"] = sum(1 for l in lineas if not l["activo"] and l["fuente"] != "alta")
+        e["fuera_nomina"] = sum(1 for l in lineas if not l["activo"] and l["fuente"] not in ("alta", "manual"))
         e["cargadas"] = sum(1 for l in lineas if l["fuente"] in ("manual", "alta"))
         e["por_escala"] = sum(1 for l in lineas if l["fuente"] == "escala")
         e["afiliados"] = sum(1 for l in lineas if l["cuota"] > 0)

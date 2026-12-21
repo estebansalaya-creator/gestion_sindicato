@@ -289,7 +289,36 @@ def fisca_importar_cuotas_post():
     except Exception as e:
         return jsonify(ok=False, error=f"Error de base de datos: {e}")
 
+    # La planilla cuenta en la liquidación (pedido del 21/12/2026): se reliquidan
+    # el CUIT y los períodos del archivo, con su DDJJ de OSEDA y estas cuotas.
+    reliquidados, aviso_liq = [], None
+    periodos = sorted({str(r.get("periodo")) for r in registros if r.get("periodo")})
+    if (insertados or actualizados) and cuit and periodos:
+        import fisca_liquidacion as FL
+        conn = get_connection()
+        try:
+            conn.begin()
+            with conn.cursor() as cur:
+                r = FL.liquidar_cuit(cur, "".join(ch for ch in cuit if ch.isdigit()), periodos, id_usuario or None,
+                                     nota=f"Reliquidada al importar la planilla de cuotas «{nombre_archivo}».",
+                                     forzar=True)
+            conn.commit()
+            reliquidados = r["liquidados"]
+            if r["por_lsd"]:
+                aviso_liq = (f"{', '.join(r['por_lsd'])}: la liquidación es la presentada con el Libro de Sueldos "
+                             "Digital y no se cambia.")
+        except FL.ErrorLiquidacion as e:
+            conn.rollback()
+            aviso_liq = f"Las cuotas se importaron, pero la liquidación no se pudo rehacer: {e}"
+        except Exception as e:
+            conn.rollback()
+            aviso_liq = f"Las cuotas se importaron, pero la liquidación no se pudo rehacer: {e}"
+        finally:
+            conn.close()
+
     return jsonify(
+        reliquidados=reliquidados,
+        aviso_liquidacion=aviso_liq,
         ok=True,
         insertados=insertados,
         actualizados=actualizados,

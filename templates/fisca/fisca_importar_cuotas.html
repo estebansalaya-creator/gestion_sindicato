@@ -409,6 +409,10 @@ function ejecutarImportacionLote() {
       var estado = !resp.ok ? estadoHTML('danger', 'Error', resp.error) :
                     err > 0 ? estadoHTML('warn', 'Parcial') :
                               estadoHTML('ok', 'OK');
+      // La liquidación del período se rehace con la planilla (o dice por qué no).
+      if (resp.ok && resp.aviso_liquidacion) estado += estadoHTML('warn', 'Liquidación sin cambiar', resp.aviso_liquidacion);
+      else if (resp.ok && resp.reliquidados && resp.reliquidados.length)
+        estado += estadoHTML('info', 'Reliquidado', 'Liquidación rehecha: ' + resp.reliquidados.join(', '));
 
       var tr = document.getElementById('prog-row-' + idx);
       if (tr) {
