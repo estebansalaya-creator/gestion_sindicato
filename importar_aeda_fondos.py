@@ -13,6 +13,9 @@ mismo que AEDA, desde el primer movimiento (05/2020):
     adm_movctas DB                      →  c_movimiento_entre_cuentas (depósito de la cartera al banco)
     adm_movctas RC + fis_cobros         →  ingreso_ordenes «AEDA-RC-N» (cuota sindical, fiscalización)
     adm_movctas OI + adm_ordIngre       →  ingreso_ordenes «AEDA-OI-N» (alquileres, YMCA, intereses…)
+                                           las de INGRESOS POR FISCALIZACION, recibo de fiscalización
+                                           (X 0092-9000NNNN) con el empleador del CUIT de la acreditación
+                                           del banco (adm_bna24); las ya importadas pasan a recibo
     adm_valores + adm_valoresmv         →  c_valores_de_terceros con su historia (cartera y depósitos)
 
 y cada comprobante deja su renglón en `c_movimientos_de_fondos` por las
@@ -85,6 +88,7 @@ import argparse
 import csv
 import re
 import sys
+import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -113,6 +117,19 @@ RE_VALORMV = re.compile(r"^\[AEDA adm_valoresmv (\d+)\]")
 RE_INST = re.compile(r"^AEDA-MOV-(\d+)$")
 RE_REVERSION = re.compile(r"REVERSION ORDEN DE PAGO 0*(\d+)")
 MOTIVO_ANULADO = "Anulado en AEDA (importar_aeda_fondos.py)."
+#: Número de recibo de una orden de ingreso de AEDA por fiscalización en el
+#: talonario de fiscalización de AEDA (X 0092): 90000000 + oi_id, para no
+#: chocar con los cobros de fis_cobros, que usan su cobro_id (X 0092-90000002).
+NRO_OI_FISCA = 90000000
+#: Lo que no sirve para buscar un empleador por el nombre de la observación.
+PALABRAS_VACIAS = {"SA", "SRL", "SAS", "SH", "SC", "SUC", "SUCESION", "SUCESORES", "DE", "DEL", "LA", "EL", "LOS",
+                   "LAS", "Y", "CIA", "E", "HIJOS"}
+
+
+def _norm(t) -> str:
+    """Mayúsculas, sin acentos ni signos: para comparar nombres."""
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"[^A-Z0-9 ]", " ", t)
 
 SQL_AEDA = {
     "movctas": """
@@ -134,6 +151,15 @@ SQL_AEDA = {
     "ingresos": """
         SELECT oi_id, fecha, importe, estado, conc_id, age_id, CAST(obs AS varchar(250)) AS obs, usuario
           FROM aeda.dbo.adm_ordIngre""",
+    # El CUIT de la acreditación del Nación (adm_bna24) de cada orden de ingreso:
+    # misma cuenta, mismo día y mismo importe que su renglón del libro. Es el
+    # empleador de las órdenes de ingreso por fiscalización (pedido del 21/12/2026).
+    "oi_cuit": """
+        SELECT DISTINCT m.ref_nro AS oi_id, LTRIM(RTRIM(b.cuit)) AS cuit
+          FROM aeda.dbo.adm_movctas m
+          JOIN aeda.dbo.adm_bna24 b ON b.cajabanco_id = m.cajabanco_id AND b.fecham = m.fecha
+                                   AND b.credito = m.credito AND b.credito > 0
+         WHERE m.ref_id = 'OI'""",
     "valores": """
         SELECT valor_id, cajabanco_id, cod_bco, cod_suc, cod_cta, chq_nro, importe, fch_emision, vcto,
                tipo, status
@@ -237,7 +263,9 @@ def leer_destino(cur, email_usuario: str | None) -> dict:
         if m:
             d["movimientos"][("M" if m.group(1) == "adm_pagos" else "DB", int(m.group(2)))] = f
 
-    cur.execute("SELECT id, nro_orden, estado FROM ingreso_ordenes WHERE nro_orden LIKE 'AEDA-%'")
+    cur.execute("""SELECT o.id, o.nro_orden, o.estado, o.clase,
+                          (SELECT MAX(d.cuit) FROM ingreso_ordenes_detalle d WHERE d.id_orden = o.id) AS cuit
+                     FROM ingreso_ordenes o WHERE o.nro_orden LIKE 'AEDA-%'""")
     d["ingresos"] = {}
     for f in cur.fetchall():
         m = RE_ING.match(f["nro_orden"] or "")
@@ -258,6 +286,12 @@ def leer_destino(cur, email_usuario: str | None) -> dict:
     d["motivos"] = cur.fetchall()
     cur.execute("SELECT CUIT AS cuit, razon_social FROM p_empresas")
     d["empresas"] = {int(f["cuit"]): limpio(f["razon_social"]) for f in cur.fetchall() if f["cuit"]}
+    # Pagador → empleador (el estudio, el dueño): fisca_cuit_relacionado, si está.
+    d["relacionados"] = defaultdict(set)
+    if _columna(cur, "fisca_cuit_relacionado", "cuit_pagador"):
+        cur.execute("SELECT cuit_pagador, cuit_empleador FROM fisca_cuit_relacionado WHERE activo = 1")
+        for f in cur.fetchall():
+            d["relacionados"][_int(f["cuit_pagador"])].add(_int(f["cuit_empleador"]))
 
     if email_usuario:
         cur.execute("SELECT id, nombre FROM s_usuarios WHERE email = %s AND activo = 1", (email_usuario,))
@@ -287,6 +321,7 @@ class Plan:
     anular_movs: list = field(default_factory=list)
     ingresos: list = field(default_factory=list)          # RC y OI nuevos
     anular_ingresos: list = field(default_factory=list)
+    fisca_oi: list = field(default_factory=list)          # OI de fiscalización ya importadas como «varios»
     valores: list = field(default_factory=list)
     valoresmv: list = field(default_factory=list)
     esperado: dict = field(default_factory=lambda: defaultdict(Decimal))   # cuenta → saldo de AEDA
@@ -625,6 +660,49 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             plan.anotar("cobro sin libro", aeda="fis_cobros", nro=a, importe=t,
                         nota=f"{n} cobros de {a} sin renglón en adm_movctas")
 
+    # Las órdenes de ingreso por fiscalización son recibos de fiscalización (pedido
+    # del 21/12/2026): el empleador es el CUIT de la acreditación del banco (o el
+    # empleador del que ese CUIT es pagador relacionado, si es uno solo).
+    cuits_oi = defaultdict(set)
+    for f in aeda.get("oi_cuit", []):
+        c = _int(f["cuit"])
+        if c:
+            cuits_oi[_int(f["oi_id"])].add(c)
+
+    def _empleador_oi(nro, obs=""):
+        cs = cuits_oi.get(nro, set())
+        if len(cs) != 1:
+            # Sin la acreditación (caja, cheque): el CUIT escrito en la observación, si es de un empleador.
+            en_obs = {int(x) for x in re.findall(r"(?<!\d)(\d{11})(?!\d)", (obs or "").replace("-", ""))}
+            en_obs = {c for c in en_obs if c in destino["empresas"]}
+            if len(en_obs) == 1:
+                return next(iter(en_obs))
+            # Y si no, el nombre del principio de la observación («COMEXINT. FISCALIZACION. CUOTA 2 DE 4»):
+            # el empleador cuya razón social tiene todas sus palabras, si es uno solo.
+            por_nombre = _empleadores_por_nombre(obs)
+            return por_nombre[0] if len(por_nombre) == 1 else 0
+        c = next(iter(cs))
+        if c not in destino["empresas"] and len(destino["relacionados"].get(c, ())) == 1:
+            return next(iter(destino["relacionados"][c]))
+        return c
+
+    def _empleadores_por_nombre(obs):
+        cab = re.split(r"\.|-| FISCALIZ", _norm(obs))[0]
+        pal = [p for p in cab.split() if p not in PALABRAS_VACIAS and len(p) > 1 and not p.isdigit()]
+        if not pal:
+            return []
+        return [c for c, r in destino["empresas"].items()
+                if all(re.search(r"\b" + p + r"\b", _norm(r)) for p in pal)]
+
+    def _datos_fisca(o, mot):
+        """CUIT y descripción del recibo de fiscalización de una OI."""
+        cuit = _empleador_oi(o["oi_id"], limpio(o["obs"]))
+        razon = destino["empresas"].get(cuit, "")
+        obs = limpio(o["obs"])
+        desc = (mot["descripcion"] + (f" · {razon}" if razon else "") + (f" (CUIT {cuit})" if cuit else "")
+                + (f" · {obs}" if obs else ""))
+        return cuit, desc[:200]
+
     for o in sorted(aeda["ingresos"], key=lambda x: x["oi_id"]):
         nro = o["oi_id"]
         clave = ("OI", nro)
@@ -643,8 +721,20 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             else:
                 plan.contar("órdenes de ingreso anuladas en AEDA (no entran)")
             continue
+        es_fisca = (motivos_aeda.get(o["conc_id"]) or "").upper() == "INGRESOS POR FISCALIZACION"
         if ya:
             plan.contar("órdenes de ingreso ya importadas")
+            # Las que entraron como «varios» y las de fiscalización que quedaron sin empleador
+            # (una corrida anterior no lo encontró): se completan si ahora aparece.
+            if es_fisca and ya["estado"] != "anulado" and (ya.get("clase") != "fiscalizacion" or not ya.get("cuit")):
+                mot = _motivo(o["conc_id"], base)
+                cuit, desc = _datos_fisca(o, mot)
+                if ya.get("clase") == "fiscalizacion" and not cuit:
+                    continue
+                plan.fisca_oi.append({"id": ya["id"], "nro": nro, "cuit": cuit, "descripcion": desc})
+                plan.contar("órdenes de ingreso por fiscalización ya importadas que pasan a recibo de fiscalización")
+                if not cuit:
+                    plan.anotar("aviso", base, nota="fiscalización sin el CUIT del banco: el recibo queda sin empleador")
             continue
         mot = _motivo(o["conc_id"], base)
         if not mot:
@@ -656,14 +746,25 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
         importe = sum(cuentas_ing.values())
         obs = limpio(o["obs"])
         per = f"{_dia(o['fecha']):%Y%m}" if o["fecha"] else None
+        cuit_f, desc_f = 0, None
+        if es_fisca:
+            # Sin período: paga meses viejos (lo dice la observación), no el del cobro.
+            cuit_f, desc_f = _datos_fisca(o, mot)
+            per = None
+            plan.contar("órdenes de ingreso por fiscalización (entran como recibo de fiscalización)")
+            if not cuit_f:
+                cands = _empleadores_por_nombre(obs)
+                plan.anotar("aviso", base, nota="fiscalización sin empleador (ni en el banco ni en la observación)"
+                            + (": podría ser " + ", ".join(f"{destino['empresas'][c]} ({c})" for c in cands[:4])
+                               if cands else ""))
         plan.ingresos.append({
             "clave": clave, "nro_orden": f"AEDA-OI-{nro}", "fecha": _dia(o["fecha"]) or vivos[0]["_fecha"],
-            "importe": importe, "motivo": mot, "descripcion": (obs or mot["descripcion"])[:200], "periodo": per,
-            "cuentas": dict(cuentas_ing),
+            "importe": importe, "motivo": mot, "descripcion": desc_f or (obs or mot["descripcion"])[:200],
+            "periodo": per, "cuentas": dict(cuentas_ing), "_fisca": es_fisca,
             "observaciones": f"[AEDA adm_ordIngre {nro}] Orden de ingreso {nro} de AEDA"
                              + (f" ({limpio(o['usuario'])})" if limpio(o["usuario"]) else "")
                              + (f". {obs}" if obs else "."),
-            "_cuit": 0})
+            "_cuit": cuit_f})
         if abs(importe - _d(o["importe"])) > TOL:
             plan.anotar("aviso", base, nota=f"el libro de AEDA dice {_pesos(importe)}")
         plan.contar("órdenes de ingreso a importar")
@@ -858,6 +959,13 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
                 usados.add(id_tal)
             else:
                 nro_rec = None
+        elif con_talonario and m and o.get("_fisca"):
+            clase = "fiscalizacion"
+            id_tal, nro_rec = talonarios_aeda.get(clase), NRO_OI_FISCA + int(m.group(2))
+            if id_tal:
+                usados.add(id_tal)
+            else:
+                nro_rec = None
         cur.execute("""INSERT INTO ingreso_ordenes (nro_orden, clase, anio, fecha, estado, id_cuenta, importe_total,
                                                      moneda, origen, observaciones, id_usuario_creacion, creado)
                        VALUES (%s, %s, %s, %s, 'confirmado', NULL, %s, 'ARS', 'manual', %s, %s, %s)""",
@@ -877,6 +985,19 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
                         [(id_orden, c, imp) for c, imp in o["cuentas"].items()])
         mf.registrar_ingreso(cur, id_orden)
         ing_de[o["clave"]] = id_orden
+    # Las OI de fiscalización que ya estaban como «varios»: pasan a recibo de
+    # fiscalización con su empleador. El libro de fondos no cambia.
+    if plan.fisca_oi and con_talonario:
+        _avance(f"{len(plan.fisca_oi)} orden(es) de ingreso por fiscalización a recibo")
+        id_tal = talonarios_aeda.get("fiscalizacion")
+        for f in plan.fisca_oi:
+            cur.execute("UPDATE ingreso_ordenes SET clase = 'fiscalizacion', id_talonario = %s, nro_recibo = %s "
+                        "WHERE id = %s", (id_tal, NRO_OI_FISCA + f["nro"] if id_tal else None, f["id"]))
+            cur.execute("UPDATE ingreso_ordenes_detalle SET cuit = %s, periodo = NULL, descripcion = %s "
+                        "WHERE id_orden = %s", (str(f["cuit"]).zfill(11) if f["cuit"] else None,
+                                                f["descripcion"], f["id"]))
+        if id_tal:
+            usados.add(id_tal)
     for id_tal in usados:
         RT.avanzar(cur, id_tal)
     for o in plan.anular_ingresos:
@@ -886,7 +1007,7 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
 
     # Los cobros nuevos, a la cuota de su período; lo aplicado a los anulados sale
     # (fisca_aplicaciones.py). Sin el esquema de aplicaciones, no se hace.
-    if (plan.ingresos or plan.anular_ingresos) and not fisca_aplicaciones.falta_esquema(cur):
+    if (plan.ingresos or plan.anular_ingresos or plan.fisca_oi) and not fisca_aplicaciones.falta_esquema(cur):
         _avance("aplicación de los cobros a las cuotas")
         fisca_aplicaciones.aplicar_automatico(cur, id_usuario=usuario)
 

@@ -1097,7 +1097,15 @@ se emiten a un acta, como en OSEDA.
   14/11/2026, como los migrados de OSEDA, para que lo que se siga importando mientras AEDA cobre no se mezcle con lo
   emitido acá. Están en `s_configuracion` (`talonario_recibos_aeda_*`). El script pasó los 9.874 AEDA-RC de cuota y los
   318 de fiscalización (que eran clase «varios») a su clase y talonario; `importar_aeda_fondos.py` numera los nuevos.
-  Los AEDA-OI (órdenes de ingreso de AEDA, sin empleador) no son recibos y siguen sin talonario.
+  Los AEDA-OI (órdenes de ingreso de AEDA, sin empleador) no son recibos y siguen sin talonario, **salvo las de
+  INGRESOS POR FISCALIZACION** (pedido del 21/12/2026): recibo de fiscalización en X 0092 con número 90000000 +
+  `oi_id` (no choca con los `cobro_id`), sin período, con el CUIT del empleador en el renglón: el de la acreditación
+  del Nación (`adm_bna24`, misma cuenta, día e importe que su renglón de `adm_movctas`; un pagador relacionado con un
+  solo empleador va a ese empleador) o, sin acreditación (caja), un CUIT de empleador escrito en la observación o el
+  nombre del principio de la observación («COMEXINT. FISCALIZACION…») si una sola razón social tiene todas sus
+  palabras. Las ya importadas como «varios» las convierte la corrida siguiente (`plan.fisca_oi`). De las 181 vigentes,
+  177 tienen empleador (simulado contra los empleadores de AEDA); las otras quedan sin CUIT, con aviso y los
+  candidatos en el informe.
 - **Numerar** (`reservar`): el talonario bloqueado (FOR UPDATE), el siguiente al mayor entre `ultimo_emitido` y lo
   usado, dentro de la transacción del recibo. Deshabilitado o agotado: no se emite. Anular no devuelve el número.
 - **Recibo de fiscalización** (`fisca_recibo_acta.emitir`): al acta y a las cuotas de su acuerdo (vigente o
