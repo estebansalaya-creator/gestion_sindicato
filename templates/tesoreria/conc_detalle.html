@@ -222,6 +222,10 @@
               {% if m.sugerido %}{{ ui.accion('aplicaciones', onclick='aceptarSugerido(this)', titulo='Conciliar con lo sugerido', datos={'par': m.id ~ ':' ~ m.sugerido[0].id_dc}) }}{% endif %}
             {% elif abierta and m.estado_item == 'conciliado' %}
               {{ ui.accion('desaplicar', onclick='desvincular(this)', titulo='Deshacer el vínculo', datos={'grupo': m.id_grupo}) }}
+              {% if m.dif_grupo and m.dif_grupo|abs > 0.005 %}
+              {{ ui.accion('agregar', onclick='completarGrupo(this)', titulo='Imputar el saldo: sumar a este vínculo lo que falta (otro comprobante del libro u otro renglón del extracto)',
+                           datos={'grupo': m.id_grupo, 'dif': m.dif_grupo, 'neto': m.neto, 'txt': m.fecham.strftime('%d/%m/%Y') ~ ' · ' ~ (m.concepto or '')}) }}
+              {% endif %}
             {% elif abierta and m.estado_item == 'excepcion' %}
               {{ ui.accion('reactivar', onclick='quitarExcepcion(this)', titulo='Quitar la excepción: ' ~ (m.obs_item or ''), datos={'item': m.id_item}) }}
             {% endif %}
@@ -390,6 +394,7 @@
 <form method="post" id="form-sel" action="{{ url_for('conc.vincular', id_conc=conc.id) }}" data-proceso="Guardando…">
   <input type="hidden" name="anteriores" value="{{ 1 if anteriores else '' }}">
   <input type="hidden" name="observaciones" id="sel-obs">
+  <input type="hidden" name="grupo" id="sel-grupo">
 </form>
 <form method="post" id="form-exc" action="{{ url_for('conc.excepcion', id_conc=conc.id) }}" data-proceso="Guardando…">
   <input type="hidden" name="ext" id="exc-ext"><input type="hidden" name="observaciones" id="exc-obs-h">
@@ -398,6 +403,7 @@
 
 {# ── Barra flotante con lo tildado de los dos lados ── #}
 <div id="barra-sel" class="barra-seleccion oculto">
+  <span id="sel-completa" class="oculto"></span>
   <span id="sel-ext"></span>
   <span class="tenue">↔</span>
   <span id="sel-comp"></span>
@@ -624,11 +630,26 @@ function leerSeleccion() {
   return { e: e, l: l, d: Math.round((e.t - l.t) * 100) / 100 };
 }
 
+/* Imputar el saldo de un vínculo con diferencia: lo tildado se suma a ese vínculo. */
+var _completa = null;
+function completarGrupo(b) {
+  limpiarSeleccion();
+  _completa = { grupo: b.dataset.grupo, dif: Math.round(parseFloat(b.dataset.dif) * 100) / 100, neto: parseFloat(b.dataset.neto), txt: b.dataset.txt };
+  _el('sel-grupo').value = _completa.grupo;
+  actualizarSeleccion();
+}
+function cancelarCompletar() { _completa = null; _el('sel-grupo').value = ''; actualizarSeleccion(); }
+
 function actualizarSeleccion() {
   var s = leerSeleccion(), bar = _el('barra-sel');
+  if (_completa) s.d = Math.round((_completa.dif + s.e.t - s.l.t) * 100) / 100;
   filtrarCandidatos(s);
   if (!bar) return s;
-  if (!s.e.n && !s.l.n) { bar.classList.add('oculto'); return s; }
+  var cmp = _el('sel-completa');
+  cmp.classList.toggle('oculto', !_completa);
+  if (_completa) cmp.innerHTML = '<strong>Imputar el saldo</strong> del vínculo ' + _completa.txt
+    + ' (queda <span class="mono">' + pesos(_completa.dif) + '</span>) · <button type="button" class="enlace" onclick="cancelarCompletar()">no</button>';
+  if (!s.e.n && !s.l.n && !_completa) { bar.classList.add('oculto'); return s; }
   bar.classList.remove('oculto');
   _el('sel-ext').innerHTML = '<strong>' + s.e.n + '</strong> del extracto <span class="mono">' + pesos(s.e.t) + '</span>';
   _el('sel-comp').innerHTML = '<strong>' + s.l.n + '</strong> del sistema <span class="mono">' + pesos(s.l.t) + '</span>';
@@ -636,19 +657,20 @@ function actualizarSeleccion() {
   dif.innerHTML = 'Diferencia <span class="mono">' + pesos(s.d) + '</span>';
   dif.classList.toggle('cierra', ok);
   dif.classList.toggle('difiere', !ok);
-  var listo = s.e.n && s.l.n;
+  var listo = _completa ? (s.e.n || s.l.n) : (s.e.n && s.l.n);
   var btn = _el('btn-vincular-sel');
   btn.disabled = !listo;
   btn.title = listo ? '' : 'Elegí renglones de los dos lados';
   var falta = _el('sel-falta');
-  falta.textContent = listo ? '' : (s.e.n ? 'Falta elegir del sistema' : 'Falta elegir del extracto');
+  falta.textContent = listo ? '' : (_completa ? 'Tildá lo que se suma al vínculo' : (s.e.n ? 'Falta elegir del sistema' : 'Falta elegir del extracto'));
   falta.classList.toggle('oculto', !!listo);
   // Solo el extracto tildado: se puede marcar como excepción.
-  _el('btn-excepcion-sel').classList.toggle('oculto', !(s.e.n && !s.l.n));
+  _el('btn-excepcion-sel').classList.toggle('oculto', !(s.e.n && !s.l.n) || !!_completa);
   return s;
 }
 
 function limpiarSeleccion() {
+  _completa = null; var g = _el('sel-grupo'); if (g) g.value = '';
   document.querySelectorAll('.chk-ext:checked, .chk-lib:checked').forEach(function (c) { c.checked = false; });
   actualizarSeleccion();
 }
@@ -659,11 +681,13 @@ function enviarSel(url, obs) {
   f.requestSubmit ? f.requestSubmit() : f.submit();
 }
 function pedirVincular() {
-  var s = leerSeleccion();
-  if (!s.e.n || !s.l.n) return;
+  var s = actualizarSeleccion();
+  if (_completa ? !(s.e.n || s.l.n) : (!s.e.n || !s.l.n)) return;
   if (Math.abs(s.d) < 0.005) { enviarSel(URL_VINCULAR, ''); return; }
-  _el('vinc-texto').textContent = 'El extracto elegido suma ' + pesos(s.e.t) + ' y el sistema ' + pesos(s.l.t)
-    + ': hay ' + pesos(s.d) + ' de diferencia. Se puede vincular igual, diciendo por qué.';
+  _el('vinc-texto').textContent = _completa
+    ? 'Con lo elegido el vínculo sigue con ' + pesos(s.d) + ' de diferencia. Se puede sumar igual, diciendo por qué.'
+    : 'El extracto elegido suma ' + pesos(s.e.t) + ' y el sistema ' + pesos(s.l.t)
+      + ': hay ' + pesos(s.d) + ' de diferencia. Se puede vincular igual, diciendo por qué.';
   abrirModal('modal-vincular');
 }
 function vincularConObs() {
@@ -708,7 +732,12 @@ function aceptarSugerido(b) {
 var _candNeto = null, _candLado = null, _saltoTimer = null, _saltoDesde = null;
 
 function filtrarCandidatos(s) {
-  if (s.e.n && !s.l.n)      { _candLado = 'sistema';  _candNeto = s.e.t; }
+  // Imputando un saldo: lo que falta del lado que falta (extracto de más → del sistema, y al revés).
+  if (_completa && !s.e.n && !s.l.n) {
+    var sobraExt = (_completa.dif > 0) === (_completa.neto > 0);
+    _candLado = sobraExt ? 'sistema' : 'extracto'; _candNeto = sobraExt ? _completa.dif : -_completa.dif;
+  }
+  else if (s.e.n && !s.l.n) { _candLado = 'sistema';  _candNeto = s.e.t; }
   else if (s.l.n && !s.e.n) { _candLado = 'extracto'; _candNeto = s.l.t; }
   else                      { _candLado = null;       _candNeto = null; }
   aplicarFiltrosSistema();

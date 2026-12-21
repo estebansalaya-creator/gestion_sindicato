@@ -303,6 +303,11 @@ SECCIONES = [
     "importe, fecha + importe, solo importe; siempre únicas de los dos lados. Nunca vinculan solas. Un "
     "grupo puede ser N renglones del banco contra M del libro; con diferencia de importe, solo con "
     "observación."},
+   {"tipo": "texto", "html":
+    "<b>Imputar en partes</b>: un vínculo que quedó con diferencia muestra el <b>+</b> («Imputar el saldo»). "
+    "Al tocarlo, la barra de abajo dice cuánto queda y se marcan los candidatos por ese importe; lo que se tilda "
+    "(otro comprobante del libro, u otro renglón del extracto si el banco lo acreditó en dos partes) se suma al "
+    "mismo vínculo con <b>Vincular</b>. Si con eso todavía no cierra, pide la observación, como siempre."},
    {"tipo": "aviso", "html":
     "Se concilia desde el <b>01/11/2026</b>: lo anterior del libro (el historial de AEDA) se da por "
     "conciliado. Una conciliación se cierra con las anteriores de la cuenta cerradas; <b>Reabrir</b> "

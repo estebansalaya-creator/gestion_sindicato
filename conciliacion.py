@@ -1101,10 +1101,14 @@ def vincular(id_conc):
     ids_e, ids_l = _ids(request.form.getlist("ext")), _ids(request.form.getlist("dc"))
     obs = (request.form.get("observaciones") or "").strip()[:300] or None
 
+    id_grupo = request.form.get("grupo", type=int)
+
     def hacer(cur):
         conc, error = _abierta_o_aviso(cur, id_conc)
         if error:
             return error
+        if id_grupo:
+            return _completar_grupo(cur, conc, id_grupo, ids_e, ids_l, obs)
         ext, error = _validar_extracto(cur, conc, ids_e)
         if error:
             return error
@@ -1119,8 +1123,65 @@ def vincular(id_conc):
         return None
 
     error = _transaccion(hacer)
-    flash(f"!{error}" if error else f"Vinculados {len(ids_e)} renglón(es) del extracto con {len(ids_l)} del libro.")
+    if error:
+        flash(f"!{error}")
+    elif id_grupo:
+        flash(f"Vínculo completado: se sumaron {len(ids_e)} renglón(es) del extracto y {len(ids_l)} del libro.")
+    else:
+        flash(f"Vinculados {len(ids_e)} renglón(es) del extracto con {len(ids_l)} del libro.")
     return _redir(id_conc)
+
+
+def _completar_grupo(cur, conc, id_grupo: int, ids_e, ids_l, obs) -> str | None:
+    """Suma renglones pendientes a un vínculo que quedó con diferencia (pedido
+    del 21/12/2026): la imputación parcial. Un renglón del extracto que cubre
+    dos comprobantes, o un comprobante que el banco acreditó en dos partes, se
+    vincula con uno y después se completa con lo que falta; el saldo del vínculo
+    (su diferencia) es lo que queda por imputar."""
+    cur.execute("SELECT * FROM conciliacion_grupos WHERE id = %s AND id_conciliacion = %s FOR UPDATE",
+                (id_grupo, conc["id"]))
+    g = cur.fetchone()
+    if not g:
+        return "Ese vínculo no es de esta conciliación."
+    if abs(float(g["diferencia"] or 0)) <= TOL:
+        return "Ese vínculo no tiene diferencia: no queda saldo para imputar."
+    if not ids_e and not ids_l:
+        return "Elegí lo que se suma al vínculo: renglones del extracto o comprobantes del libro."
+    ext, lib = [], []
+    if ids_e:
+        ext, error = _validar_extracto(cur, conc, ids_e)
+        if error:
+            return error
+    if ids_l:
+        lib, error = _validar_libro(cur, conc, ids_l)
+        if error:
+            return error
+    imp_e = round(float(g["importe_extracto"]) + sum(m["neto"] for m in ext), 2)
+    imp_l = round(float(g["importe_comprobantes"]) + sum(c["neto"] for c in lib), 2)
+    dif = round(imp_e - imp_l, 2)
+    if abs(dif) > TOL and not obs:
+        return (f"Con lo elegido el vínculo sigue con {_pesos(dif)} de diferencia: escribí por qué, o elegí lo que falta.")
+    cur.execute("SELECT tipo_interno FROM conciliacion_items WHERE id_grupo = %s LIMIT 1", (id_grupo,))
+    t = cur.fetchone()
+    tipo = t["tipo_interno"] if t else "sin_clasificar"
+    uid = _uid()
+    for m in ext:
+        cur.execute("""INSERT INTO conciliacion_items (id_conciliacion, id_grupo, id_extracto, tipo_interno, estado,
+                                                       origen, id_usuario, observaciones)
+                       VALUES (%s, %s, %s, %s, 'conciliado', 'manual', %s, %s)""",
+                    (conc["id"], id_grupo, m["id"], tipo, uid, obs))
+    for c in lib:
+        cur.execute("""INSERT INTO conciliacion_comprobantes (id_grupo, id_debito_credito, id_movimiento, id_pago,
+                                                              id_orden_pago, id_ingreso, importe, observaciones)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (id_grupo, c["id_dc"], c["id_movimiento"], c.get("id_pago"), c.get("id_orden"), c.get("id_ingreso"),
+                     c["importe"], obs))
+    nota = " · ".join(x for x in (g["observaciones"], obs) if x)[:300] or None
+    cur.execute("""UPDATE conciliacion_grupos SET importe_extracto = %s, importe_comprobantes = %s, diferencia = %s,
+                          cant_extractos = cant_extractos + %s, cant_comprobantes = cant_comprobantes + %s,
+                          observaciones = %s
+                    WHERE id = %s""", (imp_e, imp_l, dif, len(ext), len(lib), nota, id_grupo))
+    return None
 
 
 @conc_bp.route("/<int:id_conc>/sugeridos", methods=["POST"])
