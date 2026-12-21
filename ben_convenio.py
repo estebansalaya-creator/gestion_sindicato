@@ -711,11 +711,15 @@ def es_de_beneficios(f: dict) -> bool:
 
 
 def sin_cuil_cuota_social(f: dict, cuotas) -> bool:
-    """Una acreditación sin pagador (el banco no trajo CUIT) por un importe de la
-    cuota social (RA.es_cuota_social): seguramente es de un adherido, va por
-    Beneficios para asociarle el CUIL (pedido del 21/12/2026)."""
-    return (f.get("emp", {}).get("como") == "sin" and f.get("estado") in FR.EMITIBLES
-            and RA.es_cuota_social(f["importe"], f["fecham"], cuotas))
+    """Una acreditación sin pagador identificado (el banco no trajo CUIT, o trajo
+    uno que no es de un afiliado ni de un empleador) por un importe de la cuota
+    social (RA.es_cuota_social): seguramente es de un adherido, va por Beneficios
+    para asociarle el afiliado (pedido del 21/12/2026). Lo que una regla de la
+    conciliación clasifica como otro ingreso, no."""
+    if f.get("emp", {}).get("como") != "sin" or not RA.es_cuota_social(f["importe"], f["fecham"], cuotas):
+        return False
+    return f.get("estado") in ("pendiente", "posible") or (
+        f.get("estado") == "otro" and (f.get("regla") or "").startswith("Es un importe de la cuota social"))
 
 
 def acreditaciones(cur, conv, id_cuenta, desde, hasta) -> tuple[list[dict], bool, dict | None]:
@@ -737,11 +741,17 @@ def acreditaciones(cur, conv, id_cuenta, desde, hasta) -> tuple[list[dict], bool
             grupo_de = {r["cuil"]: r["cuil_titular"] for r in cur.fetchall()}
     for f in filas:
         if f["sin_cuil"]:
-            # Sin CUIL no se sabe de qué grupo es: se emite después de «Asociar» el CUIL del afiliado.
-            f["estado"], f["cuil_titular"], f["cuota_grupo"], f["adheridos"] = "pendiente", None, Decimal("0"), 0
+            # Sin identificar no se sabe de qué grupo es: se emite después de «Asociar» el afiliado.
+            # «¿Ya tiene recibo?» (una orden de ingreso del mismo día e importe) se conserva.
+            if f["estado"] == "otro":
+                f["estado"] = "pendiente"
+            f["cuil_titular"], f["cuota_grupo"], f["adheridos"] = None, Decimal("0"), 0
             f["al_afiliado"], f["sugerido"], f["en_lote"] = True, [], False
-            f["regla"] = ("El banco no trajo el CUIL y el importe es de la cuota social: «Asociar» carga el CUIL "
-                          "del afiliado y después se emite el recibo.")
+            f["regla"] = (("¿Ya está registrada en una orden de ingreso? Si es así no se emite. " if f["estado"] == "posible"
+                           else "") +
+                          ("El banco no trajo el CUIL" if not f.get("cuit") else f"El CUIT {f['cuit']} no es de un afiliado")
+                          + " y el importe es de la cuota social: «Asociar» dice de qué afiliado es y después se "
+                          "emite el recibo.")
             continue
         mes = f["fecham"].strftime("%Y%m")
         tit = grupo_de.get(f["emp"]["cuil"])

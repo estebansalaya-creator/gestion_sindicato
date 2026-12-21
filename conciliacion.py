@@ -326,6 +326,8 @@ def match_regla(concepto, es_debito: bool, es_credito: bool, reglas: list[dict])
 #: beneficiario según la clase de la orden.
 SQL_LIBRO = f"""
     SELECT dc.id AS id_dc, dc.tipo_instrumento, dc.importe_debito, dc.importe_credito, dc.cheque_numero,
+           (SELECT COALESCE(SUM(cc.importe), 0) FROM conciliacion_comprobantes cc
+             WHERE cc.id_debito_credito = dc.id) AS aplicado,
            COALESCE(dc.fecha_emision, mf.fecha) AS fecha, dc.nro_referencia,
            mf.id AS id_movimiento, mf.concepto, mf.fecha_anulacion,
            mf.pago_pagosId AS id_pago, mf.ingreso_ordenesId AS id_ingreso,
@@ -363,9 +365,16 @@ def formatear_libro(r) -> dict:
     """Un renglón del libro listo para mostrar y para emparejar."""
     cred, deb = float(r["importe_credito"] or 0), float(r["importe_debito"] or 0)
     r["tipo"] = "C" if cred > 0 else "D"
-    r["importe"] = round(cred if cred > 0 else deb, 2)
-    r["credito"], r["debito"] = (cred or None), (deb or None)
-    r["neto"] = round(cred - deb, 2)
+    # Lo que queda por conciliar (pedido del 21/12/2026, como gestion_adm): un
+    # comprobante aplicado en parte contra un renglón del banco más chico sigue
+    # pendiente por el resto. `importe_total` y `aplicado` son para mostrarlo.
+    total = round(cred if cred > 0 else deb, 2)
+    aplicado = round(float(r.get("aplicado") or 0), 2)
+    saldo = round(total - aplicado, 2)
+    r["importe_total"], r["aplicado"], r["parcial"] = total, aplicado, aplicado > TOL
+    r["importe"] = saldo
+    r["credito"], r["debito"] = ((saldo if cred > 0 else None), (saldo if cred <= 0 and deb else None))
+    r["neto"] = saldo if cred > 0 else -saldo
     r["cheques"] = {int(r["cheque_numero"])} if r.get("cheque_numero") else set()
     r["instrumento_txt"] = _INSTRUMENTO.get(r["tipo_instrumento"], r["tipo_instrumento"] or "")
     if r["cheque_numero"]:
@@ -426,7 +435,9 @@ def libro_pendiente(cur, conc, anteriores=False) -> list[dict]:
     cur.execute(f"""{SQL_LIBRO}
          WHERE mf.c_cuentas_de_fondosId = %s AND mf.fecha_anulacion IS NULL AND dc.estado <> 'anulado'
            AND COALESCE(dc.fecha_emision, mf.fecha) BETWEEN %s AND %s
-           AND NOT EXISTS (SELECT 1 FROM conciliacion_comprobantes cc WHERE cc.id_debito_credito = dc.id)
+           AND (dc.importe_credito + dc.importe_debito)
+               - (SELECT COALESCE(SUM(cc.importe), 0) FROM conciliacion_comprobantes cc
+                   WHERE cc.id_debito_credito = dc.id) > 0.005
          ORDER BY fecha, dc.id""", (conc["id_cuenta"], corte, conc["fecha_hasta"]))
     filas = [formatear_libro(r) for r in cur.fetchall()]
     for r in filas:
@@ -796,12 +807,55 @@ def _validar_libro(cur, conc, ids) -> tuple[list[dict], str | None]:
     cur.execute(f"""SELECT dc.id FROM c_debitos_creditos_bancarios dc
                       JOIN c_movimientos_de_fondos mf ON mf.id = dc.c_movimientos_de_fondosId
                      WHERE dc.id IN ({','.join(['%s'] * len(ids))})
-                       AND (mf.c_cuentas_de_fondosId <> %s OR mf.fecha_anulacion IS NOT NULL OR dc.estado = 'anulado'
-                            OR EXISTS (SELECT 1 FROM conciliacion_comprobantes cc WHERE cc.id_debito_credito = dc.id))""",
+                       AND (mf.c_cuentas_de_fondosId <> %s OR mf.fecha_anulacion IS NOT NULL OR dc.estado = 'anulado')""",
                 [*ids, conc["id_cuenta"]])
     if cur.fetchall():
-        return [], "Hay renglones del libro que son de otra cuenta, están anulados o ya se conciliaron."
+        return [], "Hay renglones del libro que son de otra cuenta o están anulados."
+    if any(c["importe"] <= TOL for c in lib.values()):
+        return [], "Hay renglones del libro que ya se conciliaron enteros."
+    if any(c["parcial"] for c in lib.values()) and not parcial_habilitado(cur):
+        return [], (f"Para aplicar el saldo de un comprobante que ya se usó en parte, falta correr {SQL_PARCIAL} "
+                    "(hoy un comprobante se concilia una sola vez).")
     return list(lib.values()), None
+
+
+SQL_PARCIAL = "sql/conciliacion_parcial_20261221.sql"
+_PARCIAL_OK: set = set()
+
+
+def parcial_habilitado(cur) -> bool:
+    """¿Un renglón del libro puede estar en más de un vínculo? Hace falta sacar
+    la clave única de conciliacion_comprobantes.id_debito_credito (SQL_PARCIAL).
+    Recuerda solo el «sí»: correr el script no pide reiniciar."""
+    if _PARCIAL_OK:
+        return True
+    cur.execute("""SELECT COUNT(*) AS n FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'conciliacion_comprobantes'
+                      AND COLUMN_NAME = 'id_debito_credito' AND NON_UNIQUE = 0""")
+    if cur.fetchone()["n"]:
+        return False
+    _PARCIAL_OK.add(True)
+    return True
+
+
+def absorber_exceso(lib: list[dict], objetivo: float) -> str | None:
+    """Si el libro elegido supera a lo que cubre el extracto (`objetivo`, neto),
+    el comprobante más grande aplica solo lo que falta y el resto le queda de
+    saldo para otro renglón del banco (como gestion_adm: «el mayor absorbe»).
+    Solo con todos para el mismo lado; con signos mezclados no se toca."""
+    neto = round(sum(c["neto"] for c in lib), 2)
+    signos = {c["neto"] > 0 for c in lib} | ({objetivo > 0} if abs(objetivo) > TOL else set())
+    exceso = round(abs(neto) - abs(objetivo), 2)
+    if exceso <= TOL or len(signos) > 1 or abs(objetivo) <= TOL:
+        return None
+    mayor = max(lib, key=lambda c: c["importe"])
+    if mayor["importe"] - exceso <= TOL:
+        return (f"Lo elegido del libro supera al extracto en {_pesos(exceso)}, más que el mayor de los comprobantes "
+                f"({_pesos(mayor['importe'])}): sacá alguno de la selección.")
+    mayor["importe"] = round(mayor["importe"] - exceso, 2)
+    mayor["neto"] = mayor["importe"] if mayor["neto"] > 0 else -mayor["importe"]
+    mayor["queda"] = exceso
+    return None
 
 
 def _redir(id_conc):
@@ -993,14 +1047,18 @@ def detalle(id_conc):
             ids_grupo = sorted({m["id_grupo"] for m in extracto if m["id_grupo"]})
             por_grupo: dict = {}
             if ids_grupo:
-                cur.execute(f"""SELECT id_grupo, id_debito_credito FROM conciliacion_comprobantes
+                cur.execute(f"""SELECT id_grupo, id_debito_credito, importe FROM conciliacion_comprobantes
                                  WHERE id_grupo IN ({','.join(['%s'] * len(ids_grupo))}) AND id_debito_credito IS NOT NULL""",
                             ids_grupo)
                 filas_cc = cur.fetchall()
                 lib = libro_por_ids(cur, sorted({f["id_debito_credito"] for f in filas_cc}))
                 for f in filas_cc:
                     if f["id_debito_credito"] in lib:
-                        por_grupo.setdefault(f["id_grupo"], []).append(lib[f["id_debito_credito"]])
+                        # Lo aplicado en ESTE vínculo (un comprobante puede estar repartido en varios).
+                        c = dict(lib[f["id_debito_credito"]])
+                        c["importe"] = round(float(f["importe"] or 0), 2)
+                        c["en_partes"] = c["importe"] < c["importe_total"] - TOL
+                        por_grupo.setdefault(f["id_grupo"], []).append(c)
 
             # Lo que está antes que este período y sigue abierto: bloquea el cierre.
             cur.execute("""SELECT periodo FROM conciliacion_header
@@ -1013,6 +1071,7 @@ def detalle(id_conc):
             posterior_cerrada = cur.fetchone()
             ant = _anterior_cerrada(cur, conc["id_cuenta"], conc["fecha_desde"])
             corte = corte_cuenta(cur, conc["id_cuenta"])
+            parcial_ok = abierta and parcial_habilitado(cur)
             cur.execute("""SELECT COALESCE(SUM(importe_debe - importe_haber), 0) AS s FROM c_movimientos_de_fondos
                             WHERE c_cuentas_de_fondosId = %s AND fecha <= %s AND fecha_anulacion IS NULL""",
                         (conc["id_cuenta"], conc["fecha_hasta"]))
@@ -1077,7 +1136,7 @@ def detalle(id_conc):
                            n_sugeridos=len(sug), motivos_cierre=motivos_cierre, anterior=ant, corte=corte,
                            posterior_cerrada=posterior_cerrada, es_admin=tiene_rol("Administrador"),
                            dias_anteriores=DIAS_ANTERIORES, puede_clasif=puede(URL_CLASIF),
-                           puede_extractos=puede("/tesoreria/extractos"))
+                           puede_extractos=puede("/tesoreria/extractos"), parcial_ok=parcial_ok)
 
 
 # =============================================================================
@@ -1102,19 +1161,25 @@ def vincular(id_conc):
     obs = (request.form.get("observaciones") or "").strip()[:300] or None
 
     id_grupo = request.form.get("grupo", type=int)
+    quedan: list[dict] = []          # los comprobantes que quedan con saldo (aplicados en parte)
 
     def hacer(cur):
         conc, error = _abierta_o_aviso(cur, id_conc)
         if error:
             return error
         if id_grupo:
-            return _completar_grupo(cur, conc, id_grupo, ids_e, ids_l, obs)
+            return _completar_grupo(cur, conc, id_grupo, ids_e, ids_l, obs, quedan)
         ext, error = _validar_extracto(cur, conc, ids_e)
         if error:
             return error
         lib, error = _validar_libro(cur, conc, ids_l)
         if error:
             return error
+        if parcial_habilitado(cur):
+            error = absorber_exceso(lib, round(sum(m["neto"] for m in ext), 2))
+            if error:
+                return error
+            quedan.extend(c for c in lib if c.get("queda"))
         dif = round(sum(m["neto"] for m in ext) - sum(c["neto"] for c in lib), 2)
         if abs(dif) > TOL and not obs:
             return (f"El extracto suma {_pesos(sum(m['neto'] for m in ext))} y el libro {_pesos(sum(c['neto'] for c in lib))}: "
@@ -1129,10 +1194,13 @@ def vincular(id_conc):
         flash(f"Vínculo completado: se sumaron {len(ids_e)} renglón(es) del extracto y {len(ids_l)} del libro.")
     else:
         flash(f"Vinculados {len(ids_e)} renglón(es) del extracto con {len(ids_l)} del libro.")
+    for c in quedan if not error else []:
+        flash(f"{c['comprobante']} se aplicó por {_pesos(c['importe'])}: le quedan {_pesos(c['queda'])} para "
+              "conciliar con otro renglón del extracto (sigue en «Comprobantes del sistema»).")
     return _redir(id_conc)
 
 
-def _completar_grupo(cur, conc, id_grupo: int, ids_e, ids_l, obs) -> str | None:
+def _completar_grupo(cur, conc, id_grupo: int, ids_e, ids_l, obs, quedan: list | None = None) -> str | None:
     """Suma renglones pendientes a un vínculo que quedó con diferencia (pedido
     del 21/12/2026): la imputación parcial. Un renglón del extracto que cubre
     dos comprobantes, o un comprobante que el banco acreditó en dos partes, se
@@ -1157,6 +1225,12 @@ def _completar_grupo(cur, conc, id_grupo: int, ids_e, ids_l, obs) -> str | None:
         if error:
             return error
     imp_e = round(float(g["importe_extracto"]) + sum(m["neto"] for m in ext), 2)
+    if lib and parcial_habilitado(cur):
+        error = absorber_exceso(lib, round(imp_e - float(g["importe_comprobantes"]), 2))
+        if error:
+            return error
+        if quedan is not None:
+            quedan.extend(c for c in lib if c.get("queda"))
     imp_l = round(float(g["importe_comprobantes"]) + sum(c["neto"] for c in lib), 2)
     dif = round(imp_e - imp_l, 2)
     if abs(dif) > TOL and not obs:
@@ -1227,6 +1301,7 @@ def desvincular(id_conc):
     if salida:
         return salida
     id_grupo = request.form.get("grupo", type=int)
+    quedan: list[dict] = []          # los comprobantes que quedan con saldo (aplicados en parte)
 
     def hacer(cur):
         conc, error = _abierta_o_aviso(cur, id_conc)

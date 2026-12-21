@@ -8,6 +8,7 @@ con el sistema de estilos de acá.
     /tesoreria/valores                    la cartera: avisos, control contra el libro y la grilla
     /tesoreria/valores/<id>               la ficha del valor y su historia
     /tesoreria/valores/<id>/rechazar      POST: el rechazo del banco de un valor depositado
+    /tesoreria/valores/<id>/vencimiento   POST: cambiar el vencimiento de uno en cartera
 
 POR QUÉ
 Los cheques y e-cheqs de terceros entran con una orden de ingreso a una cartera
@@ -37,6 +38,13 @@ da (09/12/2026): «VALORES A DEPOSTAR» dice $ 956.141,14 y los valores en
 cartera suman $ 535.203,46. La diferencia ($ 420.937,68) son $ 207.059,56 de
 órdenes de ingreso a la cartera sin valores cargados y $ 213.878,12 de dos
 cheques que AEDA da por depositados sin el movimiento del depósito.
+
+EL VENCIMIENTO SE PUEDE CORREGIR (pedido del 21/12/2026)
+Un valor en cartera puede tener mal cargado el vencimiento (y un cheque de pago
+diferido no se deposita antes de su fecha). Se corrige desde la ficha, con un
+motivo: no mueve plata ni cambia el estado, y queda un renglón en la historia
+(en cartera → en cartera) con la fecha de antes y la nueva. Depositado,
+rechazado o anulado ya no: lo que pasó con él pasó con esa fecha.
 
 EL RECHAZO
 El banco puede rechazar un cheque depositado: el extracto trae el depósito y,
@@ -470,6 +478,68 @@ def ficha(id_valor):
                            estados=ESTADOS, tipos=TIPOS, dias_aviso=DIAS_AVISO, hoy=datetime.date.today(),
                            url_deposito=_u("tes_mov.movimiento_nuevo", operacion="deposito"),
                            puede_anular=puede(url_for("tes_mov.anulaciones_lista")))
+
+
+def cambiar_vencimiento(cur, id_valor, nueva: datetime.date | None, motivo, uid) -> tuple:
+    """Corrige el vencimiento de un valor en cartera, con su renglón en la
+    historia. Devuelve (vencimiento de antes, valor). ValueError si no se puede."""
+    motivo = (motivo or "").strip()
+    if not nueva:
+        raise ValueError("Elegí el vencimiento nuevo.")
+    if not motivo:
+        raise ValueError("Escribí el motivo del cambio: queda en la historia del valor.")
+    cur.execute("""SELECT id, estado, nro_cheque, fecha_emision, fecha_vencimiento
+                     FROM c_valores_de_terceros WHERE id = %s FOR UPDATE""", (id_valor,))
+    v = cur.fetchone()
+    if not v:
+        raise ValueError("El valor no existe.")
+    if v["estado"] != "en_cartera":
+        raise ValueError("Solo se cambia el vencimiento de un valor en cartera.")
+    if v["fecha_emision"] and nueva < v["fecha_emision"]:
+        raise ValueError(f"No puede vencer antes de su emisión ({v['fecha_emision']:%d/%m/%Y}).")
+    antes = v["fecha_vencimiento"]
+    if antes == nueva:
+        raise ValueError("Es el mismo vencimiento que tiene.")
+    cur.execute("UPDATE c_valores_de_terceros SET fecha_vencimiento = %s, actualizado = NOW() WHERE id = %s",
+                (nueva, id_valor))
+    txt_antes = antes.strftime("%d/%m/%Y") if antes else "sin vencimiento"
+    cur.execute("""INSERT INTO c_valores_de_terceros_movimientos
+                       (id_valor, estado_anterior, estado_nuevo, motivo, observaciones, id_usuario)
+                   VALUES (%s, 'en_cartera', 'en_cartera', %s, %s, %s)""",
+                (id_valor, f"Vencimiento: {txt_antes} → {nueva:%d/%m/%Y}", motivo[:300], uid))
+    return antes, v
+
+
+@valores_bp.route("/valores/<int:id_valor>/vencimiento", methods=["POST"])
+def vencimiento(id_valor):
+    """Cambia el vencimiento de un valor en cartera (pedido del 21/12/2026)."""
+    salida = _guardia()
+    if salida:
+        return salida
+    volver = url_for("valores.ficha", id_valor=id_valor)
+    try:
+        nueva = datetime.date.fromisoformat((request.form.get("fecha_vencimiento") or "").strip())
+    except ValueError:
+        nueva = None
+    conn = get_connection()
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            antes, v = cambiar_vencimiento(cur, id_valor, nueva, request.form.get("motivo"), _uid())
+        conn.commit()
+    except ValueError as e:
+        conn.rollback()
+        flash(f"!{e}")
+        return redirect(volver)
+    except Exception:
+        conn.rollback()
+        log.exception("valores.vencimiento %s", id_valor)
+        raise
+    finally:
+        conn.close()
+    flash(f"Vencimiento cambiado: {antes:%d/%m/%Y} → {nueva:%d/%m/%Y}." if antes
+          else f"Vencimiento cargado: {nueva:%d/%m/%Y}.")
+    return redirect(volver)
 
 
 @valores_bp.route("/valores/<int:id_valor>/rechazar", methods=["POST"])

@@ -46,6 +46,7 @@
         {{ valor.fecha_vencimiento.strftime('%d/%m/%Y') if valor.fecha_vencimiento else '—' }}
         {% if valor.aviso == 'vencido' %}{{ ui.estado('vencido hace ' ~ (-valor.dias) ~ ' d', 'danger') }}
         {% elif valor.aviso == 'por_vencer' %}{{ ui.estado('vence hoy' if valor.dias == 0 else 'en ' ~ valor.dias ~ ' d', 'warn') }}{% endif %}
+        {% if valor.estado == 'en_cartera' %}{{ ui.accion('editar', onclick="abrirModal('modal-vto'); document.getElementById('vto-fecha').focus()", titulo='Cambiar el vencimiento') }}{% endif %}
       </div></div>
       {{ dato('Librador', valor.razon_social_librador) }}
       {{ dato('CUIT del librador', valor.cuit_librador, mono=True) }}
@@ -66,6 +67,32 @@
     </div>
   </div>
 </div>
+
+{% if valor.estado == 'en_cartera' %}
+{# Corregir el vencimiento: no mueve plata ni cambia el estado; queda en la historia. #}
+<div class="modal" id="modal-vto">
+  <div class="modal-caja">
+    <form method="post" action="{{ url_for('valores.vencimiento', id_valor=valor.id) }}">
+      <div class="modal-titulo">Cambiar el vencimiento</div>
+      <div class="modal-texto">Hoy vence el {{ valor.fecha_vencimiento.strftime('%d/%m/%Y') if valor.fecha_vencimiento else '— (sin vencimiento)' }}. El cambio queda en la historia del valor, con tu usuario y el motivo.</div>
+      <div class="campo separado">
+        <label for="vto-fecha">Vencimiento nuevo <span class="req">*</span></label>
+        <input type="date" id="vto-fecha" name="fecha_vencimiento" required
+               value="{{ valor.fecha_vencimiento.isoformat() if valor.fecha_vencimiento else '' }}"
+               {% if valor.fecha_emision %}min="{{ valor.fecha_emision.isoformat() }}"{% endif %}>
+      </div>
+      <div class="campo separado">
+        <label for="vto-motivo">Motivo <span class="req">*</span></label>
+        <input type="text" id="vto-motivo" name="motivo" maxlength="300" required placeholder="Ej.: estaba mal cargada la fecha del cheque">
+      </div>
+      <div class="modal-acciones">
+        {{ ui.boton('Cancelar', 'secondary', onclick="cerrarModal('modal-vto')") }}
+        {{ ui.boton('Guardar', submit=True, icono_='guardar') }}
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 {% if rechazo %}
 {# El rechazo no anula el depósito: puede llevar varios cheques y ya puede

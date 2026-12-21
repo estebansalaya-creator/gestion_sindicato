@@ -246,6 +246,7 @@
               <div class="conc-vinc" title="{{ c.comprobante }} · {{ c.instrumento_txt }} · $ {{ c.importe | miles }}{% if c.detalle %} — {{ c.detalle }}{% endif %}">
                 <span class="conc-comp-num">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.comprobante }}</a>{% else %}{{ c.comprobante }}{% endif %}</span>
                 <div class="conc-comp-det">{{ c.instrumento_txt }}{% if c.detalle %} · {{ c.detalle }}{% endif %}</div>
+                {% if c.en_partes %}<div class="conc-comp-det">$ {{ c.importe | miles }} de $ {{ c.importe_total | miles }}{% if c.aplicado < c.importe_total - 0.005 %} · quedan $ {{ (c.importe_total - c.aplicado) | miles }}{% endif %}</div>{% endif %}
               </div>
               {% else %}
               <span class="conc-comp-det">Sin comprobante del libro</span>
@@ -357,6 +358,7 @@
             <td class="conc-comp ancho" title="{{ c.comprobante }}{% if c.detalle %} — {{ c.detalle }}{% endif %}">
               <span class="conc-comp-num neutro">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.comprobante }}</a>{% else %}{{ c.comprobante }}{% endif %}</span>
               <div class="conc-comp-det">{{ c.detalle or '' }}</div>
+              {% if c.parcial %}<div class="conc-comp-det importe-danger" title="Se aplicó en parte contra otro renglón del extracto: el importe de la columna es el saldo">Aplicado en parte: total $ {{ c.importe_total | miles }}, ya conciliados $ {{ c.aplicado | miles }}</div>{% endif %}
             </td>
             <td class="td-right importe-danger">{% if c.debito %}{{ c.debito | miles }}{% endif %}</td>
             <td class="td-right importe-ok">{% if c.credito %}{{ c.credito | miles }}{% endif %}</td>
@@ -597,6 +599,7 @@
 
 <script>
 var URL_VINCULAR = "{{ url_for('conc.vincular', id_conc=conc.id) }}";
+var PARCIAL_OK = {{ 'true' if parcial_ok else 'false' }};
 var URL_EXCEPCION = "{{ url_for('conc.excepcion', id_conc=conc.id) }}";
 
 function _el(id) { return document.getElementById(id); }
@@ -654,7 +657,9 @@ function actualizarSeleccion() {
   _el('sel-ext').innerHTML = '<strong>' + s.e.n + '</strong> del extracto <span class="mono">' + pesos(s.e.t) + '</span>';
   _el('sel-comp').innerHTML = '<strong>' + s.l.n + '</strong> del sistema <span class="mono">' + pesos(s.l.t) + '</span>';
   var dif = _el('sel-dif'), ok = Math.abs(s.d) < 0.005;
-  dif.innerHTML = 'Diferencia <span class="mono">' + pesos(s.d) + '</span>';
+  var queda = _libroDeMas(s);
+  if (queda) { ok = true; dif.innerHTML = 'Se aplica en parte: le quedan <span class="mono">' + pesos(queda) + '</span> al comprobante'; }
+  else dif.innerHTML = 'Diferencia <span class="mono">' + pesos(s.d) + '</span>';
   dif.classList.toggle('cierra', ok);
   dif.classList.toggle('difiere', !ok);
   var listo = _completa ? (s.e.n || s.l.n) : (s.e.n && s.l.n);
@@ -680,10 +685,25 @@ function enviarSel(url, obs) {
   f.action = url; _el('sel-obs').value = obs || '';
   f.requestSubmit ? f.requestSubmit() : f.submit();
 }
+/* El libro elegido supera al extracto, todo para el mismo lado: el comprobante
+   mayor se aplica solo por lo que cubre el extracto y el resto le queda de saldo
+   (como gestion_adm). No es una diferencia: no pide el por qué. */
+function _libroDeMas(s) {
+  if (!PARCIAL_OK || !s.l.n) return 0;
+  var objetivo = _completa ? Math.round((_completa.dif + s.e.t) * 100) / 100 : s.e.t;
+  if (Math.abs(objetivo) < 0.005) return 0;
+  var mismos = true, mayor = 0;
+  document.querySelectorAll('.chk-lib:checked').forEach(function (c) {
+    if (!_mismoSigno(c.dataset.neto, objetivo)) mismos = false;
+    mayor = Math.max(mayor, Math.abs(parseFloat(c.dataset.neto)));
+  });
+  var exceso = Math.round((Math.abs(s.l.t) - Math.abs(objetivo)) * 100) / 100;
+  return mismos && exceso > 0.005 && mayor - exceso > 0.005 ? exceso : 0;
+}
 function pedirVincular() {
   var s = actualizarSeleccion();
   if (_completa ? !(s.e.n || s.l.n) : (!s.e.n || !s.l.n)) return;
-  if (Math.abs(s.d) < 0.005) { enviarSel(URL_VINCULAR, ''); return; }
+  if (Math.abs(s.d) < 0.005 || _libroDeMas(s)) { enviarSel(URL_VINCULAR, ''); return; }
   _el('vinc-texto').textContent = _completa
     ? 'Con lo elegido el vínculo sigue con ' + pesos(s.d) + ' de diferencia. Se puede sumar igual, diciendo por qué.'
     : 'El extracto elegido suma ' + pesos(s.e.t) + ' y el sistema ' + pesos(s.l.t)

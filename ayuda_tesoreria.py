@@ -186,6 +186,10 @@ SECCIONES = [
       "si el banco lo rechazó, el movimiento del rechazo."),
      ("Ficha", "Los datos del valor y su <b>historia</b>: cada cambio de estado, con el comprobante que lo "
       "movió y quién lo hizo."),
+     ("Cambiar el vencimiento", "En la ficha de un valor <b>en cartera</b>, el lápiz al lado del vencimiento: "
+      "la fecha nueva (no antes de la emisión) y el motivo. No mueve plata ni cambia el estado; queda en la "
+      "historia con la fecha de antes, la nueva y quién la cambió. Sirve, por ejemplo, para un cheque cargado "
+      "con otra fecha: uno de pago diferido no se deposita antes de su vencimiento."),
      ("Aviso del libro", "Si el saldo de una cartera en el libro no es lo que suman los valores que hay en "
       "ella (en cartera más rechazados), se avisa arriba con la diferencia."),
    ]},
@@ -304,6 +308,11 @@ SECCIONES = [
     "grupo puede ser N renglones del banco contra M del libro; con diferencia de importe, solo con "
     "observación."},
    {"tipo": "texto", "html":
+    "<b>Un comprobante que el banco acreditó en partes</b> (una orden de ingreso de $ 57.000 que entró en dos "
+    "transferencias, de $ 30.000 y de $ 27.000): se tilda una transferencia y el comprobante, y la barra dice «Se "
+    "aplica en parte». Al vincular, el comprobante se aplica por lo que cubre el extracto y el resto le queda de "
+    "saldo: sigue en «Comprobantes del sistema» con ese saldo como importe («Aplicado en parte»), para vincularlo "
+    "con la otra transferencia. No pide observación, porque no es una diferencia.<br>"
     "<b>Imputar en partes</b>: un vínculo que quedó con diferencia muestra el <b>+</b> («Imputar el saldo»). "
     "Al tocarlo, la barra de abajo dice cuánto queda y se marcan los candidatos por ese importe; lo que se tilda "
     "(otro comprobante del libro, u otro renglón del extracto si el banco lo acreditó en dos partes) se suma al "

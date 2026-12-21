@@ -106,7 +106,7 @@ import fisca_liquidacion as FL
 import fisca_novedades as NOV
 import lsd_lector
 from pagos_datos import leer_importe
-from db import get_connection, puede, usuario_actual, validasesion
+from db import get_connection, hay_columna, puede, usuario_actual, validasesion
 from exportar import xlsx
 
 fisca_lsd_bp = Blueprint("fisca_lsd", __name__, url_prefix="/fiscalizacion")
@@ -167,15 +167,54 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _guarda_token(cur) -> bool:
+    """¿Se guarda el token cifrado para volver a mostrar el enlace? (pedido del
+    21/12/2026, `sql/fisca_enlace_token_cifrado_20261221.sql`). Hace falta la
+    columna y SIND_FERNET_KEY; sin una de las dos, como antes: solo el hash."""
+    import secretos
+    return hay_columna(cur, "fisca_enlace_empresa", "token_cifrado") and secretos.hay_clave()
+
+
 def nuevo_enlace(cur, empresa: dict, id_usuario: int | None) -> str:
-    """Genera el enlace de la empresa y corta los anteriores. Devuelve el token:
-    es la única vez que se lo tiene, en la base queda el hash."""
+    """Genera el enlace de la empresa y corta los anteriores. Devuelve el token.
+    En la base queda el hash (con el que entra la empresa) y, si se puede, el
+    token cifrado con SIND_FERNET_KEY, para volver a mostrar el enlace."""
     cuit = FL._digitos(empresa["CUIT"])
     revocar_enlaces(cur, cuit, id_usuario)
     token = secrets.token_urlsafe(32)
-    cur.execute("""INSERT INTO fisca_enlace_empresa (cuit, id_empresa, token_hash, pista, id_usuario)
-                   VALUES (%s, %s, %s, %s, %s)""", (cuit, empresa["id"], _hash(token), token[-4:], id_usuario))
+    if _guarda_token(cur):
+        import secretos
+        cur.execute("""INSERT INTO fisca_enlace_empresa (cuit, id_empresa, token_hash, pista, id_usuario, token_cifrado)
+                       VALUES (%s, %s, %s, %s, %s, %s)""",
+                    (cuit, empresa["id"], _hash(token), token[-4:], id_usuario, secretos.cifrar_secret(token)))
+    else:
+        cur.execute("""INSERT INTO fisca_enlace_empresa (cuit, id_empresa, token_hash, pista, id_usuario)
+                       VALUES (%s, %s, %s, %s, %s)""", (cuit, empresa["id"], _hash(token), token[-4:], id_usuario))
     return token
+
+
+def con_direccion(cur, enlace: dict | None, empresa: dict, emails: list[str]) -> dict | None:
+    """El enlace vigente con su dirección (`url`) y el mail para mandarlo
+    (`mailto`) si el token está guardado cifrado; si no, `guardado` = False (se
+    generó antes, o falta la clave): para verlo hay que generar otro."""
+    if not enlace:
+        return enlace
+    enlace["url"] = enlace["mailto"] = None
+    enlace["guardado"] = bool(enlace.get("token_cifrado"))
+    if enlace["guardado"]:
+        import secretos
+        try:
+            token = secretos.descifrar_secret(enlace["token_cifrado"])
+        except Exception:                          # noqa: BLE001 — otra clave: como si no estuviera
+            enlace["guardado"] = False
+            return enlace
+        if _hash(token) != enlace["token_hash"]:
+            enlace["guardado"] = False
+            return enlace
+        enlace["url"] = url_enlace(token)
+        enlace["mailto"] = mailto(empresa, emails, enlace["url"], _institucion())
+    enlace.pop("token_cifrado", None)
+    return enlace
 
 
 def revocar_enlaces(cur, cuit: str, id_usuario: int | None) -> int:
@@ -752,9 +791,10 @@ def datos_empleador(cur, empresa: dict) -> dict:
         return {"falta_esquema": True, "sql": SQL_ESQUEMA}
     cuit = FL._digitos(empresa.get("CUIT"))
     sin_novedades = NOV.falta_esquema(cur)
-    return {"falta_esquema": False, "enlace": enlace_vigente(cur, cuit),
+    emails = emails_empresa(cur, empresa)
+    return {"falta_esquema": False, "enlace": con_direccion(cur, enlace_vigente(cur, cuit), empresa, emails),
             "presentaciones": presentaciones(cur, cuit=cuit, limite=100),
-            "emails": emails_empresa(cur, empresa), "estados": ESTADOS,
+            "emails": emails, "estados": ESTADOS,
             "novedades": [] if sin_novedades else NOV.novedades(cur, cuit=cuit, limite=100),
             "estados_nov": NOV.ESTADOS, "tipos_nov": NOV.TIPOS}
 
@@ -1681,7 +1721,8 @@ def enlace(id_empresa):
             else:
                 token = nuevo_enlace(cur, emp, _id_usuario())
                 session["sind_enlace_nuevo"] = {"id_empresa": emp["id"], "url": url_enlace(token)}
-                flash("Enlace generado. Copialo o mandalo por mail ahora: después no se vuelve a mostrar.")
+                flash("Enlace generado. Copialo o mandalo por mail." + (
+                    "" if _guarda_token(cur) else " Copialo ahora: después no se vuelve a mostrar."))
     volver_liq = request.form.get("volver_liq", type=int)
     if volver_liq:          # desde la ficha de una liquidación (pedido del 21/12/2026)
         return redirect(url_for("fisca_liq.liquidacion_ficha", id_liq=volver_liq))

@@ -909,8 +909,10 @@ def liquidacion_ficha(id_liq):
                     cur.execute("SELECT id, CUIT, razon_social, email FROM p_empresas WHERE id = %s",
                                 (liq["id_empresa"],))
                     emp = cur.fetchone()
-                    cuota = {"falta_esquema": False, "enlace": fisca_lsd.enlace_vigente(cur, _digitos(liq["cuit"])),
-                             "emails": fisca_lsd.emails_empresa(cur, emp)}
+                    emails = fisca_lsd.emails_empresa(cur, emp)
+                    cuota = {"falta_esquema": False, "emails": emails,
+                             "enlace": fisca_lsd.con_direccion(cur, fisca_lsd.enlace_vigente(cur, _digitos(liq["cuit"])),
+                                                               emp, emails)}
                     nuevo = session.pop("sind_enlace_nuevo", None)
                     if nuevo and str(nuevo.get("id_empresa")) == str(liq["id_empresa"]):
                         enlace_nuevo = {"url": nuevo["url"],

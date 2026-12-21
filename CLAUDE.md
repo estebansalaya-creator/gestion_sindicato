@@ -867,8 +867,11 @@ el empleador completaba a mano («no era nada seguro»).
 - **Acceso: enlace personal por empresa** (decidido el 12/11/2026), `/empresas/<token>`, sin usuario ni clave. Se
   genera en Empleadores, solapa «Cuota sindical» (`fisca_lsd.enlace`), y se manda por mail desde ahí (abre el correo
   de quien lo manda, a los mails de la ficha y de los contactos: la app no envía mails). De `fisca_enlace_empresa` se
-  guarda el SHA-256 del token, nunca el token: el enlace se ve UNA vez, al generarlo (viaja por la sesión,
-  `sind_enlace_nuevo`). Generar otro corta el anterior; «Revocar» lo corta sin generar otro. El portal tiene su propia
+  guarda el SHA-256 del token (con el que entra la empresa) y, desde el 21/12/2026 (pedido: «si ya existe un enlace
+  que lo muestre y esté habilitado para enviar»; `sql/fisca_enlace_token_cifrado_20261221.sql`), el token cifrado
+  con `SIND_FERNET_KEY` (`token_cifrado`, `fisca_lsd.con_direccion`): la tarjeta del enlace muestra el vigente con
+  Copiar y Enviar por mail. Los generados antes, o sin la columna o la clave, se ven una sola vez, al generarlos
+  (viaja por la sesión, `sind_enlace_nuevo`). Generar otro corta el anterior; «Revocar» lo corta sin generar otro. El portal tiene su propia
   plantilla (`templates/portal/base.html`, sin menú) con `noindex` y `no-referrer`; con el enlace solo se ve y se sube
   lo del CUIT del enlace. Un token sin el formato da el 404 del portal sin ir a la base.
 - **Confidencialidad** (pedido del 12/11/2026): el mismo texto (`fisca_lsd.CONFIDENCIALIDAD`, Ley 25.326, la
@@ -2033,6 +2036,10 @@ están ocupados; se dan a quien tiene el Subdiario). Las dos traen todo y filtra
 - **Valores**: de dónde vino (la orden de ingreso o, con talonario, el recibo) y a dónde fue (el depósito, el
   rechazo), desde `c_valores_de_terceros_movimientos`. Un depositado sigue con `id_cuenta_fondos` = la cartera
   (así lo deja Depósitos Bancarios): la pantalla muestra el banco del depósito. El estado no se cambia a mano.
+- **Cambiar el vencimiento** (pedido del 21/12/2026, `cambiar_vencimiento`, POST `/tesoreria/valores/<id>/vencimiento`):
+  solo en cartera, con motivo, no antes de la emisión. No mueve plata ni el estado: un renglón en la historia
+  «en_cartera → en_cartera» con «Vencimiento: antes → nueva» y el motivo en observaciones. Depósitos Bancarios no
+  deja depositar un cheque antes de su vencimiento.
 - **Control contra el libro**: el saldo de cada cartera (tipo R) contra en cartera + rechazados en ella; solo se ve si
   no da. Con lo de AEDA no da (09/12/2026): VALORES A DEPOSTAR $ 956.141,14 contra $ 535.203,46 en cartera. La
   diferencia ($ 420.937,68) son $ 207.059,56 de órdenes de ingreso a la cartera sin valores cargados y
@@ -2100,6 +2107,14 @@ conciliaciones). Una foto de hoy, bloques uno debajo del otro:
   contra M del libro (`conciliacion_comprobantes.id_debito_credito`). Con diferencia de importe, solo con una
   observación. **Excepción**: renglón del extracto explicado sin contraparte, con motivo. Desvincular borra el
   grupo; un comprobante generado desde la conciliación sigue existiendo (se anula en Anulaciones).
+- **Un comprobante en partes** (pedido del 21/12/2026, como gestion_adm; `sql/conciliacion_parcial_20261221.sql`
+  saca la clave única de `conciliacion_comprobantes.id_debito_credito`): lo pendiente de un renglón del libro es su
+  importe menos lo ya conciliado (`SUM(conciliacion_comprobantes.importe)`; `formatear_libro` deja el saldo en
+  `importe`/`neto` y `importe_total`, `aplicado`, `parcial`). Si lo elegido del libro supera al extracto, todo para
+  el mismo lado, el comprobante mayor se aplica solo por lo que falta y el resto le queda de saldo
+  (`absorber_exceso`, «el mayor absorbe» de gestion_adm): no es diferencia, no pide observación. Sin el script, como
+  antes (`parcial_habilitado`). **Imputar el saldo** (el + de un vínculo con diferencia, `_completar_grupo`) le suma
+  renglones al mismo grupo: es lo que sirve para lo vinculado antes, con el comprobante entero y la diferencia.
 - **Desde cuándo**: desde el **01/11/2026** (`s_configuracion` tesoreria / `conc_fecha_corte`, decidido el
   12/11/2026). Lo anterior del libro (el historial de AEDA) se da por conciliado y no se crean conciliaciones que
   empiecen antes. El libro se mira desde el corte (o la primera conciliación de la cuenta, si es posterior) hasta

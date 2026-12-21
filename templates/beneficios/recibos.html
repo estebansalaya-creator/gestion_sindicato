@@ -53,7 +53,7 @@
   {{ tarjeta('ok', 'ok', 'Con recibo', res.emitido[0] + res.ya_tiene[0], res.emitido[0] ~ ' emitidos acá · ' ~ res.ya_tiene[0] ~ ' registrados por AEDA') }}
   {{ tarjeta('grupo', 'info', 'Para emitir en lote', res.lote[0], '$ ' ~ (res.lote[1] | miles) ~ ' · en la nómina, cuotas justas') }}
   {{ tarjeta('alerta', 'warn', 'No están en la nómina', res.sin_nomina[0], '$ ' ~ (res.sin_nomina[1] | miles) ~ ' · se revisan de a una') }}
-  {% if res.sin_cuil and res.sin_cuil[0] %}{{ tarjeta('alerta', 'warn', 'Sin CUIL', res.sin_cuil[0], '$ ' ~ (res.sin_cuil[1] | miles) ~ ' · «Asociar» y se emite') }}{% endif %}
+  {% if res.sin_cuil and res.sin_cuil[0] %}{{ tarjeta('alerta', 'warn', 'Sin identificar', res.sin_cuil[0], '$ ' ~ (res.sin_cuil[1] | miles) ~ ' · «Asociar» y se emite') }}{% endif %}
 </div>
 {% endif %}
 
@@ -69,7 +69,7 @@
         {% for k, (t, _) in estados.items() %}<option value="{{ k }}" {{ 'selected' if k == 'pendiente' }}>{{ t }}</option>{% endfor %}
       </select>{% endcall %}
       {% call ui.filtro('Nómina') %}<select class="filtro" id="f-nomina">
-        <option value="">Todos</option><option value="1">En la nómina</option><option value="0">No están</option><option value="sin">Sin CUIL</option>
+        <option value="">Todos</option><option value="1">En la nómina</option><option value="0">No están</option><option value="sin">Sin identificar</option>
       </select>{% endcall %}
     {% endcall %}
     <div class="data-table-wrap">
@@ -106,7 +106,7 @@
             <td data-valor="{{ f.fecham.isoformat() }}">{{ f.fecham.strftime('%d/%m/%Y') }}</td>
             <td class="td-mono td-muted">{{ f.ref_nro or '—' }}</td>
             <td class="td-wrap">{{ f.concepto or '—' }}</td>
-            <td>{% if f.sin_cuil %}{{ ui.estado('Sin CUIL', 'warn') }}{% else %}<span class="td-fuerte">{{ f.emp.nombre or '—' }}</span><div class="td-mono chico td-muted">{{ f.cuit }}</div>{% endif %}</td>
+            <td>{% if f.sin_cuil %}{{ ui.estado('Sin identificar', 'warn') }}{% if f.cuit %}<div class="td-mono chico td-muted">{{ f.cuit }}</div>{% endif %}{% else %}<span class="td-fuerte">{{ f.emp.nombre or '—' }}</span><div class="td-mono chico td-muted">{{ f.cuit }}</div>{% endif %}</td>
             <td class="td-right" data-num="{{ f.adheridos }}">{% if f.sin_cuil %}—{% elif f.adheridos %}{{ f.adheridos }}{% else %}{{ ui.estado('No está', 'warn') }}{% endif %}</td>
             <td class="td-right" data-num="{{ f.cuota_grupo }}">{{ f.cuota_grupo | miles }}</td>
             <td class="td-mono chico">

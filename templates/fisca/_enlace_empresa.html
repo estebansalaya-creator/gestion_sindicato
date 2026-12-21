@@ -26,6 +26,17 @@
           <div class="dato"><div class="dato-lbl">Último ingreso</div><div class="dato-val">{{ cuota.enlace.ultimo_uso.strftime('%d/%m/%Y %H:%M') if cuota.enlace.ultimo_uso else 'Todavía no entró' }}</div></div>
           <div class="dato"><div class="dato-lbl">Ingresos</div><div class="dato-val">{{ cuota.enlace.usos }}</div></div>
         </div>
+        {% if cuota.enlace.url %}
+        <code class="enlace-nuevo" id="enlace-vigente">{{ cuota.enlace.url }}</code>
+        <div class="form-acciones">
+          {{ ui.boton('Copiar', 'secondary', onclick="navigator.clipboard.writeText(document.getElementById('enlace-vigente').textContent).then(function(){ this.textContent = 'Copiado'; }.bind(this))") }}
+          {% if cuota.emails %}{{ ui.boton('Enviar por mail a ' ~ cuota.emails | join(', '), 'primary', href=cuota.enlace.mailto, icono_='mail') }}
+          {% else %}<span class="muted">El empleador no tiene mail en su ficha ni en sus contactos: copiá el enlace y mandalo a mano.</span>{% endif %}
+        </div>
+        {% else %}
+        <p class="chico muted">Este enlace se generó cuando todavía no se guardaba, así que no se puede volver a mostrar.
+          Para verlo y mandarlo, generá uno nuevo (el que tiene la empresa deja de andar).</p>
+        {% endif %}
       {% else %}
         <p class="muted">La empresa todavía no tiene enlace.</p>
       {% endif %}
