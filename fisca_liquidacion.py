@@ -859,6 +859,25 @@ def liquidacion_ficha(id_liq):
                             WHERE d.id_liquidacion = %s
                             ORDER BY d.fuente IN ('sin_ddjj', 'escala'), nombre, d.cuil""", (id_liq,))
             detalle = cur.fetchall()
+            # Fecha de alta con este empleador y antigüedad al último día del
+            # período (pedido del 21/12/2026, en lugar de «Activo del empleador»):
+            # la misma regla que usa la escala (`antiguedad`).
+            cuils = sorted({d["cuil"] for d in detalle if d["cuil"]})
+            relaciones = []
+            if cuils:
+                cur.execute(f"""SELECT cuil, cuit_empleador, fecha_inicio, fecha_antiguedad FROM p_relaciones_laborales
+                                 WHERE cuil IN ({','.join(['%s'] * len(cuils))})""", cuils)
+                relaciones = [r for r in cur.fetchall() if _digitos(r["cuit_empleador"]) == _digitos(liq["cuit"])]
+    periodo = str(liq["periodo"])
+    hasta = limites(periodo)[1]
+    padron = {"relaciones": relaciones}
+    for d in detalle:
+        rel = [r for r in relaciones if r["cuil"] == d["cuil"] and (not r["fecha_inicio"] or r["fecha_inicio"] <= hasta)]
+        altas = [r["fecha_inicio"] for r in rel if r["fecha_inicio"]]
+        d["fecha_alta_emp"] = min(altas) if altas else None
+        desde = [r["fecha_antiguedad"] or r["fecha_inicio"] for r in rel if r["fecha_antiguedad"] or r["fecha_inicio"]]
+        d["desde_antig"] = min(desde) if desde else None
+        d["antig_anios"] = antiguedad(d["cuil"], _digitos(liq["cuit"]), periodo, padron) if desde else None
     return render_template("fisca/liquidacion_ficha.html", liq=liq, detalle=detalle, origenes=ORIGENES,
                            origen_tipo=ORIGEN_TIPO, fuentes=FUENTES, fuente_tipo=FUENTE_TIPO,
                            tramo=tramo(liq.get("afiliados_activos") or 0, liq.get("activos_con_ddjj") or 0),

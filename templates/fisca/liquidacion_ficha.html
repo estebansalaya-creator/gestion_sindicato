@@ -72,7 +72,7 @@
     <table class="data-table" id="tbl-detalle" data-exportar="Cuota sindical {{ liq.periodo | periodo }} {{ liq.cuit }}">
       <thead><tr>
         <th class="col-acciones" data-no-sort>Acciones</th>
-        <th>CUIL</th><th>Apellido y nombres</th><th>DDJJ</th><th>Activo del empleador</th>
+        <th>CUIL</th><th>Apellido y nombres</th><th>DDJJ</th><th>Fecha de alta</th><th class="th-right">Antigüedad</th>
         <th class="th-right">Remuneración</th><th class="th-right">Cuota</th>
       </tr></thead>
       <tbody>
@@ -84,12 +84,18 @@
           <td class="td-mono">{{ d.cuil }}</td>
           <td>{{ d.nombre or '' }}{% if not d.id_afiliado %} {{ ui.estado('No está en el padrón', 'warn') }}{% endif %}</td>
           <td>{{ ui.estado(fuentes[d.fuente], fuente_tipo[d.fuente]) }}</td>
-          <td>{% if d.fuente == 'aeda' %}<span class="muted">—</span>{% else %}{{ ui.si_no(d.activo) }}{% endif %}</td>
+          {# Con este empleador: el ingreso de la relación laboral y los años
+             cumplidos al último día del período (como la escala). #}
+          <td data-valor="{{ d.fecha_alta_emp.strftime('%d/%m/%Y') if d.fecha_alta_emp else '' }}">{{ d.fecha_alta_emp.strftime('%d/%m/%Y') if d.fecha_alta_emp else '—' }}</td>
+          <td class="td-right" data-num="{{ d.antig_anios if d.antig_anios is not none else '' }}"
+              {% if d.desde_antig and d.desde_antig != d.fecha_alta_emp %}title="Contada desde el {{ d.desde_antig.strftime('%d/%m/%Y') }}"{% endif %}>
+            {%- if d.antig_anios is none %}—{% elif d.antig_anios == 0 %}Inicial{% else %}{{ d.antig_anios }} año{{ 's' if d.antig_anios != 1 }}{% endif %}
+            {%- if d.desde_antig and d.desde_antig != d.fecha_alta_emp %}<sup>¹</sup>{% endif %}</td>
           <td class="td-right" data-num="{{ d.remuneracion }}">{{ (d.remuneracion or 0) | miles }}{% if d.fuente == 'escala' %}<div class="campo-ayuda">Conformado · {{ 'Inicial' if not d.antiguedad else (d.antiguedad ~ (' año' if d.antiguedad == 1 else ' años')) }}</div>{% endif %}</td>
           <td class="td-right td-fuerte" data-num="{{ d.cuota }}">{{ (d.cuota or 0) | miles }}</td>
         </tr>
         {% else %}
-        <tr class="no-data-row"><td colspan="7" class="no-data">Sin renglones.</td></tr>
+        <tr class="no-data-row"><td colspan="8" class="no-data">Sin renglones.</td></tr>
         {% endfor %}
       </tbody>
     </table>
