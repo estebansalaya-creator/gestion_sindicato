@@ -121,6 +121,8 @@ MOTIVO_ANULADO = "Anulado en AEDA (importar_aeda_fondos.py)."
 #: talonario de fiscalización de AEDA (X 0092): 90000000 + oi_id, para no
 #: chocar con los cobros de fis_cobros, que usan su cobro_id (X 0092-90000002).
 NRO_OI_FISCA = 90000000
+#: Más que esto de ingresos importados que AEDA ya no tiene es una lectura rara: no se anulan.
+MAX_BORRADOS = 20
 #: Lo que no sirve para buscar un empleador por el nombre de la observación.
 PALABRAS_VACIAS = {"SA", "SRL", "SAS", "SH", "SC", "SUC", "SUCESION", "SUCESORES", "DE", "DEL", "LA", "EL", "LOS",
                    "LAS", "Y", "CIA", "E", "HIJOS"}
@@ -647,6 +649,22 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             "_cuit": cuit})
         plan.contar("cobros de recaudación a importar")
         plan.sumar("Recaudación", importe)
+    # Cobros que AEDA BORRÓ después de importados (no anulados: el cobro y su renglón del libro ya no
+    # están). Pasó con el 18232 de INTERDINAMICA (11/11/2026), que AEDA cambió por la orden de ingreso 3258:
+    # acá quedaba dos veces y la cuenta no daba por $ 125.898,03. Se anulan; con muchos, se avisa y no se
+    # toca nada (una lectura incompleta de AEDA no puede anular la recaudación).
+    ids_cobros = {c["cobro_id"] for c in aeda["cobros"]}
+    borrados = [f for (ref, nro), f in destino["ingresos"].items()
+                if ref == "RC" and f["estado"] != "anulado" and nro not in con_renglon and nro not in ids_cobros]
+    if len(borrados) > MAX_BORRADOS:
+        plan.contar(f"cobros importados que ya no están en AEDA: {len(borrados)}, demasiados, NO se anulan")
+    else:
+        for f in borrados:
+            plan.anular_ingresos.append(f)
+            plan.anotar("aviso", aeda="fis_cobros", nro=int(RE_ING.match(f["nro_orden"]).group(2)), importe=CERO,
+                        nota=f"{f['nro_orden']}: AEDA lo borró, se anula")
+        if borrados:
+            plan.contar("cobros importados que AEDA borró después (se anulan)", len(borrados))
     sin_libro = [c for c in aeda["cobros"] if c["cobro_id"] not in con_renglon and not _anulado(c["estado"])]
     if sin_libro:
         plan.contar("cobros de fis_cobros sin renglón en el libro de AEDA (no movieron ninguna cuenta, no entran)",
@@ -769,6 +787,19 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             plan.anotar("aviso", base, nota=f"el libro de AEDA dice {_pesos(importe)}")
         plan.contar("órdenes de ingreso a importar")
         plan.sumar("Órdenes de ingreso", importe)
+
+    ids_oi = {o["oi_id"] for o in aeda["ingresos"]}
+    borradas = [f for (ref, nro), f in destino["ingresos"].items()
+                if ref == "OI" and f["estado"] != "anulado" and nro not in ids_oi and ("OI", nro) not in por_ref]
+    if len(borradas) > MAX_BORRADOS:
+        plan.contar(f"órdenes de ingreso importadas que ya no están en AEDA: {len(borradas)}, demasiadas, NO se anulan")
+    else:
+        for f in borradas:
+            plan.anular_ingresos.append(f)
+            plan.anotar("aviso", aeda="adm_ordIngre", nro=int(RE_ING.match(f["nro_orden"]).group(2)), importe=CERO,
+                        nota=f"{f['nro_orden']}: AEDA la borró, se anula")
+        if borradas:
+            plan.contar("órdenes de ingreso importadas que AEDA borró después (se anulan)", len(borradas))
 
     # ── Valores de terceros ──
     mov_por_valor = defaultdict(list)
