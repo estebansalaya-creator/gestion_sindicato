@@ -388,7 +388,7 @@ code, kbd { font-family: var(--mono); font-size: .9em; }
 .btn-accion:focus-visible { outline: none; box-shadow: var(--foco); }
 .btn-accion svg { pointer-events: none; }
 .btn-accion.ver, .btn-accion.reactivar,
-.btn-accion.votar                       { --c: var(--ok);     --c-borde: var(--ok-borde); }
+.btn-accion.votar, .btn-accion.guardar  { --c: var(--ok);     --c-borde: var(--ok-borde); }
 .btn-accion.editar, .btn-accion.agregar,
 .btn-accion.mail                        { --c: var(--blue);   --c-borde: var(--info-borde); }
 .btn-accion.borrar, .btn-accion.baja    { --c: var(--danger); --c-borde: var(--danger-borde); }
@@ -398,6 +398,8 @@ code, kbd { font-family: var(--mono); font-size: .9em; }
 .btn-accion.aplicaciones                { --c: var(--blue);   --c-borde: var(--info-borde); }
 .btn-accion.desaplicar                  { --c: var(--danger); --c-borde: var(--danger-borde); }
 .btn-accion.asociar                     { --c: var(--navy);   --c-borde: var(--info-borde); }
+/* La fila con cambios sin guardar (Clasificación de conceptos bancarios). */
+tr.fila-cambiada > td                   { background: var(--warn-bg); }
 .btn-accion.cuota_sindical              { --c: var(--warn-texto); --c-borde: var(--warn-borde); }
 .btn-accion[disabled], .btn-accion.deshabilitado {
   opacity: .4; cursor: default; pointer-events: none;

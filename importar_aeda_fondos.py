@@ -323,7 +323,8 @@ class Plan:
     anular_movs: list = field(default_factory=list)
     ingresos: list = field(default_factory=list)          # RC y OI nuevos
     anular_ingresos: list = field(default_factory=list)
-    fisca_oi: list = field(default_factory=list)          # OI de fiscalización ya importadas como «varios»
+    fisca_oi: list = field(default_factory=list)
+    cuit_rc: list = field(default_factory=list)           # cobros ya importados sin CUIT: el del librador          # OI de fiscalización ya importadas como «varios»
     valores: list = field(default_factory=list)
     valoresmv: list = field(default_factory=list)
     esperado: dict = field(default_factory=lambda: defaultdict(Decimal))   # cuenta → saldo de AEDA
@@ -603,6 +604,24 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
 
     cobros = {c["cobro_id"]: c for c in aeda["cobros"]}
     con_renglon = set()
+    # El librador del cheque de un cobro sin CUIT: AEDA guarda su CUIT en adm_valores.cod_cta (51 de 60
+    # cheques). Es lo que identifica al 18275 (DONATO ANA MARIA Y PANOZZO GALMARELLO NESTOR SH, 27/11/2026).
+    cod_cta = {v["valor_id"]: _int(v["cod_cta"]) for v in aeda["valores"]}
+    librador_rc = defaultdict(set)
+    for mv in aeda["valoresmv"]:
+        if limpio(mv["ref_id"]).upper() == "RC" and cod_cta.get(mv["valor_id"]) in destino["empresas"]:
+            librador_rc[mv["ref_nro"]].add(cod_cta[mv["valor_id"]])
+
+    def _cuit_cobro(nro, c):
+        cuit = _int(c["cuit"]) if c else 0
+        if not cuit and len(librador_rc.get(nro, ())) == 1:
+            cuit = next(iter(librador_rc[nro]))
+        return cuit
+
+    def _desc_cobro(mot, per, cuit):
+        razon = destino["empresas"].get(cuit, "")
+        return (mot["descripcion"] + (f" {per[:4]}-{per[4:]}" if per else "")
+                + (f" · {razon}" if razon else "") + (f" (CUIT {cuit})" if cuit else ""))[:200]
     for (ref, nro), ms in sorted(por_ref.items(), key=lambda x: (x[0][0], x[0][1])):
         if ref != "RC":
             continue
@@ -622,6 +641,14 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             continue
         if ya:
             plan.contar("cobros ya importados")
+            # Sin CUIT en el renglón y ahora con el librador del cheque: se completa.
+            if not ya.get("cuit") and ya["estado"] != "anulado" and not _int(c["cuit"] if c else 0):
+                cuit = _cuit_cobro(nro, c)
+                mot = _motivo(c["conc_id"] if c else None, base) if cuit else None
+                if cuit and mot:
+                    per = _periodo(c["periodo"]) if c else None
+                    plan.cuit_rc.append({"id": ya["id"], "cuit": cuit, "descripcion": _desc_cobro(mot, per, cuit)})
+                    plan.contar("cobros ya importados sin CUIT que se completan con el librador del cheque")
             continue
         if not c:
             plan.contar("renglones de recaudación sin el cobro en fis_cobros (entran como cuota sindical)")
@@ -631,11 +658,9 @@ def armar_plan(aeda: dict, destino: dict) -> Plan:
             plan.contar("cobros sin motivo para imputar (no entran)")
             plan.anotar("omitido", base, nota=f"falta el motivo {MOTIVO_DEFECTO}")
             continue
-        cuit = _int(c["cuit"]) if c else 0
-        razon = destino["empresas"].get(cuit, "")
+        cuit = _cuit_cobro(nro, c)
         per = _periodo(c["periodo"]) if c else None
-        desc = (mot["descripcion"] + (f" {per[:4]}-{per[4:]}" if per else "")
-                + (f" · {razon}" if razon else "") + (f" (CUIT {cuit})" if cuit else ""))
+        desc = _desc_cobro(mot, per, cuit)
         cuentas_ing = defaultdict(Decimal)
         for m in vivos:
             cuentas_ing[m["_cuenta"]] += _d(m["credito"]) - _d(m["debito"])
@@ -1029,6 +1054,9 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
                                                 f["descripcion"], f["id"]))
         if id_tal:
             usados.add(id_tal)
+    for f in plan.cuit_rc:
+        cur.execute("UPDATE ingreso_ordenes_detalle SET cuit = %s, descripcion = %s WHERE id_orden = %s AND cuit IS NULL",
+                    (str(f["cuit"]).zfill(11), f["descripcion"], f["id"]))
     for id_tal in usados:
         RT.avanzar(cur, id_tal)
     for o in plan.anular_ingresos:
@@ -1038,7 +1066,7 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
 
     # Los cobros nuevos, a la cuota de su período; lo aplicado a los anulados sale
     # (fisca_aplicaciones.py). Sin el esquema de aplicaciones, no se hace.
-    if (plan.ingresos or plan.anular_ingresos or plan.fisca_oi) and not fisca_aplicaciones.falta_esquema(cur):
+    if (plan.ingresos or plan.anular_ingresos or plan.fisca_oi or plan.cuit_rc) and not fisca_aplicaciones.falta_esquema(cur):
         _avance("aplicación de los cobros a las cuotas")
         fisca_aplicaciones.aplicar_automatico(cur, id_usuario=usuario)
 

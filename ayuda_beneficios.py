@@ -58,6 +58,11 @@ SECCIONES = [
     "En <b>lote</b> solo van las de un grupo que está en la nómina ese mes y cuyo importe es un número justo de "
     "cuotas del grupo. Las demás se emiten de a una (el <b>+</b>), donde se corrigen los meses. Lo que AEDA ya "
     "registró en su orden del mes sale como «Ya tiene recibo»."},
+   {"tipo": "texto", "html":
+    "<b>Sin CUIL</b>: una acreditación en la que el banco no dice quién pagó, por un importe de la cuota social "
+    "(redondo a la medida de las cuotas del convenio), también aparece acá, marcada «Sin CUIL». Con "
+    "<b>Asociar</b> se carga el CUIL del afiliado y queda como cualquier otra: con el <b>+</b> se emite el recibo. "
+    "El filtro «Nómina › Sin CUIL» las muestra solas."},
    {"tipo": "aviso", "html":
     "Queda a criterio de quien emite. Lo que un afiliado transfiere con centavos o no redondo a la medida de la "
     "cuota ya no llega acá: es la cuota sindical del empleador de su ficha y sale en Emisión de Recibos. Si una "

@@ -8,7 +8,9 @@
   actualiza la regla (conc_reglas, patrón «contiene» = el concepto) y aplica a
   todas las cuentas y períodos. La conciliación la usa al dibujarse: marca el
   renglón y, si la regla genera, lo ofrece en «Generar comprobantes».
-  Se guarda fila por fila (fetch), sin recargar la página.
+  Se guarda fila por fila (fetch), sin recargar la página: con el botón de la fila
+  o con «Guardar cambios», que graba todas las filas tocadas (pedido del 21/12/2026:
+  el lápiz de la fila no se entendía como guardar).
 #}
 
 {% block content %}
@@ -38,7 +40,11 @@
 </div>
 
 <div class="card">
-  {{ ui.card_head('Conceptos del extracto', nota='Primero los que no tienen clasificación. «Genera» crea el comprobante desde la conciliación; «agrupa» hace uno por día en lugar de uno por renglón.') }}
+  {{ ui.card_head('Conceptos del extracto', nota='Primero los que no tienen clasificación. «Genera» crea el comprobante desde la conciliación; «agrupa» hace uno por día en lugar de uno por renglón. Las filas que cambiás quedan marcadas hasta que las guardás.') }}
+  <div class="fila conc-acciones">
+    {{ ui.boton('Guardar cambios', icono_='grabar', id='btn-guardar-todo', onclick='guardarTodo()') }}
+    <span class="td-muted" id="cambios-pendientes">Sin cambios para guardar.</span>
+  </div>
   {% call ui.barra_filtros('Buscar un concepto…', tam_pagina=50) %}
     {% call ui.filtro('Clasificación') %}<select class="filtro" id="f-clasif">
       <option value="">Todos</option><option value="no">Sin clasificar</option><option value="si">Clasificados</option>
@@ -57,7 +63,7 @@
         <tr data-clasif="{{ 'si' if c.regla else 'no' }}" data-concepto="{{ c.base }}" data-tipo-mov="{{ c.tipo_mov }}"
             data-id-regla="{{ r.id if r else '' }}">
           <td><div class="acciones">
-            {{ ui.accion('editar', onclick='guardar(this)', titulo='Guardar la clasificación') }}
+            {{ ui.accion('guardar', onclick='guardar(this)', titulo='Guardar la clasificación de esta fila') }}
             {{ ui.accion('baja', onclick='quitar(this)', titulo='Quitar la clasificación', deshabilitado=not r) }}
           </div></td>
           <td class="td-wrap td-fuerte" title="{{ c.ejemplo }}">{{ c.base or '(sin concepto)' }}</td>
@@ -143,22 +149,46 @@ function post(url, datos) {
                       body: JSON.stringify(datos) })
     .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.statusText); return j; }); });
 }
-function guardar(b) {
+function contarCambios() {
+  var n = document.querySelectorAll('#tbl-clasif tr.fila-cambiada').length;
+  document.getElementById('cambios-pendientes').textContent =
+    n ? (n === 1 ? '1 fila con cambios sin guardar.' : n + ' filas con cambios sin guardar.') : 'Sin cambios para guardar.';
+}
+function marcar(el) { el.closest('tr').classList.add('fila-cambiada'); contarCambios(); }
+function guardarTodo() {
+  var filas = Array.prototype.slice.call(document.querySelectorAll('#tbl-clasif tr.fila-cambiada'));
+  if (!filas.length) { aviso('No hay cambios para guardar.', 'info'); return; }
+  var bien = 0, mal = [];
+  filas.reduce(function (p, tr) {
+    return p.then(function () {
+      return guardar(tr.querySelector('.btn-accion.guardar'), true)
+        .then(function () { bien++; }, function (e) { mal.push('«' + tr.dataset.concepto + '»: ' + e.message); });
+    });
+  }, Promise.resolve()).then(function () {
+    if (mal.length) aviso((bien ? 'Guardadas ' + bien + '. ' : '') + 'No se guardaron: ' + mal.join(' · '), 'warning');
+    else aviso('Guardadas ' + bien + (bien === 1 ? ' clasificación' : ' clasificaciones') + '. Recargá para ver la lista de reglas al día.');
+  });
+}
+function guardar(b, enLote) {
   var tr = b.closest('tr'), tipo = tr.querySelector('.sel-tipo').value;
-  if (!tipo) { aviso('Elegí qué es «' + tr.dataset.concepto + '».', 'warning'); return; }
+  if (!tipo) {
+    if (enLote) return Promise.reject(new Error('falta elegir qué es'));
+    aviso('Elegí qué es «' + tr.dataset.concepto + '».', 'warning'); return Promise.resolve();
+  }
   var cual = tr.querySelector('.sel-cual[data-para="' + tipo + '"]');
   var datos = { concepto: tr.dataset.concepto, tipo_mov: tr.dataset.tipoMov, tipo_resultado: tipo,
                 genera_op: tr.querySelector('.chk-genera').checked, agrupa_por_fecha: tr.querySelector('.chk-agrupa').checked };
   if (cual) datos[{ concepto_gasto: 'id_concepto_gasto', motivo_ingreso: 'id_motivo_ingreso', movimiento_cuentas: 'id_cuenta_destino' }[tipo]] = cual.value;
-  post(URL_GUARDAR, datos).then(function (j) {
+  return post(URL_GUARDAR, datos).then(function (j) {
+    tr.classList.remove('fila-cambiada'); contarCambios();
     tr.dataset.idRegla = j.id_regla; tr.dataset.clasif = 'si';
     tr.querySelector('.btn-accion.baja').disabled = false;
     tr.querySelector('.celda-ahora').innerHTML = '';
     var chip = document.createElement('span'); chip.className = 'chip';
     chip.textContent = j.texto + (datos.genera_op ? ' · genera' : '');
     tr.querySelector('.celda-ahora').appendChild(chip);
-    aviso('«' + tr.dataset.concepto + '»: ' + j.texto + '. Recargá para ver la lista de reglas al día.');
-  }).catch(function (e) { aviso(e.message, 'warning'); });
+    if (!enLote) aviso('«' + tr.dataset.concepto + '»: ' + j.texto + '. Recargá para ver la lista de reglas al día.');
+  }).catch(function (e) { if (enLote) throw e; aviso(e.message, 'warning'); });
 }
 function quitar(b) {
   var tr = b.closest('tr'), id = tr.dataset.idRegla;
@@ -172,6 +202,12 @@ function quitar(b) {
 }
 document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('#tbl-clasif .sel-tipo').forEach(cambioTipo);
+  document.querySelectorAll('#tbl-clasif select, #tbl-clasif input[type=checkbox]').forEach(function (el) {
+    el.addEventListener('change', function () { marcar(el); });
+  });
+  window.addEventListener('beforeunload', function (e) {
+    if (document.querySelector('#tbl-clasif tr.fila-cambiada')) { e.preventDefault(); e.returnValue = ''; }
+  });
   var fc = document.getElementById('f-clasif');
   gestion_admTable('tbl-clasif', { pageSize: 50, filtroExtra: function (tr) { return !fc.value || tr.dataset.clasif === fc.value; } });
   gestion_admTable('tbl-reglas', { pageSize: 20 });

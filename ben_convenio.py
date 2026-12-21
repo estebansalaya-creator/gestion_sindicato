@@ -710,19 +710,39 @@ def es_de_beneficios(f: dict) -> bool:
     return f.get("emp", {}).get("como") == "afiliado"
 
 
+def sin_cuil_cuota_social(f: dict, cuotas) -> bool:
+    """Una acreditación sin pagador (el banco no trajo CUIT) por un importe de la
+    cuota social (RA.es_cuota_social): seguramente es de un adherido, va por
+    Beneficios para asociarle el CUIL (pedido del 21/12/2026)."""
+    return (f.get("emp", {}).get("como") == "sin" and f.get("estado") in FR.EMITIBLES
+            and RA.es_cuota_social(f["importe"], f["fecham"], cuotas))
+
+
 def acreditaciones(cur, conv, id_cuenta, desde, hasta) -> tuple[list[dict], bool, dict | None]:
     """Las acreditaciones de afiliados de la cuenta, con lo sugerido por la cuota
     del grupo: N cuotas justas del grupo pagan N meses (en lote); si no, de a una."""
     filas, excedido = FR.acreditaciones(cur, id_cuenta, desde, hasta)
-    filas = [f for f in filas if es_de_beneficios(f)]
     cfg = config_recibo(cur, conv)
+    cuotas = RA.cuotas_sociales(cur, cfg)
+    filas = [f for f in filas if es_de_beneficios(f) or sin_cuil_cuota_social(f, cuotas)]
     nomina, pre = adheridos(cur, conv["id"]), precios(cur, conv["id"])
-    if filas:
-        cuils = list({f["emp"]["cuil"] for f in filas})
-        cur.execute(f"""SELECT cuil, COALESCE(NULLIF(cuil_titular, ''), cuil) AS cuil_titular FROM p_afiliados
-                         WHERE cuil IN ({','.join(['%s'] * len(cuils))})""", cuils)
-        grupo_de = {r["cuil"]: r["cuil_titular"] for r in cur.fetchall()}
     for f in filas:
+        f["sin_cuil"] = not es_de_beneficios(f)
+    if filas:
+        cuils = list({f["emp"]["cuil"] for f in filas if not f["sin_cuil"]})
+        grupo_de = {}
+        if cuils:
+            cur.execute(f"""SELECT cuil, COALESCE(NULLIF(cuil_titular, ''), cuil) AS cuil_titular FROM p_afiliados
+                             WHERE cuil IN ({','.join(['%s'] * len(cuils))})""", cuils)
+            grupo_de = {r["cuil"]: r["cuil_titular"] for r in cur.fetchall()}
+    for f in filas:
+        if f["sin_cuil"]:
+            # Sin CUIL no se sabe de qué grupo es: se emite después de «Asociar» el CUIL del afiliado.
+            f["estado"], f["cuil_titular"], f["cuota_grupo"], f["adheridos"] = "pendiente", None, Decimal("0"), 0
+            f["al_afiliado"], f["sugerido"], f["en_lote"] = True, [], False
+            f["regla"] = ("El banco no trajo el CUIL y el importe es de la cuota social: «Asociar» carga el CUIL "
+                          "del afiliado y después se emite el recibo.")
+            continue
         mes = f["fecham"].strftime("%Y%m")
         tit = grupo_de.get(f["emp"]["cuil"])
         f["cuil_titular"] = tit
@@ -763,8 +783,10 @@ def recibos():
         res[k] = (len(sel), sum((f["importe"] for f in sel), Decimal("0")))
     sel = [f for f in filas if f["en_lote"]]
     res["lote"] = (len(sel), sum((f["importe"] for f in sel), Decimal("0")))
-    sel = [f for f in filas if f["estado"] in FR.EMITIBLES and not f["adheridos"]]
+    sel = [f for f in filas if f["estado"] in FR.EMITIBLES and not f["adheridos"] and not f["sin_cuil"]]
     res["sin_nomina"] = (len(sel), sum((f["importe"] for f in sel), Decimal("0")))
+    sel = [f for f in filas if f["sin_cuil"]]
+    res["sin_cuil"] = (len(sel), sum((f["importe"] for f in sel), Decimal("0")))
     return render_template("beneficios/recibos.html", conv=conv, cuentas=cuentas, cuenta=cuenta, id_cuenta=id_cuenta,
                            filas=filas, desde=desde, hasta=hasta, res=res, estados=FR.ESTADOS, emitibles=FR.EMITIBLES,
                            excedido=excedido, tope=FR.TOPE, cfg=cfg)
