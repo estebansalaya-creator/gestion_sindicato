@@ -1033,6 +1033,19 @@ def detalle(id_conc):
             m["filtro"] = "clasificado"
         else:
             m["filtro"] = "pendiente"
+    # El saldo renglón por renglón, como lo informa el banco: el inicial más lo
+    # que entra y sale, en el orden del extracto.
+    saldo = float(conc["saldo_inicial"] or 0)
+    for m in extracto:
+        saldo = round(saldo + m["neto"], 2)
+        m["saldo_acumulado"] = saldo
+    # Los números de las tarjetas de estado (que filtran la grilla).
+    tot["importe_conciliado"] = round(sum(m["importe"] for m in extracto if m["estado_item"] == "conciliado"), 2)
+    tot["importe_excepcion"] = round(sum(m["importe"] for m in extracto if m["estado_item"] == "excepcion"), 2)
+    tot["importe_todos"] = round(sum(m["importe"] for m in extracto), 2)
+    tot["sugeridos"] = sum(1 for m in extracto if m["filtro"] == "sugerido")
+    tot["clasificados"] = sum(1 for m in extracto if m["filtro"] == "clasificado")
+    tot["sin_regla"] = sum(1 for m in extracto if m["filtro"] == "pendiente")
     sugeridos_dc = {c["id_dc"]: (m_id, regla) for m_id, (c, regla) in sug.items()}
     for c in libro:
         c["sugerido_para"] = sugeridos_dc.get(c["id_dc"])
@@ -1046,6 +1059,8 @@ def detalle(id_conc):
     tot["libro"] = round(saldo_libro, 2)
     tot["libro_pend_cred"], tot["libro_pend_deb"] = pend_cred, pend_deb
     tot["libro_ajustado"] = round(saldo_libro - pend_cred + pend_deb, 2)
+    tot["libro_creditos"] = round(sum(float(c["credito"] or 0) for c in libro), 2)
+    tot["libro_debitos"] = round(sum(float(c["debito"] or 0) for c in libro), 2)
     conc["estado_txt"], conc["estado_tipo"] = ESTADOS[conc["estado"]]
 
     motivos_cierre = []

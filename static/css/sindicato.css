@@ -1181,6 +1181,172 @@ a.nro-exp:hover { color: var(--blue-hover); border-bottom-style: solid; }
 .piramide-lado.izq .piramide-num { text-align: right; }
 
 
+/* ── 15f. Conciliación bancaria (/tesoreria/conc/<id>) ────────────────────
+   La pantalla de gestion_adm (componentes.css, «Tesorería, conciliación»):
+   acciones en un renglón, los saldos en una barra, solapas Extracto /
+   Comprobantes del sistema, tarjetas de estado que filtran, la columna del
+   comprobante (vinculado, sugerido en punteado, lo que haría la regla), el
+   estado con un ícono y la barra flotante con lo tildado. Si se cambia algo
+   acá, cambiarlo también allá: las dos se tienen que ver iguales. */
+/* Un acceso que es una tarea pendiente («Clasificar conceptos (2)»). */
+.btn-aviso { background: var(--warn-bg); color: var(--warn-texto); border: 1px solid var(--warn-borde); }
+.btn-aviso:hover { border-color: var(--warn); color: var(--warn-texto); }
+.conc-acciones { margin-bottom: 14px; }
+.barra-saldos {
+  display: flex; flex-wrap: wrap; gap: 6px 26px; align-items: baseline;
+  padding: 8px 16px; margin-bottom: 12px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.barra-saldos > span {
+  display: flex; align-items: baseline; gap: 7px;
+  font-size: .9rem; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums;
+}
+.barra-saldos i {
+  font-style: normal; font-size: .68rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--text-muted);
+}
+.barra-saldos em { font-style: normal; font-size: .66rem; color: var(--text-muted); }
+.barra-saldos a.chico { font-size: .72rem; font-weight: 500; }
+.barra-saldos > .barra-saldos-nota { font-size: .76rem; font-weight: 400; color: var(--text-muted); }
+/* Solapas armadas por el JS de la pantalla (.tab-btn / .tab-pane), con el
+   aspecto de .abm-tab, fuera de una tarjeta. */
+.tab-nav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 2px solid var(--border); }
+.tab-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 10px 16px; border: none; background: none; cursor: pointer;
+  font-family: inherit; font-size: .84rem; font-weight: 600; color: var(--text-muted);
+  border-bottom: 2px solid transparent; margin-bottom: -2px; transition: color .15s, border-color .15s;
+}
+.tab-btn:hover  { color: var(--blue); }
+.tab-btn.active { color: var(--navy); border-bottom-color: var(--blue); }
+.tab-btn .conteo {
+  font-size: .72rem; font-weight: 700; background: var(--border); color: var(--text-muted);
+  padding: 1px 7px; border-radius: 9px;
+}
+.tab-btn.active .conteo { background: var(--blue); color: #fff; }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+.tab-nav.conc-solapas { margin-bottom: 14px; }
+/* La cantidad de la solapa pasa a «N ↔» en verde cuando del otro lado hay
+   candidatos para lo tildado. */
+.tab-btn .conteo.coinciden, .tab-btn.active .conteo.coinciden { background: var(--ok); color: #fff; }
+/* Las tarjetas de estado son el filtro de la grilla (botones). */
+.conc-estados { margin-bottom: 14px; align-items: stretch; }
+.conc-estados > .btn { align-self: center; }
+.tarjeta-estado {
+  display: flex; flex-direction: column; gap: 1px; min-width: 132px; padding: 8px 14px;
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
+  box-shadow: var(--shadow); cursor: pointer; text-align: left; font-family: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+.tarjeta-estado:hover { border-color: var(--blue); }
+.tarjeta-estado.activa { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); }
+.tarjeta-estado .te-rot { font-size: .7rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.tarjeta-estado .te-num { font-size: 1.15rem; font-weight: 700; line-height: 1.15; color: var(--navy); }
+.tarjeta-estado .te-imp { font-size: .74rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tarjeta-estado.ok   .te-num { color: var(--ok-texto); }
+.tarjeta-estado.pend .te-num { color: var(--danger-texto); }
+.tarjeta-estado.sug  .te-num { color: var(--info-texto); }
+/* «N clasificados» / «N sin regla»: el estado solo, sin la caja. */
+.tarjeta-estado.chica {
+  min-width: 0; padding: 3px; align-self: center; border-color: transparent;
+  box-shadow: none; background: none;
+}
+.tarjeta-estado.chica.activa { border-color: var(--navy); box-shadow: none; }
+.filter-bar .conc-importe { width: 120px; text-align: right; font-family: var(--mono); }
+.conc-cuenta { font-size: .78rem; color: var(--text-muted); white-space: nowrap; }
+/* Las dos grillas: filas bajas, encabezado que acompaña el scroll y la
+   columna de las casillas clavada a la izquierda. */
+.data-table.densa { font-size: .8rem; }
+.data-table.densa th, .data-table.densa td { padding-left: 8px; padding-right: 8px; }
+.data-table.densa thead th { font-size: .67rem; letter-spacing: .02em; }
+.data-table.densa thead th::after { margin-left: 3px; }
+.conc-panel .data-table tbody td { padding-top: 5px; padding-bottom: 5px; }
+.conc-panel .data-table thead th { position: sticky; top: 0; z-index: 2; }
+.conc-panel .data-table th:first-child,
+.conc-panel .data-table td:first-child { position: sticky; left: 0; z-index: 3; }
+.conc-panel .data-table tbody td:first-child { background: var(--surface); }
+/* Renglones pendientes del extracto: amarillo si una regla lo clasifica,
+   rojo si no hay ninguna regla ni sugerencia. */
+.data-table tbody tr.row-esperado td,
+.conc-panel .data-table tbody tr.row-esperado td:first-child  { background: var(--warn-bg); }
+.data-table tbody tr.row-sin-regla td,
+.conc-panel .data-table tbody tr.row-sin-regla td:first-child { background: var(--danger-bg); }
+.data-table td.conc-concepto { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* El comprobante: número arriba, detalle abajo, todo cortado. */
+.data-table td.conc-comp { max-width: 190px; font-size: .78rem; }
+.data-table td.conc-comp.ancho { max-width: 240px; }
+.conc-comp .conc-vinc + .conc-vinc { margin-top: 4px; }
+.conc-comp-num, .conc-comp-det { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.conc-comp-num { font-family: var(--mono); font-weight: 600; color: var(--ok-texto); }
+.conc-comp-num a { color: inherit; }
+.conc-comp-num.neutro { color: var(--text); }
+.conc-comp-det { font-size: .7rem; color: var(--text-muted); }
+/* Lo sugerido: en punteado y en gris (todavía no está hecho), con la regla
+   que lo propuso en su color (--c). */
+.conc-sug {
+  display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;
+  border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 1px 7px;
+  font-family: var(--mono); color: var(--text-muted);
+}
+.conc-regla { font-size: .62rem; font-weight: 700; letter-spacing: .03em; color: var(--c, var(--text-muted)); }
+/* Lo que la regla haría, en cursiva: no es un comprobante. */
+.conc-esperado { font-style: italic; color: var(--text-muted); }
+.conc-esperado .conc-roto { font-style: normal; font-weight: 600; color: var(--warn-texto); }
+/* Estado de la fila: un ícono (el matiz va en el title). */
+.est { display: inline-flex; align-items: center; gap: 3px; }
+.est-ok   { color: var(--ok); }
+.est-pend { color: var(--danger); }
+.est-exc  { color: var(--warn-texto); }
+.est .est-n {
+  font-style: normal; font-size: .68rem; font-weight: 700;
+  background: var(--ok-bg); color: var(--ok-texto); border-radius: 7px; padding: 0 5px;
+}
+/* El paginador propio de cada panel, con la forma del de las grillas. La
+   fila fuera de página va con .pg-fuera, no con style.display. */
+.pg-fuera { display: none !important; }
+.grilla-pager {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border-top: 1px solid var(--border); background: var(--surface-2); font-size: .78rem;
+}
+.grilla-pager button {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 3px 9px;
+  cursor: pointer; font-size: .78rem; font-family: inherit; color: var(--navy);
+}
+.grilla-pager button:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+.grilla-pager button:disabled { opacity: .4; cursor: default; }
+.grilla-pager .pg-info { color: var(--text-muted); }
+.grilla-pager .pg-filas { margin-left: auto; color: var(--text-muted); }
+.grilla-pager .pg-filas select {
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; margin-left: 5px;
+  font-size: .78rem; font-family: inherit; color: var(--navy); background: var(--surface);
+}
+.pg-leyenda { margin-left: 18px; color: var(--text-muted); font-size: .73rem; }
+.muestra-fila {
+  display: inline-block; width: 9px; height: 9px; border: 1px solid; border-radius: 2px;
+  margin: 0 4px 0 10px; vertical-align: baseline;
+}
+.muestra-fila.esperado  { background: var(--warn-bg);   border-color: var(--warn-borde); }
+.muestra-fila.sin-regla { background: var(--danger-bg); border-color: var(--danger); }
+/* La barra flotante con lo tildado de los dos lados y su diferencia. */
+.barra-seleccion {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 900;
+  display: flex; align-items: center; gap: 14px; padding: 11px 18px;
+  background: var(--navy); color: #fff; border-radius: 12px; box-shadow: var(--shadow-lg);
+  font-size: .83rem; white-space: nowrap;
+}
+.barra-seleccion .tenue { opacity: .5; }
+.barra-seleccion .sel-dif { padding: 3px 11px; border-radius: 9px; font-weight: 700; }
+.barra-seleccion .sel-dif.cierra  { background: var(--ok-bg);   color: var(--ok-texto); }
+.barra-seleccion .sel-dif.difiere { background: var(--warn-bg); color: var(--warn-texto); }
+.barra-seleccion .sel-falta { font-size: .78rem; color: #ffd7a0; }
+.barra-seleccion .enlace {
+  background: none; border: none; padding: 0; cursor: pointer;
+  color: #cfd8e6; font-family: inherit; font-size: .78rem; text-decoration: underline;
+}
+.barra-seleccion .enlace:hover { color: #fff; }
+.barra-seleccion .btn[disabled] { opacity: .45; }
+
 /* ── 16. Diálogos ────────────────────────────────────────────────────────
    <div class="modal" id="modal-x"><div class="modal-caja">…</div></div>
    abrirModal('modal-x') / cerrarModal('modal-x') en base.html. Escape y un

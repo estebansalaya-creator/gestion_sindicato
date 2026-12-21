@@ -3,236 +3,412 @@
 {% block title %}Conciliación {{ conc.periodo | periodo }} · {{ conc.cuenta }}{% endblock %}
 
 {#
-  Detalle de una conciliación (conc.detalle). Arriba el extracto del banco del
-  período; abajo lo del libro que falta conciliar (c_debitos_creditos_bancarios:
-  un renglón por cheque, transferencia o depósito, con la óptica del banco).
-  Se tildan renglones de los dos lados y «Vincular» los ata en un grupo: uno
-  contra uno o varios contra varios. Las casillas pertenecen a #form-sel aunque
-  estén en dos tarjetas distintas (atributo form).
-  Las sugerencias no vinculan solas: se aceptan de a una o todas juntas.
+  Detalle de una conciliación (conc.detalle), con la forma de la de gestion_adm:
+  acciones en su renglón, los saldos en una barra, y dos solapas —el extracto
+  del banco y los comprobantes del sistema que faltan conciliar— con la misma
+  barra de filtros, su paginador y una barra flotante con lo tildado de los dos
+  lados. Las casillas pertenecen a #form-sel aunque estén en solapas distintas
+  (atributo form): «Vincular» las ata en un grupo, uno contra uno o varios
+  contra varios.
+
+  El libro de acá son los renglones de c_debitos_creditos_bancarios (un
+  cheque, una transferencia, un depósito), no el movimiento entero. Las
+  sugerencias no vinculan solas: se aceptan de a una o todas juntas.
+
+  Filtrar, ordenar y paginar es del navegador (las filas vienen todas): las
+  grillas llevan `data-sin-orden` para que no las tome gestion_admTable, y la
+  fila fuera de página se esconde con `.pg-fuera`.
 #}
 
-{% macro kpi(icono, tipo, rotulo, valor, sub='') -%}
-<div class="kpi-card">
-  <div class="kpi-ico {{ tipo }}">{{ ui.icono(icono, 20) }}</div>
-  <div><div class="kpi-lbl">{{ rotulo }}</div><div class="kpi-val monto">{{ valor }}</div>
-    {% if sub %}<div class="kpi-sub">{{ sub }}</div>{% endif %}</div>
+{# Paginador de un panel: lo muestra y lo esconde `_paginar()` según cuántas
+   filas quedan después de filtrar. #}
+{% macro paginador_conc(k, leyenda=false) %}
+<div class="grilla-pager oculto" id="pg-{{ k }}">
+  <button type="button" onclick="irPagina('{{ k }}', 1)"                     id="pg-{{ k }}-first" title="Primera">«</button>
+  <button type="button" onclick="irPagina('{{ k }}', _PAN.{{ k }}.pagina-1)" id="pg-{{ k }}-prev"  title="Anterior">‹</button>
+  <span class="pg-info" id="pg-{{ k }}-info"></span>
+  <button type="button" onclick="irPagina('{{ k }}', _PAN.{{ k }}.pagina+1)" id="pg-{{ k }}-next"  title="Siguiente">›</button>
+  <button type="button" onclick="irPagina('{{ k }}', _PAN.{{ k }}.paginas)"  id="pg-{{ k }}-last"  title="Última">»</button>
+  {% if leyenda %}
+  <span class="pg-leyenda">
+    <i class="muestra-fila esperado"></i>clasificado por una regla
+    <i class="muestra-fila sin-regla"></i>sin regla
+  </span>
+  {% endif %}
+  <label class="pg-filas">Filas
+    <select onchange="_setTam('{{ k }}', this.value)">
+      <option value="25">25</option><option value="50" selected>50</option>
+      <option value="100">100</option><option value="200">200</option><option value="9999">Todas</option>
+    </select>
+  </label>
 </div>
-{%- endmacro %}
+{% endmacro %}
 
-{% macro comprobante(c) -%}
-{%- if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.comprobante }}</a>{% else %}{{ c.comprobante }}{% endif -%}
-{%- endmacro %}
+{# La barra de filtros, la misma en los dos paneles: los ids llevan el prefijo
+   del panel. Filtra al tipear, en el navegador (no va al servidor ni pierde
+   lo tildado). #}
+{% macro barra_conc(k, fn, placeholder, nombre) %}
+<div class="filter-bar">
+  {% call ui.filtro('Desde') %}<input type="date" id="{{ k }}-desde" oninput="{{ fn }}()" class="filtro">{% endcall %}
+  {% call ui.filtro('Hasta') %}<input type="date" id="{{ k }}-hasta" oninput="{{ fn }}()" class="filtro">{% endcall %}
+  <label class="filtro-campo filtro-buscar"><span class="filtro-lbl">Buscar</span>
+    <input type="search" id="{{ k }}-texto" oninput="{{ fn }}()" class="filter-input" placeholder="{{ placeholder }}"></label>
+  {% call ui.filtro('Importe') %}<input type="number" id="{{ k }}-importe" step="0.01" oninput="{{ fn }}()"
+         placeholder="exacto" class="filtro conc-importe">{% endcall %}
+  {% if caller is defined %}{{ caller() }}{% endif %}
+  <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarFiltros('{{ k }}')">{{ ui.icono('quitar_filtro') }}Quitar filtro</button>
+  <div class="filter-bar-fin">
+    <span id="{{ k }}-resultado" class="conc-cuenta"></span>
+    <button type="button" class="btn btn-excel btn-sm" onclick="exportarPanel('{{ 'ext' if k == 'f' else 'sis' }}', this)"
+            data-nombre="{{ nombre }}">{{ ui.icono('planilla') }}Exportar a Excel</button>
+  </div>
+</div>
+{% endmacro %}
+
+{% set _REGLA_COLOR = {'recibo': '#1a7a3a', 'cheque': '#0b4a6f', 'cuit_fecha': '#2e7d32', 'cuit_importe': '#1565c0',
+                       'fecha_importe': '#00695c', 'importe': '#8a6000'} %}
 
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Conciliación {{ conc.periodo | periodo }} · {{ conc.cuenta }}</h1>
+    <h1>{{ conc.cuenta }} — {{ conc.periodo | periodo }}</h1>
     <p>Del {{ conc.fecha_desde.strftime('%d/%m/%Y') }} al {{ conc.fecha_hasta.strftime('%d/%m/%Y') }} · {{ ui.estado(conc.estado_txt, conc.estado_tipo) }}
       {% if conc.estado == 'cerrado' and conc.fecha_cierre %} el {{ conc.fecha_cierre.strftime('%d/%m/%Y %H:%M') }}{% endif %}</p>
   </div>
   <div class="page-header-acciones">
-    {{ ui.boton('Lista', 'ghost', href=url_for('conc.lista', cuenta=conc.id_cuenta), icono_='volver') }}
-    {% if puede_extractos %}{{ ui.boton('Extracto', 'secondary', href=url_for('extractos.index', cuenta=conc.id_cuenta, desde=conc.fecha_desde.isoformat(), hasta=conc.fecha_hasta.isoformat()), icono_='subir') }}{% endif %}
-    {% if abierta %}
-      {% if puede_clasif %}{{ ui.boton('Clasificar conceptos', 'secondary', href=url_for('conc.clasificar', cuenta=conc.id_cuenta, desde=conc.fecha_desde.isoformat(), hasta=conc.fecha_hasta.isoformat()), icono_='editar') }}{% endif %}
-      {% if grupos %}{{ ui.boton('Generar comprobantes (' ~ grupos|length ~ ')', 'secondary', icono_='agregar', onclick="abrirModal('modal-generar')") }}{% endif %}
-      {% if n_sugeridos %}{{ ui.boton('Conciliar sugeridos (' ~ n_sugeridos ~ ')', 'ok', icono_='aplicaciones', onclick="abrirModal('modal-sugeridos')") }}{% endif %}
-      {{ ui.boton('Cerrar conciliación', icono_='guardar', onclick="abrirModal('modal-cerrar')") }}
-      {% if tot.conciliados == 0 and tot.excepciones == 0 %}{{ ui.boton('Eliminar', 'danger', icono_='borrar', onclick="abrirModal('modal-eliminar')") }}{% endif %}
-    {% elif es_admin and not posterior_cerrada %}
-      {{ ui.boton('Reabrir', 'secondary', icono_='reactivar', onclick="abrirModal('modal-reabrir')") }}
-    {% endif %}
+    {{ ui.boton('Conciliaciones', 'secondary', href=url_for('conc.lista', cuenta=conc.id_cuenta), icono_='volver') }}
   </div>
+</div>
+
+{# Las acciones en su propio renglón. Lo que modifica la conciliación se
+   esconde cuando está cerrada. #}
+<div class="fila conc-acciones">
+  {% if abierta %}
+    {% if puede_extractos %}{{ ui.boton('Importar extracto', 'secondary', href=url_for('extractos.index', cuenta=conc.id_cuenta, desde=conc.fecha_desde.isoformat(), hasta=conc.fecha_hasta.isoformat()), icono_='subir') }}{% endif %}
+    {# Resaltado cuando hay renglones que ninguna regla clasifica: ahí es una
+       tarea pendiente y no un acceso más. #}
+    {% if puede_clasif %}{{ ui.boton('Clasificar conceptos' ~ ((' (%d)' % tot.sin_regla) if tot.sin_regla else ''),
+                                     'aviso' if tot.sin_regla else 'secondary', icono_='editar',
+                                     href=url_for('conc.clasificar', cuenta=conc.id_cuenta, desde=conc.fecha_desde.isoformat(), hasta=conc.fecha_hasta.isoformat())) }}{% endif %}
+    {% if grupos %}{{ ui.boton('Generar comprobantes (' ~ grupos|length ~ ')', 'secondary', icono_='agregar', onclick="abrirModal('modal-generar')") }}{% endif %}
+  {% elif puede_extractos %}
+    {{ ui.boton('Extracto', 'secondary', href=url_for('extractos.index', cuenta=conc.id_cuenta, desde=conc.fecha_desde.isoformat(), hasta=conc.fecha_hasta.isoformat()), icono_='subir') }}
+  {% endif %}
+  <span class="empuja"></span>
+  {% if abierta %}
+    {% if tot.conciliados == 0 and tot.excepciones == 0 %}{{ ui.boton('Eliminar', 'danger', icono_='borrar', onclick="abrirModal('modal-eliminar')") }}{% endif %}
+    {{ ui.boton('Cerrar período', icono_='guardar', onclick="abrirModal('modal-cerrar')") }}
+  {% elif es_admin and not posterior_cerrada %}
+    {{ ui.boton('Reabrir', 'secondary', icono_='reactivar', onclick="abrirModal('modal-reabrir')") }}
+  {% endif %}
 </div>
 
 {{ ui.mensajes() }}
 
-<div class="kpi-row">
-  <div class="kpi-card">
-    <div class="kpi-ico">{{ ui.icono('calendario', 20) }}</div>
-    <div><div class="kpi-lbl">Saldo inicial</div><div class="kpi-val monto">{{ ((tot.inicial) | miles) }}</div>
-      <div class="kpi-sub">{% if anterior %}cierre de {{ anterior.periodo | periodo }}{% elif conc.saldo_inicial_manual %}cargado a mano{% endif %}
-        {% if abierta %} · <a href="#" onclick="abrirModal('modal-saldo');return false;">{{ 'actualizar' if anterior else 'cambiar' }}</a>{% endif %}</div></div>
-  </div>
-  {{ kpi('dinero', 'ok', 'Créditos del extracto', tot.creditos | miles) }}
-  {{ kpi('dinero', 'danger', 'Débitos del extracto', tot.debitos | miles) }}
-  {{ kpi('info', '', 'Saldo final calculado', tot.final | miles, 'inicial + créditos − débitos') }}
-  {{ kpi('calendario', '', 'Saldo según el banco', (tot.banco | miles) if tot.banco is not none else '—',
-         'último saldo del extracto' if tot.banco is not none else 'el extracto no trae saldo') }}
-  {{ kpi('ok' if tot.diferencia is not none and tot.diferencia|abs < 0.005 else 'alerta',
-         'ok' if tot.diferencia is not none and tot.diferencia|abs < 0.005 else 'warn', 'Diferencia',
-         (tot.diferencia | miles) if tot.diferencia is not none else '—', 'calculado − banco') }}
+{# ── Saldos ── en una barra fina: se miran al entrar y al cerrar, no
+   mientras se concilia; la grilla es donde se trabaja. #}
+<div class="barra-saldos">
+  <span><i>Saldo inicial</i>{{ tot.inicial | miles }}
+    {% if anterior %}<em title="El cierre de {{ anterior.periodo | periodo }}">·cierre {{ anterior.periodo | periodo }}</em>
+    {% elif conc.saldo_inicial_manual %}<em title="Cargado a mano">·a mano</em>{% endif %}
+    {% if abierta %}<a href="#" class="chico" onclick="abrirModal('modal-saldo');return false;">{{ 'actualizar' if anterior else 'cambiar' }}</a>{% endif %}</span>
+  <span><i>Créditos</i><b class="importe-ok">{{ tot.creditos | miles }}</b></span>
+  <span><i>Débitos</i><b class="importe-danger">{{ tot.debitos | miles }}</b></span>
+  <span><i>Saldo final</i><b>{{ tot.final | miles }}</b></span>
+  <span title="{{ 'El último saldo del extracto' if tot.banco is not none else 'El extracto no trae saldo' }}"><i>Según el banco</i>
+    <b>{{ (tot.banco | miles) if tot.banco is not none else '—' }}</b></span>
+  <span title="Saldo final calculado menos el del banco"><i>Dif. c/banco</i>
+    {% if tot.diferencia is not none %}<b class="{{ 'importe-ok' if tot.diferencia|abs < 0.005 else 'importe-danger' }}">{{ tot.diferencia | miles }}</b>
+    {% else %}<b class="td-muted">—</b>{% endif %}</span>
 </div>
 
 {% if tot.renglones == 0 %}
   {{ ui.aviso('No hay renglones del extracto en estas fechas: importalo en Extractos bancarios.', 'warning') }}
-{% elif abierta %}
-<div class="alert {{ 'alert-ok' if not tot.pendientes else 'alert-info' }}">{{ ui.icono('ok' if not tot.pendientes else 'info', 16) }}<div>
-  {{ tot.conciliados }} conciliados · {{ tot.excepciones }} excepciones · <strong>{{ tot.pendientes }} pendientes</strong>{% if tot.pendientes %} por $ {{ tot.pendiente_importe | miles }}{% endif %}
-  de {{ tot.renglones }} renglones del extracto.
-  {% if motivos_cierre %}Para cerrar: {{ motivos_cierre | join('; ') }}.{% endif %}
-</div></div>
+{% elif abierta and motivos_cierre %}
+  <div class="alert alert-info">{{ ui.icono('info', 16) }}<div>Para cerrar: {{ motivos_cierre | join('; ') }}.</div></div>
 {% endif %}
 
-{# ── El extracto ── #}
+{# ── Solapas ── #}
+<div class="tab-nav conc-solapas">
+  <button type="button" class="tab-btn active" onclick="mostrarTab('extracto', this)">
+    Extracto bancario<span class="conteo">{{ tot.renglones }}</span>
+  </button>
+  <button type="button" class="tab-btn" onclick="mostrarTab('comprobantes', this)">
+    Comprobantes del sistema<span class="conteo">{{ libro | length }}</span>
+  </button>
+</div>
+
+{# ══════════ SOLAPA — Extracto bancario ══════════ #}
+<div id="tab-extracto" class="tab-pane conc-panel active">
+
+{# Las tarjetas son el filtro de estado: el número es el botón. #}
+<div class="fila conc-estados">
+  <button type="button" class="tarjeta-estado activa" data-estado="" onclick="filtrarEstado(this)">
+    <span class="te-rot">Todos</span><span class="te-num">{{ tot.renglones }}</span>
+    <span class="te-imp">{{ tot.importe_todos | miles }}</span>
+  </button>
+  <button type="button" class="tarjeta-estado ok" data-estado="conciliado" onclick="filtrarEstado(this)">
+    <span class="te-rot">✓ Conciliado</span><span class="te-num">{{ tot.conciliados }}</span>
+    <span class="te-imp">{{ tot.importe_conciliado | miles }}</span>
+  </button>
+  <button type="button" class="tarjeta-estado pend" data-estado="pend" onclick="filtrarEstado(this)">
+    <span class="te-rot">Sin conciliar</span><span class="te-num">{{ tot.pendientes }}</span>
+    <span class="te-imp">{{ tot.pendiente_importe | miles }}</span>
+  </button>
+  {% if tot.sugeridos %}
+  <button type="button" class="tarjeta-estado sug" data-estado="sugerido" onclick="filtrarEstado(this)">
+    <span class="te-rot">Con sugerencia</span><span class="te-num">{{ tot.sugeridos }}</span>
+    <span class="te-imp">listos para conciliar</span>
+  </button>
+  {% endif %}
+  {% if tot.excepciones %}
+  <button type="button" class="tarjeta-estado" data-estado="excepcion" onclick="filtrarEstado(this)">
+    <span class="te-rot">Excepciones</span><span class="te-num">{{ tot.excepciones }}</span>
+    <span class="te-imp">{{ tot.importe_excepcion | miles }}</span>
+  </button>
+  {% endif %}
+  {% if abierta %}
+  <button type="button" class="tarjeta-estado chica" data-estado="clasificado" onclick="filtrarEstado(this)"
+          title="Pendientes que una regla clasifica: se concilian al generar los comprobantes">{{ ui.estado(tot.clasificados ~ ' clasificados', 'warn') }}</button>
+  <button type="button" class="tarjeta-estado chica" data-estado="pendiente" onclick="filtrarEstado(this)"
+          title="Pendientes sin sugerencia ni regla que los clasifique">{{ ui.estado(tot.sin_regla ~ ' sin regla', 'danger') }}</button>
+  {% endif %}
+  {% if n_sugeridos and abierta %}
+  <button type="button" class="btn btn-primary empuja" onclick="abrirModal('modal-sugeridos')">{{ ui.icono('ok') }}Conciliar los {{ n_sugeridos }} sugeridos</button>
+  {% endif %}
+</div>
+
+<div id="aviso-cand-extracto" class="alert alert-info oculto"></div>
+
 <div class="card">
-  {{ ui.card_head('Extracto del banco', nota='Lo que informó el banco en el período. Tildá los pendientes y su contraparte en el libro.') }}
-  {% call ui.barra_filtros('Buscar en el concepto, la referencia, el CUIT…', tam_pagina=50) %}
-    {% call ui.filtro('Estado') %}<select class="filtro" id="fe-estado">
-      <option value="">Todos</option>
-      <option value="pend">Pendientes (todos)</option>
-      <option value="sugerido">Con sugerencia</option>
-      <option value="clasificado">Clasificados</option>
-      <option value="pendiente">Sin clasificar ni sugerencia</option>
-      <option value="conciliado">Conciliados</option>
-      <option value="excepcion">Excepciones</option>
-    </select>{% endcall %}
-    {% call ui.filtro('Movimiento') %}<select class="filtro" id="fe-signo">
-      <option value="">Todos</option><option value="C">Créditos</option><option value="D">Débitos</option>
-    </select>{% endcall %}
-  {% endcall %}
+  {{ barra_conc('f', 'aplicarFiltros', 'Nº de banco o cheque, CUIT, concepto, comprobante…',
+                'Conciliación ' ~ (conc.periodo | periodo) ~ ' - extracto') }}
   <div class="data-table-wrap">
-    <table class="data-table" id="tbl-ext" data-exportar="Conciliación {{ conc.periodo | periodo }} - extracto">
+    <table class="data-table densa" data-sin-orden data-sin-paginar id="tbl-ext">
       <thead><tr>
         <th class="col-acciones" data-no-sort>Acciones</th>
-        <th data-orden="asc">Fecha</th><th>Referencia</th><th>Concepto</th><th>CUIT</th>
-        <th class="th-right">Crédito</th><th class="th-right">Débito</th><th>Conciliación</th>
+        {# Ordenables por el JS de la pantalla: `data-tipo-orden` dice cómo
+           comparar (un importe y una fecha se ordenan mal como texto). #}
+        <th class="th-ord" data-tipo-orden="fecha" onclick="ordenarPor('ext', this)">Fecha</th>
+        <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('ext', this)" title="El número que le puso el banco; en los cheques propios, el número de cheque">Nº banco</th>
+        <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('ext', this)">Concepto</th>
+        <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('ext', this)">CUIT</th>
+        <th class="th-right th-ord" data-tipo-orden="numero" onclick="ordenarPor('ext', this)">Débito</th>
+        <th class="th-right th-ord" data-tipo-orden="numero" onclick="ordenarPor('ext', this)">Crédito</th>
+        {# El saldo no se ordena: es acumulado, depende del orden de las filas. #}
+        <th class="th-right" data-no-sort>Saldo</th>
+        <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('ext', this)">Comprobante</th>
+        <th class="th-center th-ord" data-tipo-orden="texto" onclick="ordenarPor('ext', this)">Estado</th>
       </tr></thead>
       <tbody>
         {% for m in extracto %}
-        <tr data-estado="{{ m.filtro }}" data-pend="{{ 1 if m.pendiente else 0 }}" data-signo="{{ m.tipo }}"
-            class="{{ 'fila-apagada' if m.estado_item == 'excepcion' }}">
-          <td><div class="acciones">
+        {% set cls = '' %}
+        {% if m.pendiente and not m.sugerido %}{% set cls = 'row-esperado' if m.regla else 'row-sin-regla' %}{% endif %}
+        <tr class="{{ cls }}" data-fecha="{{ m.fecham.isoformat() }}" data-importe="{{ m.importe }}" data-neto="{{ m.neto }}"
+            data-estado="{{ m.filtro }}" data-pend="{{ 1 if m.pendiente else 0 }}"
+            data-texto="{{ ((m.concepto or '') ~ ' ' ~ (m.cuit or '') ~ ' ' ~ (m.ref_nro or '') ~ ' ' ~
+                            (m.sugerido[0].comprobante ~ ' ' ~ (m.sugerido[0].detalle or '') if m.sugerido else '') ~ ' ' ~
+                            (m.grupo | map(attribute='comprobante') | join(' ')) ~ ' ' ~
+                            (m.grupo | map(attribute='detalle') | select | join(' ')) ~ ' ' ~
+                            (m.regla.clasif_txt if m.regla else '') ~ ' ' ~ (m.obs_item or ''))|lower }}">
+          <td class="col-acciones"><div class="acciones">
             {% if abierta and m.pendiente %}
-              <input type="checkbox" class="chk-ext" name="ext" value="{{ m.id }}" form="form-sel" data-neto="{{ m.neto }}"
-                     aria-label="Elegir el renglón del {{ m.fecham.strftime('%d/%m') }}" onchange="recalcular()">
+              <input type="checkbox" class="chk chk-ext" name="ext" value="{{ m.id }}" form="form-sel" data-neto="{{ m.neto }}"
+                     title="Elegir para vincular" aria-label="Elegir el renglón del {{ m.fecham.strftime('%d/%m') }}" onchange="actualizarSeleccion()">
+              {# Aparcar lo que todavía no se puede identificar: sin esto un solo
+                 renglón desconocido traba el cierre. #}
+              <button type="button" class="btn-accion" title="Marcar como excepción: no tiene contraparte en el libro"
+                      onclick="pedirExcepcion({{ m.id }})">{{ ui.icono('alerta', 12) }}</button>
               {% if m.sugerido %}{{ ui.accion('aplicaciones', onclick='aceptarSugerido(this)', titulo='Conciliar con lo sugerido', datos={'par': m.id ~ ':' ~ m.sugerido[0].id_dc}) }}{% endif %}
             {% elif abierta and m.estado_item == 'conciliado' %}
               {{ ui.accion('desaplicar', onclick='desvincular(this)', titulo='Deshacer el vínculo', datos={'grupo': m.id_grupo}) }}
             {% elif abierta and m.estado_item == 'excepcion' %}
-              {{ ui.accion('reactivar', onclick='quitarExcepcion(this)', titulo='Quitar la excepción', datos={'item': m.id_item}) }}
+              {{ ui.accion('reactivar', onclick='quitarExcepcion(this)', titulo='Quitar la excepción: ' ~ (m.obs_item or ''), datos={'item': m.id_item}) }}
             {% endif %}
           </div></td>
-          <td data-valor="{{ m.fecham.isoformat() }}">{{ m.fecham.strftime('%d/%m/%Y') }}</td>
-          <td class="td-mono td-muted">{{ m.ref_nro or '—' }}</td>
-          <td class="td-wrap">{{ m.concepto or '—' }}
-            {% if m.regla %}<div><span class="chip" title="Clasificado por la regla «{{ m.regla.patron_texto }}»{{ ' · genera comprobante' if m.regla.genera_op }}">{{ m.regla.clasif_txt }}{{ ' · genera' if m.regla.genera_op }}</span></div>{% endif %}</td>
+          <td class="td-mono">{{ m.fecham.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono {{ 'td-muted' if not m.ref_nro }}">{{ m.ref_nro or '—' }}</td>
+          <td class="conc-concepto" title="{{ m.concepto or '' }}">{{ m.concepto or '—' }}</td>
           <td class="td-mono">{{ m.cuit or '' }}</td>
-          <td class="td-right importe-ok td-fuerte" data-num="{{ m.credito or 0 }}">{{ (m.credito or 0) | miles if m.credito else '' }}</td>
-          <td class="td-right importe-danger td-fuerte" data-num="{{ m.debito or 0 }}">{{ (m.debito or 0) | miles if m.debito else '' }}</td>
-          <td class="td-wrap">
+          <td class="td-right importe-danger">{% if m.debito %}{{ m.debito | miles }}{% endif %}</td>
+          <td class="td-right importe-ok">{% if m.credito %}{{ m.credito | miles }}{% endif %}</td>
+          <td class="td-right">{{ m.saldo_acumulado | miles }}</td>
+
+          {# Comprobante: el vinculado, el sugerido (punteado, con la regla que
+             lo propuso), el motivo de la excepción o lo que haría la regla. #}
+          <td class="conc-comp">
             {% if m.estado_item == 'conciliado' %}
-              {{ ui.estado('Conciliado', 'ok') }}
-              {% for c in m.grupo %}<div class="chico">{{ comprobante(c) }} · {{ c.instrumento_txt }} · $ {{ c.importe | miles }}</div>{% endfor %}
-              {% if m.dif_grupo and m.dif_grupo|abs > 0.005 %}<div class="chico importe-danger">con $ {{ m.dif_grupo | miles }} de diferencia</div>{% endif %}
-              {% if m.obs_grupo %}<div class="chico td-muted">{{ m.obs_grupo }}</div>{% endif %}
-              {% if m.origen_item == 'automatico' %}<div class="chico td-muted">generado desde la conciliación</div>{% endif %}
+              {% for c in m.grupo %}
+              <div class="conc-vinc" title="{{ c.comprobante }} · {{ c.instrumento_txt }} · $ {{ c.importe | miles }}{% if c.detalle %} — {{ c.detalle }}{% endif %}">
+                <span class="conc-comp-num">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.comprobante }}</a>{% else %}{{ c.comprobante }}{% endif %}</span>
+                <div class="conc-comp-det">{{ c.instrumento_txt }}{% if c.detalle %} · {{ c.detalle }}{% endif %}</div>
+              </div>
+              {% else %}
+              <span class="conc-comp-det">Sin comprobante del libro</span>
+              {% endfor %}
+              {% if m.dif_grupo and m.dif_grupo|abs > 0.005 %}<div class="conc-comp-det importe-danger">con $ {{ m.dif_grupo | miles }} de diferencia</div>{% endif %}
+              {% if m.obs_grupo %}<div class="conc-comp-det" title="{{ m.obs_grupo }}">{{ m.obs_grupo }}</div>{% endif %}
+              {% if m.origen_item == 'automatico' %}<div class="conc-comp-det">generado desde la conciliación</div>{% endif %}
             {% elif m.estado_item == 'excepcion' %}
-              {{ ui.estado('Excepción', 'warn') }}<div class="chico">{{ m.obs_item }}</div>
-              {% if m.usuario_item %}<div class="chico td-muted">{{ m.usuario_item }}</div>{% endif %}
+              <span class="conc-esperado"><span class="conc-roto">Excepción</span></span>
+              <div class="conc-comp-det" title="{{ m.obs_item }}{% if m.usuario_item %} — {{ m.usuario_item }}{% endif %}">{{ m.obs_item }}</div>
             {% elif m.sugerido %}
               {% set c, regla = m.sugerido %}
-              {{ ui.estado('Sugerido', 'info') }}
-              <div class="chico">{{ comprobante(c) }} · {{ c.fecha.strftime('%d/%m') }} · $ {{ c.importe | miles }}</div>
-              <div class="chico td-muted" title="{{ reglas_sug[regla][1] }}">por {{ reglas_sug[regla][0] | lower }}</div>
+              <span class="conc-sug" title="{{ c.comprobante }} · {{ c.fecha.strftime('%d/%m/%Y') }} · $ {{ c.importe | miles }}&#10;{{ reglas_sug[regla][1] }} — todavía sin conciliar">{{ c.comprobante }}</span>
+              <div class="conc-regla" style="--c:{{ _REGLA_COLOR.get(regla, '#6b7a99') }};" title="{{ reglas_sug[regla][1] }}">{{ reglas_sug[regla][0] | upper }}</div>
+              <div class="conc-comp-det">{{ c.instrumento_txt }}{% if c.detalle %} · {{ c.detalle }}{% endif %}</div>
+            {% elif m.regla %}
+              {# Lo que la regla haría, en cursiva: todavía no es un comprobante. #}
+              <span class="conc-esperado" title="Clasificado por la regla «{{ m.regla.patron_texto }}»">
+                {% if m.regla.tipo_resultado == 'manual' %}Se concilia a mano
+                {% elif m.regla.genera_op %}{{ {'concepto_gasto': 'Generaría OP', 'motivo_ingreso': 'Generaría OI', 'movimiento_cuentas': 'Generaría el pase'}.get(m.regla.tipo_resultado, 'Generaría') }}
+                {% else %}Clasifica, no emite{% endif %}
+              </span>
+              <div class="conc-comp-det">{{ m.regla.clasif_txt }}</div>
+            {% else %}—{% endif %}
+          </td>
+
+          {# Estado: un ícono; el matiz va en el title. #}
+          <td class="td-center">
+            {% if m.estado_item == 'conciliado' %}
+              <span class="est est-ok" title="Conciliado{% if m.grupo|length > 1 %} con {{ m.grupo|length }} comprobantes del libro{% endif %}">
+                {{ ui.icono('ok', 15) }}{%- if m.grupo|length > 1 %}<i class="est-n">{{ m.grupo|length }}</i>{% endif %}</span>
+            {% elif m.estado_item == 'excepcion' %}
+              <span class="est est-exc" title="Excepción: {{ m.obs_item }}">{{ ui.icono('alerta', 15) }}</span>
             {% else %}
-              {{ ui.estado('Pendiente', 'neutro') }}
+              <span class="est est-pend" title="{% if m.sugerido %}Pendiente — con sugerencia{% elif m.regla %}Pendiente — una regla lo clasifica{% else %}Pendiente — no hay ninguna regla que lo clasifique{% endif %}">{{ ui.icono('reloj', 15) }}</span>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr class="no-data-row"><td colspan="8" class="no-data">No hay renglones del extracto en estas fechas.</td></tr>
+        <tr><td colspan="10" class="no-data">No hay renglones del extracto en estas fechas.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  {{ ui.paginacion() }}
+  {{ paginador_conc('ext', leyenda=abierta) }}
 </div>
+
+</div>{# /tab-extracto #}
+
+{# ══════════ SOLAPA — Comprobantes del sistema pendientes de conciliar ══════════ #}
+<div id="tab-comprobantes" class="tab-pane conc-panel">
+
+  <div class="barra-saldos">
+    <span><i>Egresos</i><b class="importe-danger">{{ tot.libro_debitos | miles }}</b></span>
+    <span><i>Ingresos</i><b class="importe-ok">{{ tot.libro_creditos | miles }}</b></span>
+    {% if abierta %}
+    <span class="barra-saldos-nota">Cheques, transferencias y depósitos de {{ conc.cuenta }} sin conciliar, del
+      {{ (corte.strftime('%d/%m/%Y') if corte else conc.fecha_desde.strftime('%d/%m/%Y')) }} al {{ conc.fecha_hasta.strftime('%d/%m/%Y') }}: lo anterior se da por conciliado.</span>
+    <span class="empuja">
+      {% if anteriores %}{{ ui.boton('Sin los anteriores al inicio', 'ghost', chico=True, href=url_for('conc.detalle', id_conc=conc.id)) }}
+      {% else %}{{ ui.boton('Incluir ' ~ dias_anteriores ~ ' días anteriores', 'ghost', chico=True, href=url_for('conc.detalle', id_conc=conc.id, anteriores=1)) }}{% endif %}
+    </span>
+    {% else %}
+    <span class="barra-saldos-nota">La conciliación está cerrada: no queda nada pendiente.</span>
+    {% endif %}
+  </div>
+
+  <div id="aviso-cand-sistema" class="alert alert-info oculto"></div>
+
+  <div class="card">
+    {% call barra_conc('g', 'aplicarFiltrosSistema', 'Comprobante, beneficiario, CUIT, cheque…',
+                       'Conciliación ' ~ (conc.periodo | periodo) ~ ' - libro pendiente') %}
+      {% call ui.filtro('Origen') %}<select class="filtro" id="g-origen" onchange="aplicarFiltrosSistema()">
+        <option value="">Todos</option><option value="pago">Pagos</option><option value="ingreso">Órdenes de ingreso</option>
+        <option value="movimiento">Entre cuentas</option>
+      </select>{% endcall %}
+    {% endcall %}
+    <div class="data-table-wrap">
+      <table class="data-table densa" data-sin-orden data-sin-paginar id="tbl-libro">
+        <thead><tr>
+          <th class="col-acciones" data-no-sort>Acciones</th>
+          <th class="th-ord" data-tipo-orden="fecha" onclick="ordenarPor('sis', this)">Fecha</th>
+          <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('sis', this)">Origen</th>
+          <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('sis', this)">Comprobante</th>
+          <th class="th-right th-ord" data-tipo-orden="numero" onclick="ordenarPor('sis', this)">Egreso</th>
+          <th class="th-right th-ord" data-tipo-orden="numero" onclick="ordenarPor('sis', this)">Ingreso</th>
+          <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('sis', this)">Instrumento</th>
+          <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('sis', this)">CUIT</th>
+          <th class="th-ord" data-tipo-orden="texto" onclick="ordenarPor('sis', this)">Sugerido</th>
+        </tr></thead>
+        <tbody>
+          {% for c in libro %}
+          <tr data-dc="{{ c.id_dc }}" data-fecha="{{ c.fecha.isoformat() }}" data-importe="{{ c.importe }}" data-neto="{{ c.neto }}"
+              data-origen="{{ c.origen }}"
+              data-texto="{{ ((c.comprobante or '') ~ ' ' ~ (c.detalle or '') ~ ' ' ~ (c.instrumento_txt or '') ~ ' ' ~
+                              (c.cuit or '') ~ ' ' ~ (c.nro_referencia or ''))|lower }}">
+            <td class="col-acciones"><div class="acciones">
+              <input type="checkbox" class="chk chk-lib" name="dc" value="{{ c.id_dc }}" form="form-sel" data-neto="{{ c.neto }}"
+                     title="Elegir para vincular" aria-label="Elegir {{ c.comprobante }}" onchange="actualizarSeleccion()">
+            </div></td>
+            <td class="td-mono">{{ c.fecha.strftime('%d/%m/%Y') }}
+              {% if c.anterior %}<span class="chip chip-alerta" title="Anterior al inicio de la conciliación">anterior</span>{% endif %}</td>
+            <td>
+              {% if c.origen == 'pago' %}{{ ui.estado('Pago', 'danger') }}
+              {% elif c.origen == 'ingreso' %}{{ ui.estado('Ingreso', 'ok') }}
+              {% elif c.origen == 'movimiento' %}{{ ui.estado('Entre cuentas', 'info') }}
+              {% else %}{{ ui.estado('Libro', 'neutro') }}{% endif %}
+            </td>
+            <td class="conc-comp ancho" title="{{ c.comprobante }}{% if c.detalle %} — {{ c.detalle }}{% endif %}">
+              <span class="conc-comp-num neutro">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.comprobante }}</a>{% else %}{{ c.comprobante }}{% endif %}</span>
+              <div class="conc-comp-det">{{ c.detalle or '' }}</div>
+            </td>
+            <td class="td-right importe-danger">{% if c.debito %}{{ c.debito | miles }}{% endif %}</td>
+            <td class="td-right importe-ok">{% if c.credito %}{{ c.credito | miles }}{% endif %}</td>
+            <td class="td-muted">{{ c.instrumento_txt }}</td>
+            <td class="td-mono">{{ c.cuit or '' }}</td>
+            <td>{% if c.sugerido_para %}<span class="conc-regla" style="--c:{{ _REGLA_COLOR.get(c.sugerido_para[1], '#6b7a99') }};">{{ reglas_sug[c.sugerido_para[1]][0] | upper }}</span>{% endif %}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="9" class="no-data">{{ 'No queda nada del libro sin conciliar en estas fechas.' if abierta else 'La conciliación está cerrada.' }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ paginador_conc('sis') }}
+  </div>
+
+  {% if abierta %}
+  <div class="card resumen">
+    {{ ui.card_head('El libro contra el banco', nota='Informativo: el libro de AEDA no tiene saldo de apertura, así que hasta cargar un ajuste no va a coincidir. No impide cerrar.') }}
+    <div class="card-body">
+      <div class="resumen-fila"><span>Saldo del libro al {{ conc.fecha_hasta.strftime('%d/%m/%Y') }}</span><strong class="mono">$ {{ tot.libro | miles }}</strong></div>
+      <div class="resumen-fila"><span>Menos créditos del libro que el banco no acreditó</span><strong class="mono">$ {{ tot.libro_pend_cred | miles }}</strong></div>
+      <div class="resumen-fila"><span>Más débitos del libro que el banco no debitó</span><strong class="mono">$ {{ tot.libro_pend_deb | miles }}</strong></div>
+      <div class="resumen-fila resumen-total"><span>Libro ajustado</span><strong class="mono">$ {{ tot.libro_ajustado | miles }}</strong></div>
+      <div class="resumen-fila"><span>Saldo según el banco</span><strong class="mono">{{ ('$ ' ~ (tot.banco | miles)) if tot.banco is not none else '—' }}</strong></div>
+    </div>
+  </div>
+  {% endif %}
+
+</div>{# /tab-comprobantes #}
+
+{% if conc.observaciones %}{{ ui.aviso(conc.observaciones, 'info') }}{% endif %}
 
 {% if abierta %}
-{# ── El libro ── #}
-<div class="card">
-  {% call ui.card_head('Libro: lo que falta conciliar', nota='Cheques, transferencias y depósitos de la cuenta hasta el ' ~ conc.fecha_hasta.strftime('%d/%m/%Y') ~ ', desde el ' ~ (corte.strftime('%d/%m/%Y') if corte else conc.fecha_desde.strftime('%d/%m/%Y')) ~ ': lo anterior se da por conciliado.') %}
-    {% if anteriores %}{{ ui.boton('Sin los anteriores al inicio', 'ghost', chico=True, href=url_for('conc.detalle', id_conc=conc.id)) }}
-    {% else %}{{ ui.boton('Incluir ' ~ dias_anteriores ~ ' días anteriores', 'ghost', chico=True, href=url_for('conc.detalle', id_conc=conc.id, anteriores=1)) }}{% endif %}
-  {% endcall %}
-  {% call ui.barra_filtros('Buscar por comprobante, beneficiario, CUIT, cheque…', tam_pagina=50) %}
-    {% call ui.filtro('Movimiento') %}<select class="filtro" id="fl-signo">
-      <option value="">Todos</option><option value="C">Créditos</option><option value="D">Débitos</option>
-    </select>{% endcall %}
-    {% call ui.filtro('Origen') %}<select class="filtro" id="fl-origen">
-      <option value="">Todos</option><option value="pago">Pagos</option><option value="ingreso">Órdenes de ingreso</option>
-      <option value="movimiento">Entre cuentas</option>
-    </select>{% endcall %}
-    <label class="filtro-check"><input type="checkbox" class="filtro" id="fl-sug"> Solo con sugerencia</label>
-  {% endcall %}
-  <div class="data-table-wrap">
-    <table class="data-table" id="tbl-libro" data-exportar="Conciliación {{ conc.periodo | periodo }} - libro pendiente">
-      <thead><tr>
-        <th class="col-acciones" data-no-sort>Elegir</th>
-        <th data-orden="asc">Fecha</th><th>Comprobante</th><th>Instrumento</th><th>Detalle</th><th>CUIT</th>
-        <th class="th-right">Crédito</th><th class="th-right">Débito</th><th>Sugerido</th>
-      </tr></thead>
-      <tbody>
-        {% for c in libro %}
-        <tr data-signo="{{ c.tipo }}" data-origen="{{ c.origen }}" data-sug="{{ 1 if c.sugerido_para else 0 }}">
-          <td><div class="acciones">
-            <input type="checkbox" class="chk-lib" name="dc" value="{{ c.id_dc }}" form="form-sel" data-neto="{{ c.neto }}"
-                   aria-label="Elegir {{ c.comprobante }}" onchange="recalcular()">
-          </div></td>
-          <td data-valor="{{ c.fecha.isoformat() }}">{{ c.fecha.strftime('%d/%m/%Y') }}
-            {% if c.anterior %}<div><span class="chip chip-alerta" title="Anterior al inicio de la conciliación">anterior</span></div>{% endif %}</td>
-          <td class="td-mono">{{ comprobante(c) }}</td>
-          <td class="td-muted">{{ c.instrumento_txt }}</td>
-          <td class="td-wrap">{{ c.detalle or '' }}</td>
-          <td class="td-mono">{{ c.cuit or '' }}</td>
-          <td class="td-right importe-ok td-fuerte" data-num="{{ c.credito or 0 }}">{{ (c.credito or 0) | miles if c.credito else '' }}</td>
-          <td class="td-right importe-danger td-fuerte" data-num="{{ c.debito or 0 }}">{{ (c.debito or 0) | miles if c.debito else '' }}</td>
-          <td class="chico">{% if c.sugerido_para %}{{ reglas_sug[c.sugerido_para[1]][0] }}{% endif %}</td>
-        </tr>
-        {% else %}
-        <tr class="no-data-row"><td colspan="9" class="no-data">No queda nada del libro sin conciliar en estas fechas.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {{ ui.paginacion() }}
-</div>
-
 <form method="post" id="form-sel" action="{{ url_for('conc.vincular', id_conc=conc.id) }}" data-proceso="Guardando…">
   <input type="hidden" name="anteriores" value="{{ 1 if anteriores else '' }}">
   <input type="hidden" name="observaciones" id="sel-obs">
 </form>
+<form method="post" id="form-exc" action="{{ url_for('conc.excepcion', id_conc=conc.id) }}" data-proceso="Guardando…">
+  <input type="hidden" name="ext" id="exc-ext"><input type="hidden" name="observaciones" id="exc-obs-h">
+  <input type="hidden" name="anteriores" value="{{ 1 if anteriores else '' }}">
+</form>
 
-<div class="barra-accion" id="barra-sel">
-  <div class="barra-accion-datos">
-    <div><div class="res-card-lbl">Extracto elegido</div><div class="res-card-val mono"><span id="s-ext-n">0</span> · <span id="s-ext">$ 0,00</span></div></div>
-    <div><div class="res-card-lbl">Libro elegido</div><div class="res-card-val mono"><span id="s-lib-n">0</span> · <span id="s-lib">$ 0,00</span></div></div>
-    <div><div class="res-card-lbl">Diferencia</div><div class="res-card-val mono" id="s-dif">$ 0,00</div></div>
-  </div>
-  <div class="resumen-botones">
-    {{ ui.boton('Limpiar', 'ghost', onclick='limpiar()', id='btn-limpiar') }}
-    {{ ui.boton('Excepción', 'secondary', icono_='alerta', onclick="abrirModal('modal-excepcion')", id='btn-excepcion') }}
-    {{ ui.boton('Vincular', 'primary', icono_='aplicaciones', onclick='pedirVincular()', id='btn-vincular') }}
-  </div>
+{# ── Barra flotante con lo tildado de los dos lados ── #}
+<div id="barra-sel" class="barra-seleccion oculto">
+  <span id="sel-ext"></span>
+  <span class="tenue">↔</span>
+  <span id="sel-comp"></span>
+  <span id="sel-dif" class="sel-dif"></span>
+  <span id="sel-falta" class="sel-falta oculto"></span>
+  <button type="button" id="sel-volver" class="enlace oculto" onclick="volverAlOrigen()"></button>
+  <button type="button" id="btn-excepcion-sel" class="btn btn-secondary btn-sm oculto" onclick="pedirExcepcion(null)">{{ ui.icono('alerta') }}Excepción</button>
+  <button type="button" id="btn-vincular-sel" class="btn btn-primary btn-sm" onclick="pedirVincular()">{{ ui.icono('aplicaciones') }}Vincular</button>
+  <button type="button" class="enlace" onclick="limpiarSeleccion()">Limpiar</button>
 </div>
 {% endif %}
-
-{% if abierta %}
-<div class="card resumen">
-  {{ ui.card_head('El libro contra el banco', nota='Informativo: el libro de AEDA no tiene saldo de apertura, así que hasta cargar un ajuste no va a coincidir. No impide cerrar.') }}
-  <div class="card-body">
-    <div class="resumen-fila"><span>Saldo del libro al {{ conc.fecha_hasta.strftime('%d/%m/%Y') }}</span><strong class="mono">$ {{ tot.libro | miles }}</strong></div>
-    <div class="resumen-fila"><span>Menos créditos del libro que el banco no acreditó</span><strong class="mono">$ {{ tot.libro_pend_cred | miles }}</strong></div>
-    <div class="resumen-fila"><span>Más débitos del libro que el banco no debitó</span><strong class="mono">$ {{ tot.libro_pend_deb | miles }}</strong></div>
-    <div class="resumen-fila resumen-total"><span>Libro ajustado</span><strong class="mono">$ {{ tot.libro_ajustado | miles }}</strong></div>
-    <div class="resumen-fila"><span>Saldo según el banco</span><strong class="mono">{{ ('$ ' ~ (tot.banco | miles)) if tot.banco is not none else '—' }}</strong></div>
-  </div>
-</div>
-{% endif %}
-
-{% if conc.observaciones %}{{ ui.aviso(conc.observaciones, 'info') }}{% endif %}
 
 {# ── Diálogos ── #}
 {% if abierta %}
@@ -255,7 +431,7 @@
 <div class="modal" id="modal-excepcion">
   <div class="modal-caja">
     <div class="modal-titulo">Marcar como excepción</div>
-    <div class="modal-texto">Para un renglón del extracto que se da por explicado sin contraparte en el libro (lo que no corresponde registrar, un error del banco que después revierte). Lo tildado en el libro no se toca.</div>
+    <div class="modal-texto">Para un renglón del extracto que se da por explicado sin contraparte en el libro (lo que no corresponde registrar, un error del banco que después revierte). Queda anotado con tu usuario.</div>
     <div class="campo separado">
       <label for="exc-obs">Motivo <span class="req">*</span></label>
       <textarea id="exc-obs" rows="3" maxlength="300"></textarea>
@@ -270,11 +446,11 @@
 <div class="modal" id="modal-sugeridos">
   <div class="modal-caja ancha">
     <div class="modal-titulo">Conciliar las {{ n_sugeridos }} sugerencias</div>
-    <div class="modal-texto">Cada una es un renglón del extracto contra uno del libro, por la regla que se muestra. Destildá las que no quieras conciliar. Las de «solo el importe» son las más débiles: miralas.</div>
+    <div class="modal-texto">Cada una es un renglón del extracto contra uno del libro, por la regla que se muestra. Destildá las que no quieras conciliar. Las de «solo el importe» son las más débiles: miralas. Cada una se puede deshacer después desde su fila.</div>
     <form method="post" action="{{ url_for('conc.aceptar_sugeridos', id_conc=conc.id) }}" data-proceso="Conciliando…">
       <input type="hidden" name="anteriores" value="{{ 1 if anteriores else '' }}">
       <div class="modal-cuerpo alto">
-        <table class="data-table compacta">
+        <table class="data-table compacta" data-sin-orden>
           <thead><tr><th data-no-sort></th><th>Extracto</th><th>Libro</th><th class="th-right">Importe</th><th>Por</th></tr></thead>
           <tbody>
             {% for m in extracto if m.sugerido %}{% set c, regla = m.sugerido %}
@@ -282,7 +458,7 @@
               <td><input type="checkbox" name="par" value="{{ m.id }}:{{ c.id_dc }}" {{ 'checked' if regla != 'importe' }}></td>
               <td class="td-wrap chico">{{ m.fecham.strftime('%d/%m') }} · {{ m.concepto }}</td>
               <td class="td-wrap chico">{{ c.fecha.strftime('%d/%m') }} · {{ c.comprobante }} · {{ c.detalle }}</td>
-              <td class="td-right mono">{{ m.importe | miles }}</td>
+              <td class="td-right">{{ m.importe | miles }}</td>
               <td class="chico">{{ reglas_sug[regla][0] }}</td>
             </tr>
             {% endfor %}
@@ -299,22 +475,22 @@
 
 <div class="modal" id="modal-generar">
   <div class="modal-caja ancha">
-    <div class="modal-titulo">Generar comprobantes</div>
+    <div class="modal-titulo">Comprobantes a generar</div>
     <div class="modal-texto">Para los conceptos clasificados que generan comprobante: una orden de pago por concepto (aprobada y pagada desde esta cuenta), una orden de ingreso o un movimiento entre cuentas, con la fecha del banco. Cada uno queda conciliado con sus renglones del extracto.</div>
     <form method="post" action="{{ url_for('conc.generar', id_conc=conc.id) }}" data-proceso="Generando los comprobantes…">
       <input type="hidden" name="anteriores" value="{{ 1 if anteriores else '' }}">
       <div class="modal-cuerpo alto">
-        <table class="data-table compacta">
+        <table class="data-table compacta" data-sin-orden>
           <thead><tr><th data-no-sort></th><th>Fecha</th><th>Qué se genera</th><th>Concepto del banco</th><th class="th-right">Renglones</th><th class="th-right">Total</th></tr></thead>
           <tbody>
             {% for g in grupos %}
             <tr>
-              <td><input type="checkbox" name="clave" value="{{ g.clave }}" {{ 'checked' if not g.aviso }}></td>
+              <td><input type="checkbox" class="chk-gen" name="clave" value="{{ g.clave }}" {{ 'checked' if not g.aviso }}></td>
               <td>{{ g.fecha.strftime('%d/%m/%Y') }}</td>
               <td class="td-wrap">{{ g.que }}{% if g.aviso %}<span class="td-motivo">{{ g.aviso }}</span>{% endif %}</td>
               <td class="td-wrap chico">{{ g.nombre }}</td>
               <td class="td-right">{{ g.filas | length }}</td>
-              <td class="td-right mono">{{ g.total | miles }}</td>
+              <td class="td-right">{{ g.total | miles }}</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -330,7 +506,7 @@
 
 <div class="modal" id="modal-cerrar">
   <div class="modal-caja">
-    <div class="modal-titulo">Cerrar la conciliación</div>
+    <div class="modal-titulo">Cerrar el período</div>
     {% if motivos_cierre %}
       {{ ui.aviso('Todavía no se puede cerrar: ' ~ (motivos_cierre | join('; ')) ~ '.', 'warning') }}
     {% else %}
@@ -417,76 +593,342 @@
 var URL_VINCULAR = "{{ url_for('conc.vincular', id_conc=conc.id) }}";
 var URL_EXCEPCION = "{{ url_for('conc.excepcion', id_conc=conc.id) }}";
 
-function sumar(sel) {
+function _el(id) { return document.getElementById(id); }
+function _val(id) { var e = _el(id); return e ? e.value : ''; }
+
+/* ── Solapas ─────────────────────────────────────────────────────────── */
+function mostrarTab(nombre, btn) {
+  document.querySelectorAll('.conc-panel').forEach(function (p) { p.classList.remove('active'); });
+  _el('tab-' + nombre).classList.add('active');
+  document.querySelectorAll('.conc-solapas .tab-btn').forEach(function (b) { b.classList.remove('active'); });
+  btn.classList.add('active');
+}
+function tabActiva() {
+  var p = document.querySelector('.conc-panel.active');
+  return p ? p.id.replace('tab-', '') : 'extracto';
+}
+function irATab(nombre) {
+  if (tabActiva() === nombre) return;
+  var b = document.querySelectorAll('.conc-solapas .tab-btn')[nombre === 'comprobantes' ? 1 : 0];
+  if (b) mostrarTab(nombre, b);
+}
+
+/* ── Selección: extracto ↔ libro ─────────────────────────────────────── */
+function _sumar(sel) {
   var n = 0, t = 0;
   document.querySelectorAll(sel + ':checked').forEach(function (c) { n++; t += parseFloat(c.dataset.neto) || 0; });
   return { n: n, t: Math.round(t * 100) / 100 };
 }
-function recalcular() {
-  var e = sumar('.chk-ext'), l = sumar('.chk-lib'), d = Math.round((e.t - l.t) * 100) / 100;
-  var el = function (id) { return document.getElementById(id); };
-  if (!el('s-ext')) return;
-  el('s-ext-n').textContent = e.n; el('s-ext').textContent = pesos(e.t);
-  el('s-lib-n').textContent = l.n; el('s-lib').textContent = pesos(l.t);
-  el('s-dif').textContent = pesos(d);
-  el('s-dif').className = 'res-card-val mono ' + (e.n && l.n ? (Math.abs(d) < 0.005 ? 'ok' : 'importe-danger') : '');
-  el('btn-vincular').disabled = !(e.n && l.n);
-  el('btn-excepcion').disabled = !(e.n && !l.n);
-  el('btn-limpiar').disabled = !(e.n || l.n);
-  return { e: e, l: l, d: d };
+function leerSeleccion() {
+  var e = _sumar('.chk-ext'), l = _sumar('.chk-lib');
+  return { e: e, l: l, d: Math.round((e.t - l.t) * 100) / 100 };
 }
-function limpiar() {
+
+function actualizarSeleccion() {
+  var s = leerSeleccion(), bar = _el('barra-sel');
+  filtrarCandidatos(s);
+  if (!bar) return s;
+  if (!s.e.n && !s.l.n) { bar.classList.add('oculto'); return s; }
+  bar.classList.remove('oculto');
+  _el('sel-ext').innerHTML = '<strong>' + s.e.n + '</strong> del extracto <span class="mono">' + pesos(s.e.t) + '</span>';
+  _el('sel-comp').innerHTML = '<strong>' + s.l.n + '</strong> del sistema <span class="mono">' + pesos(s.l.t) + '</span>';
+  var dif = _el('sel-dif'), ok = Math.abs(s.d) < 0.005;
+  dif.innerHTML = 'Diferencia <span class="mono">' + pesos(s.d) + '</span>';
+  dif.classList.toggle('cierra', ok);
+  dif.classList.toggle('difiere', !ok);
+  var listo = s.e.n && s.l.n;
+  var btn = _el('btn-vincular-sel');
+  btn.disabled = !listo;
+  btn.title = listo ? '' : 'Elegí renglones de los dos lados';
+  var falta = _el('sel-falta');
+  falta.textContent = listo ? '' : (s.e.n ? 'Falta elegir del sistema' : 'Falta elegir del extracto');
+  falta.classList.toggle('oculto', !!listo);
+  // Solo el extracto tildado: se puede marcar como excepción.
+  _el('btn-excepcion-sel').classList.toggle('oculto', !(s.e.n && !s.l.n));
+  return s;
+}
+
+function limpiarSeleccion() {
   document.querySelectorAll('.chk-ext:checked, .chk-lib:checked').forEach(function (c) { c.checked = false; });
-  recalcular();
+  actualizarSeleccion();
 }
+
 function enviarSel(url, obs) {
-  var f = document.getElementById('form-sel');
-  f.action = url; document.getElementById('sel-obs').value = obs || '';
+  var f = _el('form-sel');
+  f.action = url; _el('sel-obs').value = obs || '';
   f.requestSubmit ? f.requestSubmit() : f.submit();
 }
 function pedirVincular() {
-  var r = recalcular();
-  if (Math.abs(r.d) < 0.005) { enviarSel(URL_VINCULAR, ''); return; }
-  document.getElementById('vinc-texto').textContent = 'El extracto elegido suma ' + pesos(r.e.t) + ' y el libro ' + pesos(r.l.t)
-    + ': hay ' + pesos(r.d) + ' de diferencia. Se puede vincular igual, diciendo por qué.';
+  var s = leerSeleccion();
+  if (!s.e.n || !s.l.n) return;
+  if (Math.abs(s.d) < 0.005) { enviarSel(URL_VINCULAR, ''); return; }
+  _el('vinc-texto').textContent = 'El extracto elegido suma ' + pesos(s.e.t) + ' y el sistema ' + pesos(s.l.t)
+    + ': hay ' + pesos(s.d) + ' de diferencia. Se puede vincular igual, diciendo por qué.';
   abrirModal('modal-vincular');
 }
 function vincularConObs() {
-  var o = document.getElementById('vinc-obs').value.trim();
-  if (!o) { document.getElementById('vinc-obs').focus(); return; }
+  var o = _el('vinc-obs').value.trim();
+  if (!o) { _el('vinc-obs').focus(); return; }
   cerrarModal('modal-vincular'); enviarSel(URL_VINCULAR, o);
 }
+
+/* Excepción: de una fila (su botón) o de lo tildado del extracto (la barra). */
+var _excId = null;
+function pedirExcepcion(id) { _excId = id; abrirModal('modal-excepcion'); _el('exc-obs').focus(); }
 function marcarExcepcion() {
-  var o = document.getElementById('exc-obs').value.trim();
-  if (!o) { document.getElementById('exc-obs').focus(); return; }
-  cerrarModal('modal-excepcion'); enviarSel(URL_EXCEPCION, o);
+  var o = _el('exc-obs').value.trim();
+  if (!o) { _el('exc-obs').focus(); return; }
+  cerrarModal('modal-excepcion');
+  if (_excId) {
+    _el('exc-ext').value = _excId; _el('exc-obs-h').value = o;
+    var f = _el('form-exc'); f.requestSubmit ? f.requestSubmit() : f.submit();
+  } else {
+    enviarSel(URL_EXCEPCION, o);
+  }
 }
 function desvincular(b) {
   if (!confirm('¿Deshacer este vínculo? Los dos lados vuelven a pendientes.')) return;
-  document.getElementById('desv-grupo').value = b.dataset.grupo; document.getElementById('form-desvincular').submit();
+  _el('desv-grupo').value = b.dataset.grupo; _el('form-desvincular').submit();
 }
 function quitarExcepcion(b) {
-  document.getElementById('exc-item').value = b.dataset.item; document.getElementById('form-quitar-exc').submit();
+  if (!confirm('¿Quitar la excepción? El renglón vuelve a pendiente.')) return;
+  _el('exc-item').value = b.dataset.item; _el('form-quitar-exc').submit();
 }
 function aceptarSugerido(b) {
-  document.getElementById('sug-par').value = b.dataset.par; document.getElementById('form-sugerido').submit();
+  b.disabled = true;
+  _el('sug-par').value = b.dataset.par; _el('form-sugerido').submit();
 }
-document.addEventListener('DOMContentLoaded', function () {
-  var fe = document.getElementById('fe-estado'), fs = document.getElementById('fe-signo');
-  gestion_admTable('tbl-ext', { pageSize: 50, filtroExtra: function (tr) {
-    if (fe.value === 'pend' && tr.dataset.pend !== '1') return false;
-    if (fe.value && fe.value !== 'pend' && tr.dataset.estado !== fe.value) return false;
-    if (fs.value && tr.dataset.signo !== fs.value) return false;
-    return true;
-  }});
-  var ls = document.getElementById('fl-signo'), lo = document.getElementById('fl-origen'), lg = document.getElementById('fl-sug');
-  if (ls) gestion_admTable('tbl-libro', { pageSize: 50, filtroExtra: function (tr) {
-    if (ls.value && tr.dataset.signo !== ls.value) return false;
-    if (lo.value && tr.dataset.origen !== lo.value) return false;
-    if (lg.checked && tr.dataset.sug !== '1') return false;
-    return true;
-  }});
-  recalcular();
-});
+
+/* ── Candidatos ───────────────────────────────────────────────────────
+   Al tildar de un lado, el otro se recorta a lo que cierra por importe
+   (mismo signo; si ninguno coincide al centavo, todos los del mismo signo,
+   por si hay que combinar varios). Con las dos puntas tildadas no se filtra
+   nada. Los candidatos están en la otra solapa: se lleva a la persona hasta
+   ahí, con un respiro para que una tanda de clics cuente como una. */
+var _candNeto = null, _candLado = null, _saltoTimer = null, _saltoDesde = null;
+
+function filtrarCandidatos(s) {
+  if (s.e.n && !s.l.n)      { _candLado = 'sistema';  _candNeto = s.e.t; }
+  else if (s.l.n && !s.e.n) { _candLado = 'extracto'; _candNeto = s.l.t; }
+  else                      { _candLado = null;       _candNeto = null; }
+  aplicarFiltrosSistema();
+  aplicarFiltros();
+  _mostrarCandidatos();
+}
+function _mostrarCandidatos() {
+  clearTimeout(_saltoTimer);
+  if (!_candLado) { _mostrarVolver(null); return; }
+  var destino = (_candLado === 'sistema') ? 'comprobantes' : 'extracto';
+  if (tabActiva() === destino) { _mostrarVolver(null); return; }
+  var origen = tabActiva();
+  _saltoTimer = setTimeout(function () {
+    if (!_candLado) return;
+    _saltoDesde = origen;
+    irATab(destino);
+    _mostrarVolver(origen);
+  }, 400);
+}
+function _mostrarVolver(origen) {
+  var el = _el('sel-volver');
+  if (!el) return;
+  if (!origen) { el.classList.add('oculto'); return; }
+  el.classList.remove('oculto');
+  el.textContent = (origen === 'extracto') ? '← Volver al extracto' : '← Volver al sistema';
+}
+function volverAlOrigen() { if (_saltoDesde) irATab(_saltoDesde); _mostrarVolver(null); }
+
+function _mismoSigno(a, b) { var x = parseFloat(a), y = parseFloat(b); return (x > 0 && y > 0) || (x < 0 && y < 0); }
+function _mismoImporte(a, b) { return Math.round(parseFloat(a) * 100) === Math.round(parseFloat(b) * 100); }
+function _contarCandidatos(filas, buscar) {
+  var c = { exactos: 0, mismoSigno: 0 };
+  if (!buscar) return c;
+  filas.forEach(function (tr) {
+    var n = tr.dataset.neto;
+    if (!_mismoSigno(n, _candNeto)) return;
+    c.mismoSigno++;
+    if (_mismoImporte(n, _candNeto)) c.exactos++;
+  });
+  return c;
+}
+function _esCandidato(tr, buscar, c, tildada) {
+  if (!buscar || tildada) return true;
+  var n = tr.dataset.neto;
+  if (!_mismoSigno(n, _candNeto)) return false;
+  return c.exactos === 0 || _mismoImporte(n, _candNeto);
+}
+function _avisoCandidatos(id, buscar, c, total) {
+  var el = _el(id);
+  if (!el) return;
+  if (!buscar) { el.classList.add('oculto'); _badgeTab(id, null); return; }
+  var sale = parseFloat(_candNeto) < 0;
+  el.classList.remove('oculto');
+  el.classList.toggle('alert-info', !!c.mismoSigno);
+  el.classList.toggle('alert-warning', !c.mismoSigno);
+  if (c.exactos) {
+    el.textContent = 'Mostrando ' + c.exactos + ' de ' + total + ' que cierran por importe con lo tildado.';
+  } else if (c.mismoSigno) {
+    el.textContent = 'Ninguno coincide por importe. Se muestra' + (c.mismoSigno === 1 ? ' el único' : 'n los ' + c.mismoSigno)
+      + ' de ' + (sale ? 'salida' : 'entrada') + ' pendiente' + (c.mismoSigno === 1 ? '.' : 's, por si hay que combinar varios.');
+  } else {
+    el.textContent = 'No hay nada de ' + (sale ? 'salida' : 'entrada') + ' pendiente para conciliar contra esto.';
+  }
+  _badgeTab(id, c.exactos || c.mismoSigno);
+}
+function _badgeTab(idAviso, coinciden) {
+  var b = document.querySelectorAll('.conc-solapas .tab-btn .conteo')[idAviso === 'aviso-cand-sistema' ? 1 : 0];
+  if (!b) return;
+  if (!b.dataset.original) b.dataset.original = b.textContent;
+  b.textContent = coinciden ? coinciden + ' ↔' : b.dataset.original;
+  b.classList.toggle('coinciden', !!coinciden);
+}
+
+/* ── Filtros ─────────────────────────────────────────────────────────── */
+var _estado = '';
+function filtrarEstado(btn) {
+  document.querySelectorAll('.tarjeta-estado').forEach(function (b) { b.classList.remove('activa'); });
+  btn.classList.add('activa');
+  _estado = btn.dataset.estado;
+  aplicarFiltros();
+}
+
+function _pasaBarra(tr, k) {
+  var f = tr.dataset.fecha, desde = _val(k + '-desde'), hasta = _val(k + '-hasta');
+  var texto = _val(k + '-texto').trim().toLowerCase(), importe = _val(k + '-importe').trim();
+  if (desde && f < desde) return false;
+  if (hasta && f > hasta) return false;
+  if (texto && texto.split(/\s+/).some(function (p) { return tr.dataset.texto.indexOf(p) === -1; })) return false;
+  if (importe && Math.round(parseFloat(tr.dataset.importe) * 100) !== Math.round(parseFloat(importe) * 100)) return false;
+  return true;
+}
+function _contador(id, visibles, total, neto) {
+  var el = _el(id);
+  if (el) el.textContent = visibles === total ? total + ' renglones' : visibles + ' de ' + total + ' · neto ' + pesos(neto);
+}
+
+function aplicarFiltros() {
+  var filas = document.querySelectorAll('#tab-extracto tbody tr[data-fecha]');
+  var buscar = (_candLado === 'extracto'), cand = _contarCandidatos(filas, buscar);
+  var visibles = 0, neto = 0;
+  filas.forEach(function (tr) {
+    var ch = tr.querySelector('.chk-ext');
+    var ok = _esCandidato(tr, buscar, cand, ch && ch.checked) && _pasaBarra(tr, 'f');
+    if (ok && _estado === 'pend') ok = tr.dataset.pend === '1';
+    else if (ok && _estado) ok = tr.dataset.estado === _estado;
+    tr.dataset.match = ok ? '1' : '0';
+    if (ok) { visibles++; neto += parseFloat(tr.dataset.neto) || 0; }
+  });
+  _contador('f-resultado', visibles, filas.length, neto);
+  _avisoCandidatos('aviso-cand-extracto', buscar, cand, filas.length);
+  _PAN.ext.pagina = 1; _paginar('ext');
+}
+
+function aplicarFiltrosSistema() {
+  var filas = document.querySelectorAll('#tab-comprobantes tbody tr[data-dc]');
+  var buscar = (_candLado === 'sistema'), cand = _contarCandidatos(filas, buscar);
+  var origen = _val('g-origen'), visibles = 0, neto = 0;
+  filas.forEach(function (tr) {
+    var ch = tr.querySelector('.chk-lib');
+    var ok = _esCandidato(tr, buscar, cand, ch && ch.checked) && _pasaBarra(tr, 'g');
+    if (ok && origen) ok = tr.dataset.origen === origen;
+    tr.dataset.match = ok ? '1' : '0';
+    if (ok) { visibles++; neto += parseFloat(tr.dataset.neto) || 0; }
+  });
+  _contador('g-resultado', visibles, filas.length, neto);
+  _avisoCandidatos('aviso-cand-sistema', buscar, cand, filas.length);
+  _PAN.sis.pagina = 1; _paginar('sis');
+}
+
+function limpiarFiltros(k) {
+  ['desde', 'hasta', 'texto', 'importe', 'origen'].forEach(function (c) { var e = _el(k + '-' + c); if (e) e.value = ''; });
+  if (k === 'g') { aplicarFiltrosSistema(); return; }
+  var todos = document.querySelector('.tarjeta-estado[data-estado=""]');
+  if (todos) filtrarEstado(todos); else { _estado = ''; aplicarFiltros(); }
+}
+
+/* ── Paginación y orden ──────────────────────────────────────────────── */
+var _PAN = {
+  ext: { pane: '#tab-extracto',     filas: 'tr[data-fecha]', pager: 'pg-ext', pagina: 1, porPagina: 50, paginas: 1 },
+  sis: { pane: '#tab-comprobantes', filas: 'tr[data-dc]',    pager: 'pg-sis', pagina: 1, porPagina: 50, paginas: 1 }
+};
+function _filasDe(k) { return document.querySelectorAll(_PAN[k].pane + ' tbody ' + _PAN[k].filas); }
+
+function _paginar(k) {
+  var p = _PAN[k], filas = _filasDe(k), vis = [];
+  filas.forEach(function (tr) { if (tr.dataset.match !== '0') vis.push(tr); });
+  p.paginas = Math.max(1, Math.ceil(vis.length / p.porPagina));
+  p.pagina = Math.min(Math.max(1, p.pagina), p.paginas);
+  var ini = (p.pagina - 1) * p.porPagina;
+  filas.forEach(function (tr) { tr.classList.add('pg-fuera'); });
+  vis.slice(ini, ini + p.porPagina).forEach(function (tr) { tr.classList.remove('pg-fuera'); });
+  var pager = _el(p.pager);
+  if (!pager) return;
+  pager.classList.toggle('oculto', vis.length <= 25 && p.porPagina >= vis.length);
+  _el(p.pager + '-info').textContent = vis.length
+    ? (ini + 1) + '–' + Math.min(ini + p.porPagina, vis.length) + ' de ' + vis.length + '  ·  página ' + p.pagina + ' de ' + p.paginas
+    : 'sin resultados';
+  _el(p.pager + '-first').disabled = _el(p.pager + '-prev').disabled = (p.pagina === 1);
+  _el(p.pager + '-next').disabled = _el(p.pager + '-last').disabled = (p.pagina === p.paginas);
+}
+function irPagina(k, n) { _PAN[k].pagina = n; _paginar(k); }
+function _setTam(k, v) { _PAN[k].porPagina = parseInt(v, 10) || 50; irPagina(k, 1); }
+
+function _valorOrden(fila, i, tipo) {
+  if (tipo === 'fecha') return fila.dataset.fecha || '';
+  var txt = (fila.cells[i] ? fila.cells[i].innerText : '').trim();
+  if (tipo === 'numero') {
+    var n = parseFloat(txt.replace(/[^\d,\-]/g, '').replace(',', '.'));
+    return isNaN(n) ? 0 : n;
+  }
+  return txt.toLowerCase();
+}
+function ordenarPor(k, th) {
+  var p = _PAN[k], tabla = th.closest('table'), tbody = tabla.tBodies[0];
+  var tipo = th.dataset.tipoOrden || 'texto', idx = Array.prototype.indexOf.call(th.parentNode.children, th);
+  var desc = (p.ordCol === idx) ? !p.ordDesc : false;
+  p.ordCol = idx; p.ordDesc = desc;
+  var filas = Array.prototype.slice.call(tbody.querySelectorAll(p.filas));
+  filas.sort(function (a, b) {
+    var va = _valorOrden(a, idx, tipo), vb = _valorOrden(b, idx, tipo);
+    return va < vb ? (desc ? 1 : -1) : va > vb ? (desc ? -1 : 1) : 0;
+  });
+  filas.forEach(function (f) { tbody.appendChild(f); });
+  tabla.querySelectorAll('th.th-ord').forEach(function (x) { x.classList.remove('sort-asc', 'sort-desc'); });
+  th.classList.add(desc ? 'sort-desc' : 'sort-asc');
+  p.pagina = 1; _paginar(k);
+}
+
+/* ── Exportar a Excel lo filtrado del panel (todas las páginas) ─────── */
+function exportarPanel(k, boton) {
+  var tabla = document.querySelector(_PAN[k].pane + ' table.data-table');
+  var ths = Array.from(tabla.querySelectorAll('thead th')), cols = [];
+  ths.forEach(function (th, i) {
+    if (th.classList.contains('col-acciones')) return;
+    cols.push({ i: i, titulo: th.textContent.trim(), tipo: th.classList.contains('th-right') ? 'n' : (i === 1 ? '' : 't') });
+  });
+  var filas = Array.from(_filasDe(k)).filter(function (tr) { return tr.dataset.match !== '0'; }).map(function (tr) {
+    return cols.map(function (c) {
+      var td = tr.cells[c.i];
+      if (!td) return '';
+      var v = td.innerText.replace(/\s+/g, ' ').trim();
+      return v === '—' ? '' : v;
+    });
+  });
+  boton.disabled = true;
+  fetch(URL_EXPORTAR_EXCEL, {
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nombre: boton.dataset.nombre, columnas: cols.map(function (c) { return { titulo: c.titulo, tipo: c.tipo }; }), filas: filas })
+  }).then(function (r) {
+    if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+    return r.blob();
+  }).then(function (b) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = boton.dataset.nombre + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }).catch(function (e) { alert('No se pudo exportar a Excel: ' + e.message); })
+    .finally(function () { boton.disabled = false; });
+}
+
+document.addEventListener('DOMContentLoaded', function () { actualizarSeleccion(); });
 </script>
 {% endblock %}
