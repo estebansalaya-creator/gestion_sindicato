@@ -29,6 +29,7 @@ Sindical o con la presentación del LSD; lo cobrado, en Emisión de Recibos.
 
 from __future__ import annotations
 
+import calendar
 import datetime
 import logging
 import re
@@ -217,6 +218,8 @@ def estado_cuenta_de(cur, cuit: str, desde: str | None = None, hasta: str | None
         acum += x["saldo"]
         x["acumulado"] = acum
 
+    movs, mov_anterior = movimientos_de(liqs, cobros, desde, hasta)
+
     def en_rango(p):
         return bool(p) and (not desde or p >= desde) and (not hasta or p <= hasta)
     if desde or hasta:
@@ -229,7 +232,61 @@ def estado_cuenta_de(cur, cuit: str, desde: str | None = None, hasta: str | None
         "saldo_total": sum((x["saldo"] for x in periodos), Decimal("0")) - sin_aplicar,
         "vencido": sum((x["saldo"] for x in periodos if x["mora"] is not None), Decimal("0")),
         "periodos_deuda": sum(1 for x in periodos if x["saldo"] > Decimal("0.01")),
+        "movimientos": movs, "mov_anterior": mov_anterior, "actas": actas, "hoy": hoy,
+        "mov_debe": sum((m["debe"] for m in movs), Decimal("0")),
+        "mov_haber": sum((m["haber"] for m in movs), Decimal("0")),
     }
+
+
+def fecha_liquidacion(l: dict) -> datetime.date:
+    """La fecha con que la cuota va al Debe: su vencimiento (el del F.931); sin
+    él, el último día del mes siguiente al período."""
+    if l.get("vencimiento"):
+        return l["vencimiento"]
+    a, m = int(str(l["periodo"])[:4]), int(str(l["periodo"])[4:])
+    a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    return datetime.date(a, m, calendar.monthrange(a, m)[1])
+
+
+def rango_fechas(desde: str | None, hasta: str | None) -> tuple:
+    """Los períodos del filtro en fechas, para la vista Debe / Haber: el mes
+    siguiente a cada período, que es cuando vence y se cobra su cuota (de
+    «desde» a «hasta» = del 1.° del mes siguiente a «desde» al último día del
+    mes siguiente a «hasta»)."""
+    def siguiente(p):
+        a, m = int(p[:4]), int(p[4:])
+        return (a + 1, 1) if m == 12 else (a, m + 1)
+    d = datetime.date(*siguiente(desde), 1) if desde else None
+    h = None
+    if hasta:
+        a, m = siguiente(hasta)
+        h = datetime.date(a, m, calendar.monthrange(a, m)[1])
+    return d, h
+
+
+def movimientos_de(liqs: list[dict], cobros: list[dict], desde: str | None, hasta: str | None):
+    """La cuenta corriente en Debe / Haber, como la de proveedores (pedido del
+    21/12/2026): cada cuota liquidada al Debe, en la fecha de su vencimiento, y
+    cada cobro al Haber, en su fecha; con el saldo del comprobante (lo que le
+    falta a la cuota, lo que le falta aplicar al cobro) y el saldo acumulado.
+    Saldo positivo = el empleador debe. Lo anterior al rango es el saldo
+    anterior. Devuelve (movimientos, saldo_anterior)."""
+    movs = []
+    for l in liqs:
+        movs.append({"tipo": "liquidacion", "fecha": fecha_liquidacion(l), "periodo": l["periodo"], "liq": l,
+                     "debe": l["importe"], "haber": Decimal("0"), "saldo_comp": l["saldo"], "orden": 0})
+    for c in cobros:
+        movs.append({"tipo": "cobro", "fecha": c["fecha"], "periodo": c.get("per"), "cobro": c,
+                     "debe": Decimal("0"), "haber": c["importe"], "saldo_comp": -c["sin_aplicar"], "orden": 1})
+    movs.sort(key=lambda m: (m["fecha"] or datetime.date.min, m["orden"], m["periodo"] or ""))
+    d, h = rango_fechas(desde, hasta)
+    anterior = sum((m["debe"] - m["haber"] for m in movs if d and m["fecha"] and m["fecha"] < d), Decimal("0"))
+    visibles = [m for m in movs if not ((d and m["fecha"] and m["fecha"] < d) or (h and m["fecha"] and m["fecha"] > h))]
+    acum = anterior
+    for m in visibles:
+        acum += m["debe"] - m["haber"]
+        m["saldo_acum"] = acum
+    return visibles, anterior
 
 
 def _empresa(cur, cuit: str) -> dict | None:
@@ -248,6 +305,8 @@ def estado_cuenta(cuit):
         return redirect(url_for("cc_emp.bandeja"))
     desde, hasta = periodo_de(request.args.get("desde")), periodo_de(request.args.get("hasta"))
     solo_saldo = request.args.get("con_saldo") == "1"
+    # Debe / Haber (cronológica, como proveedores) o por período (la de antes).
+    vista = "periodos" if request.args.get("vista") == "periodos" else "movimientos"
     with get_connection() as conn:
         with conn.cursor() as cur:
             if fa.falta_esquema(cur):
@@ -260,7 +319,8 @@ def estado_cuenta(cuit):
         return redirect(url_for("cc_emp.bandeja"))
     if solo_saldo:
         ec["periodos"] = [x for x in ec["periodos"] if abs(x["saldo"]) > Decimal("0.01")]
-    return render_template("empleadores/cc_estado_cuenta.html", cuit=cuit, empresa=empresa, ec=ec,
+        ec["movimientos"] = [m for m in ec["movimientos"] if abs(m["saldo_comp"]) > Decimal("0.01")]
+    return render_template("empleadores/cc_estado_cuenta.html", cuit=cuit, empresa=empresa, ec=ec, vista=vista,
                            desde=desde, hasta=hasta, solo_saldo=solo_saldo, origenes=ORIGENES,
                            hay_filtros=bool(desde or hasta or solo_saldo),
                            puede_liq=puede("/fiscalizacion/liquidacion"), puede_rec=puede("/fiscalizacion/recibos"),

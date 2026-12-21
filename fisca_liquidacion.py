@@ -92,7 +92,7 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
 import pymysql
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 import contable_oseda
 import fisca_escalas
@@ -868,6 +868,26 @@ def liquidacion_ficha(id_liq):
                 cur.execute(f"""SELECT cuil, cuit_empleador, fecha_inicio, fecha_antiguedad FROM p_relaciones_laborales
                                  WHERE cuil IN ({','.join(['%s'] * len(cuils))})""", cuils)
                 relaciones = [r for r in cur.fetchall() if _digitos(r["cuit_empleador"]) == _digitos(liq["cuit"])]
+            # El enlace de la empresa, como en la solapa «Cuota sindical» del
+            # empleador (pedido del 21/12/2026): solo con Presentaciones LSD.
+            cuota, enlace_nuevo = None, None
+            if liq.get("id_empresa") and puede(url_for("fisca_lsd.lista")):
+                import fisca_lsd
+                if fisca_lsd.falta_esquema(cur):
+                    cuota = {"falta_esquema": True, "sql": fisca_lsd.SQL_ESQUEMA}
+                else:
+                    cur.execute("SELECT id, CUIT, razon_social, email FROM p_empresas WHERE id = %s",
+                                (liq["id_empresa"],))
+                    emp = cur.fetchone()
+                    cuota = {"falta_esquema": False, "enlace": fisca_lsd.enlace_vigente(cur, _digitos(liq["cuit"])),
+                             "emails": fisca_lsd.emails_empresa(cur, emp)}
+                    nuevo = session.pop("sind_enlace_nuevo", None)
+                    if nuevo and str(nuevo.get("id_empresa")) == str(liq["id_empresa"]):
+                        enlace_nuevo = {"url": nuevo["url"],
+                                        "mailto": fisca_lsd.mailto(emp, cuota["emails"], nuevo["url"],
+                                                                   fisca_lsd._institucion())}
+                    elif nuevo:
+                        session["sind_enlace_nuevo"] = nuevo
     periodo = str(liq["periodo"])
     hasta = limites(periodo)[1]
     padron = {"relaciones": relaciones}
@@ -881,7 +901,8 @@ def liquidacion_ficha(id_liq):
     return render_template("fisca/liquidacion_ficha.html", liq=liq, detalle=detalle, origenes=ORIGENES,
                            origen_tipo=ORIGEN_TIPO, fuentes=FUENTES, fuente_tipo=FUENTE_TIPO,
                            tramo=tramo(liq.get("afiliados_activos") or 0, liq.get("activos_con_ddjj") or 0),
-                           puede_empleador=puede(url_for("empleadores.abm_empleadores")))
+                           puede_empleador=puede(url_for("empleadores.abm_empleadores")),
+                           cuota=cuota, enlace_nuevo=enlace_nuevo)
 
 
 @fisca_liq_bp.route("/liquidacion/<int:id_liq>/pdf")

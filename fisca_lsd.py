@@ -1662,7 +1662,8 @@ def ficha_novedad(id_nov):
 @fisca_lsd_bp.route("/lsd/enlace/<int:id_empresa>", methods=["POST"])
 def enlace(id_empresa):
     """Genera (o vuelve a generar) o revoca el enlace de una empresa. El enlace
-    nuevo se muestra una sola vez, en la solapa Cuota sindical del empleador."""
+    nuevo se muestra una sola vez, en la solapa Cuota sindical del empleador o,
+    con `volver_liq`, en la ficha de esa liquidación."""
     salida = _guardia()
     if salida:
         return salida
@@ -1681,4 +1682,7 @@ def enlace(id_empresa):
                 token = nuevo_enlace(cur, emp, _id_usuario())
                 session["sind_enlace_nuevo"] = {"id_empresa": emp["id"], "url": url_enlace(token)}
                 flash("Enlace generado. Copialo o mandalo por mail ahora: después no se vuelve a mostrar.")
+    volver_liq = request.form.get("volver_liq", type=int)
+    if volver_liq:          # desde la ficha de una liquidación (pedido del 21/12/2026)
+        return redirect(url_for("fisca_liq.liquidacion_ficha", id_liq=volver_liq))
     return redirect(url_for("empleadores.abm_empleadores", edit=id_empresa, solapa="cuota"))

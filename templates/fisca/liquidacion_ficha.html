@@ -55,6 +55,12 @@
   </div>
 </div>
 
+{# El enlace de la empresa, el de la solapa «Cuota sindical» del empleador (pedido del 21/12/2026). #}
+{% if cuota %}
+  {% if cuota.falta_esquema %}{{ ui.aviso('Falta correr ' ~ cuota.sql ~ ': hasta entonces las empresas no pueden presentar su Libro de Sueldos Digital.', 'warning') }}
+  {% else %}{% with id_empresa = liq.id_empresa, volver_liq = liq.id %}{% include "fisca/_enlace_empresa.html" %}{% endwith %}{% endif %}
+{% endif %}
+
 <div class="card">
   {{ ui.card_head('Afiliados', nota=detalle | length ~ ' renglón(es)') }}
   {% call ui.barra_filtros('Buscar por CUIL o nombre…', tam_pagina=50) %}

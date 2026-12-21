@@ -9,6 +9,12 @@
   del empleador, fisca_aplicaciones.py). Saldo = Liquidado − Cobrado: positivo, debe (rojo);
   negativo, pagó de más (verde). Lo anterior al «desde» entra como saldo
   anterior. El acumulado manda el orden: la grilla no se ordena (data-sin-orden).
+
+  Vista «Debe / Haber» (la de entrada, pedido del 21/12/2026, como la de
+  proveedores): un renglón por movimiento en orden de fecha, la cuota al Debe
+  en su vencimiento y el cobro al Haber en su fecha, con el saldo del
+  comprobante y el acumulado (cc_emp.movimientos_de). «Por período» es la de
+  antes: períodos y cobros en dos grillas.
 #}
 
 {% macro saldo(v) -%}
@@ -65,11 +71,19 @@
 {{ ui.mensajes() }}
 
 <div class="kpi-row">
-  {% if desde and ec.anterior %}
-    {{ kpi('historial', '', 'Saldo anterior', ec.anterior | miles, 'importe-danger' if ec.anterior > 0 else 'importe-ok') }}
+  {% set _ant = ec.mov_anterior if vista == 'movimientos' else ec.anterior %}
+  {% if desde and _ant %}
+    {{ kpi('historial', '', 'Saldo anterior', _ant | miles, 'importe-danger' if _ant > 0 else 'importe-ok') }}
   {% endif %}
+  {% if vista == 'movimientos' %}
+  {% if not solo_saldo %}
+  {{ kpi('dinero', 'danger', 'Debe', ec.mov_debe | miles, 'importe-danger', 'Cuotas liquidadas') }}
+  {{ kpi('dinero', 'ok', 'Haber', ec.mov_haber | miles, 'importe-ok', 'Cobros') }}
+  {% endif %}
+  {% else %}
   {{ kpi('dinero', 'danger', 'Liquidado', ec.liquidado | miles, 'importe-danger') }}
   {{ kpi('dinero', 'ok', 'Aplicado', ec.cobrado | miles, 'importe-ok', 'Lo cobrado que cancela estos períodos') }}
+  {% endif %}
   {{ kpi('planilla', 'danger' if ec.saldo_total > 0.01 else 'ok', 'Saldo', ec.saldo_total | miles,
          'importe-danger' if ec.saldo_total > 0.01 else ('importe-ok' if ec.saldo_total < -0.01 else ''),
          ('Debe — ' ~ ec.periodos_deuda ~ ' período(s) con saldo') if ec.saldo_total > 0.01
@@ -81,21 +95,25 @@
   {% endif %}
 </div>
 {% if desde or hasta %}
-{{ ui.aviso('Liquidado y aplicado son los del rango elegido; el saldo, lo vencido y lo sin aplicar, los de toda la cuenta.', 'info') }}
+{{ ui.aviso(('Debe y haber son los movimientos del rango (lo que vence y se cobra en el mes siguiente a cada período: las cuotas de esos períodos y sus cobros)' if vista == 'movimientos' else 'Liquidado y aplicado son los del rango elegido') ~ '; el saldo, lo vencido y lo sin aplicar, los de toda la cuenta.', 'info') }}
 {% endif %}
 
 <div class="card">
-  {{ ui.card_head('Períodos') }}
+  {{ ui.card_head('Movimientos' if vista == 'movimientos' else 'Períodos') }}
   <form method="get" action="{{ url_for('cc_emp.estado_cuenta', cuit=cuit) }}" class="filter-bar">
+    {% call ui.filtro('Vista') %}<select name="vista" class="filtro-srv" onchange="this.form.submit()">
+      <option value="movimientos" {{ 'selected' if vista == 'movimientos' }}>Debe / Haber</option>
+      <option value="periodos" {{ 'selected' if vista == 'periodos' }}>Por período</option>
+    </select>{% endcall %}
     {% call ui.filtro('Período desde') %}<input type="month" name="desde" class="filtro-srv" value="{{ desde | periodo if desde else '' }}">{% endcall %}
     {% call ui.filtro('Período hasta') %}<input type="month" name="hasta" class="filtro-srv" value="{{ hasta | periodo if hasta else '' }}">{% endcall %}
     <label class="filtro-check">
       <input type="checkbox" name="con_saldo" value="1" {{ 'checked' if solo_saldo }} onchange="this.form.submit()">
-      Solo períodos con saldo
+      {{ 'Solo movimientos con saldo' if vista == 'movimientos' else 'Solo períodos con saldo' }}
     </label>
     <button type="submit" class="btn btn-primary btn-sm" title="Aplicar filtro">{{ ui.icono('filtro') }}Filtrar</button>
     {% if hay_filtros %}
-    <a href="{{ url_for('cc_emp.estado_cuenta', cuit=cuit) }}" class="btn btn-secondary btn-sm" title="Quitar filtros">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+    <a href="{{ url_for('cc_emp.estado_cuenta', cuit=cuit, vista=None if vista == 'movimientos' else vista) }}" class="btn btn-secondary btn-sm" title="Quitar filtros">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
     {% else %}
     <button type="button" class="btn btn-secondary btn-sm" disabled title="No hay filtros aplicados">{{ ui.icono('quitar_filtro') }}Quitar filtro</button>
     {% endif %}
@@ -103,12 +121,76 @@
       <span class="filter-count"></span>
       <button type="button" class="btn btn-excel btn-sm btn-exportar">{{ ui.icono('planilla') }}Exportar Excel</button>
       <select class="page-size-select" aria-label="Filas por página">
-        {% for n in [24, 60, 120] %}<option value="{{ n }}">{{ n }} por pág.</option>{% endfor %}
+        {% for n in ([50, 100, 200] if vista == 'movimientos' else [24, 60, 120]) %}<option value="{{ n }}">{{ n }} por pág.</option>{% endfor %}
         <option value="9999">Todos</option>
       </select>
     </div>
   </form>
 
+  {% if vista == 'movimientos' %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-mov" data-sin-orden data-exportar="Cuenta corriente {{ cuit }}">
+      <thead>
+        <tr>
+          <th class="col-acciones" data-no-sort style="width:60px;">Acciones</th>
+          <th class="th-center" data-no-sort style="width:92px;">Fecha</th>
+          <th data-no-sort>Concepto</th>
+          <th class="th-right" data-no-sort style="width:124px;">Debe</th>
+          <th class="th-right" data-no-sort style="width:124px;">Haber</th>
+          <th class="th-right" data-no-sort style="width:124px;" title="Lo que le falta a la cuota, o lo que le falta aplicar al cobro">Saldo comp.</th>
+          <th class="th-right" data-no-sort style="width:124px;">Saldo</th>
+        </tr>
+        {% if desde and ec.mov_anterior %}
+        <tr class="fila-saldo-anterior">
+          <td></td><td class="td-center td-muted">—</td><td class="td-muted"><em>Saldo anterior</em></td>
+          <td></td><td></td><td></td>
+          <td class="td-right">{{ saldo(ec.mov_anterior) }}</td>
+        </tr>
+        {% endif %}
+      </thead>
+      <tbody>
+        {% for m in ec.movimientos %}
+        <tr>
+          {% if m.tipo == 'liquidacion' %}{% set l = m.liq %}
+          <td><div class="acciones">
+            {{ ui.accion('ver', href=url_for('cc_emp.periodo', cuit=cuit, periodo=m.periodo, volver=request.full_path), titulo='Ver la cuota del período') }}
+          </div></td>
+          <td class="td-center" title="Vencimiento">{{ m.fecha.strftime('%d/%m/%Y') if m.fecha else '—' }}</td>
+          <td class="td-wrap">{{ ui.estado('Cuota', 'danger') }} Cuota sindical {{ m.periodo | periodo }}
+            <span class="td-muted chico">· {{ origenes.get(l.origen, l.origen) }}{% if l.afiliados %} · {{ l.afiliados }} afiliado{{ 's' if l.afiliados != 1 }}{% endif %}</span>
+            {%- if m.saldo_comp > 0.01 and m.fecha and m.fecha < ec.hoy %} <span class="chip chip-alerta" title="Días desde el vencimiento">{{ (ec.hoy - m.fecha).days }} días</span>{% endif %}
+            {%- set acta = ec.actas.get(m.periodo) %}{% if acta %} <span class="chip">{{ acta.nro_acta }}</span>{% endif %}</td>
+          {% else %}{% set c = m.cobro %}
+          <td><div class="acciones">{{ enlace_cobro(c) }}</div></td>
+          <td class="td-center">{{ m.fecha.strftime('%d/%m/%Y') if m.fecha else '—' }}</td>
+          <td class="td-wrap">{{ ui.estado('Cobro', 'ok') }} {{ c.nro_recibo or c.nro_orden or c.id_orden }}
+            <span class="td-muted chico">· {{ c.motivo or '' }}{% if c.per %} {{ c.per | periodo }}{% endif %}
+            {%- if c.periodos_aplicados %} · aplicado a {% for p in c.periodos_aplicados %}{{ p | periodo }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}</span></td>
+          {% endif %}
+          <td class="td-right" data-num="{{ m.debe }}">{% if m.debe > 0.01 %}<span class="importe-danger td-fuerte">{{ m.debe | miles }}</span>{% else %}—{% endif %}</td>
+          <td class="td-right" data-num="{{ m.haber }}">{% if m.haber > 0.01 %}<span class="importe-ok td-fuerte">{{ m.haber | miles }}</span>{% else %}—{% endif %}</td>
+          <td class="td-right" data-num="{{ m.saldo_comp }}">{% if m.saldo_comp|abs > 0.01 %}{{ saldo(m.saldo_comp) }}{% else %}<span class="saldo-cero" title="{{ 'Cuota cancelada' if m.tipo == 'liquidacion' else 'Cobro aplicado entero' }}">✓</span>{% endif %}</td>
+          <td class="td-right" data-num="{{ m.saldo_acum }}">{{ saldo(m.saldo_acum) }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="7" class="no-data">Sin movimientos{{ ' con saldo' if solo_saldo }}.</td></tr>
+        {% endfor %}
+        {% if ec.movimientos and not solo_saldo %}
+        {% set _fin = ec.mov_anterior + ec.mov_debe - ec.mov_haber %}
+        <tr class="total-row">
+          <td colspan="3" class="td-right">Total</td>
+          <td class="td-right importe-danger">{{ ec.mov_debe | miles }}</td>
+          <td class="td-right importe-ok">{{ ec.mov_haber | miles }}</td>
+          <td></td>
+          <td class="td-right">{{ saldo(_fin) }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+  {% else %}
   <div class="data-table-wrap">
     <table class="data-table" id="tbl-periodos" data-sin-orden data-exportar="Estado de cuenta {{ cuit }}">
       <thead>
@@ -204,10 +286,16 @@
   {{ ui.paginacion() }}
 </div>
 
+{% endif %}
+
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+  {% if vista == 'movimientos' %}
+  gestion_admTable('tbl-mov', { pageSize: 100 });
+  {% else %}
   gestion_admTable('tbl-periodos', { pageSize: 24 });
   gestion_admTable('tbl-cobros', { pageSize: 50 });
+  {% endif %}
 });
 </script>
 {% endblock %}
