@@ -35,7 +35,8 @@ SECCIONES = [
    {"tipo": "campos", "items": [
      ("Inicio", "El panel de inicio con tus accesos directos o, si no fijaste ninguno, el Panel de "
                 "Fiscalización. Es también a donde se llega al ingresar."),
-     ("Volver", "Aparece cuando hay una pantalla anterior y lleva a ella. La tecla <b>Esc</b> hace lo "
+     ("Volver", "Lleva a la pantalla de la que venías, con la grilla como la dejaste (filtros, orden y "
+                "página). Filtrar o guardar no cuenta como otra pantalla. La tecla <b>Esc</b> hace lo "
                 "mismo (si hay un diálogo abierto, primero lo cierra)."),
      ("Salir", "Cierra la sesión. Conviene usarlo en una computadora compartida."),
      ("Ayuda (abajo a la derecha)", "Abre el manual en la sección de la pantalla actual; donde no hay "

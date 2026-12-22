@@ -37,6 +37,6 @@
   </div>
 {# Sesión nueva, pila nueva: el «Volver» de la barra no lleva a pantallas
    de la sesión anterior (ver base.html, «Volver a la pantalla anterior»). #}
-<script>try { sessionStorage.removeItem('sind_pantallas'); } catch (e) {}</script>
+<script>try { sessionStorage.removeItem('sind_pantallas'); sessionStorage.removeItem('sind_grillas'); } catch (e) {}</script>
 </body>
 </html>
