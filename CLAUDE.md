@@ -302,7 +302,7 @@ repetiría en la URL lo que dice el dominio.
 /tesoreria/movimientos/nuevo/<transferencia|deposito|extraccion>   alta de un movimiento entre cuentas
 /tesoreria/nueva_orden_concepto   orden de ingreso       /tesoreria/ingreso/<id>  /tesoreria/movimiento/<id>  fichas
 /tesoreria/inversiones      plazos fijos: POST modo=constituir|renovar|rescatar
-/tesoreria/anulaciones      pagos, órdenes de ingreso y movimientos vigentes; /anular POST
+/tesoreria/anulaciones      vigentes: ?tipo=pago|recibo|ingreso|movimiento, ?talonario (de recibos), ?desde, ?hasta; /anular POST
 /tesoreria/recibos          recibos emitidos: ?q, ?nro (exacto), ?desde, ?hasta, ?clase, ?talonario, ?cuenta,
                              ?aplicacion, ?estado=vigente|anulado|todos, orden y página; /exportar (Excel)
 /tesoreria/valores          valores de terceros: ?estado (en_cartera por defecto), ?aviso=vencido|por_vencer;
@@ -1973,6 +1973,10 @@ entre Cuentas, Depósitos, Extracciones), 65 (Subdiario), 74 (Anulaciones).
   depositado ya siguió su camino; los depositados vuelven a cartera y los cheques emitidos quedan anulados.
   Orden de ingreso: no si un valor suyo ya salió de la cartera; los que siguen ahí pasan a `anulado` (en
   gestion_adm quedaban en cartera y se podían depositar).
+- **Recibos en Anulaciones** (pedido del 22/12/2026): tipo propio «Recibos» en el filtro y en la grilla, con su
+  número de talonario. Son las órdenes de ingreso con `id_talonario`; el origen que se anula sigue siendo `ingreso`
+  (recibo y orden son el mismo registro: se anulan juntos). Se filtran por talonario (`?talonario=`,
+  `RT.talonarios`). «Órdenes de ingreso» muestra solo las que no son recibo.
 - **La grilla de Anulaciones** dice de cada renglón si se puede anular con `anulaciones.motivos_en_lote` y
   `tesoreria_movimientos._impedimentos_lote`: las mismas reglas con una consulta por regla para todos los renglones.
   Antes eran de 3 a 6 consultas por renglón (900 renglones en 90 días, miles de viajes del IIS a Railway: tardaba

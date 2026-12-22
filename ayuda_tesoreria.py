@@ -244,7 +244,9 @@ SECCIONES = [
  "resumen": "Anular un pago, una orden de ingreso (o recibo) o un movimiento entre cuentas.",
  "bloques": [
    {"tipo": "texto", "html":
-    "La lista tiene lo vigente de cada tipo. Lo que no se puede anular muestra un candado con el motivo. "
+    "La lista tiene lo vigente de cada tipo: pagos, <b>recibos</b> (cuota sindical, fiscalización y "
+    "afiliados, con su número de talonario), órdenes de ingreso y movimientos entre cuentas. "
+    "Los recibos se filtran además por <b>talonario</b>. Lo que no se puede anular muestra un candado con el motivo. "
     "<b>Anular</b> pide el motivo; nada se borra."},
    {"tipo": "criterio", "html":
     "No se anula: lo de un <b>período cerrado</b>; lo que tiene algo <b>conciliado</b> con el banco "

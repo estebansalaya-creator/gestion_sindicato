@@ -175,7 +175,7 @@
   <div class="card-body">
     <p class="td-muted">Se anula desde Tesorería → Anulaciones, con el motivo. Si quedó conciliado, primero se desvincula en la conciliación.
       Anulado, {{ 'las cuotas del acuerdo vuelven a deberse y ' if x }}{{ 'la acreditación vuelve a quedar sin recibo' if e else 'sale del libro' }}. El número del talonario no se vuelve a usar.</p>
-    <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='ingreso', desde=o.fecha.isoformat(), hasta=o.fecha.isoformat())) }}</div>
+    <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='recibo', desde=o.fecha.isoformat(), hasta=o.fecha.isoformat())) }}</div>
   </div>
 </div>
 {% endif %}

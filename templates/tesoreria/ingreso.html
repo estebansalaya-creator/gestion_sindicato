@@ -103,7 +103,7 @@
       <p>No se puede anular porque {{ impedimentos | join('; ') }}.</p>
     {% else %}
       <p class="td-muted">Se anula desde Anulaciones, con el motivo. Los valores que entraron con la orden salen de la cartera.</p>
-      <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='ingreso', desde=orden.fecha.isoformat(), hasta=orden.fecha.isoformat())) }}</div>
+      <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='recibo' if orden.id_talonario else 'ingreso', desde=orden.fecha.isoformat(), hasta=orden.fecha.isoformat())) }}</div>
     {% endif %}
   </div>
 </div>

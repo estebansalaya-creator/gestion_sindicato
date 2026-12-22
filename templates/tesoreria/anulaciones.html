@@ -3,8 +3,8 @@
 {% block title %}Anulaciones{% endblock %}
 
 {#
-  Anulaciones de Tesorería (tes_mov.anulaciones_lista): pagos, órdenes de
-  ingreso y movimientos entre cuentas vigentes, en una sola grilla. Cada fila
+  Anulaciones de Tesorería (tes_mov.anulaciones_lista): pagos, recibos,
+  órdenes de ingreso y movimientos entre cuentas vigentes, en una sola grilla. Cada fila
   dice por qué no se puede anular, si no se puede (período cerrado,
   conciliado, ya en un archivo de transferencias, cheques que siguieron su
   camino). Se vuelve a validar al anular. Nada se borra: queda anulado con su
@@ -23,10 +23,16 @@
 
 <div class="card" data-sin-solapas>
   <form method="get" action="{{ url_for('tes_mov.anulaciones_lista') }}" class="filter-bar">
-    {% call ui.filtro('Tipo') %}<select name="tipo" class="filtro" onchange="this.form.submit()">
+    {% call ui.filtro('Tipo') %}<select name="tipo" class="filtro" onchange="if (this.form.talonario && this.value !== 'recibo') this.form.talonario.value = ''; this.form.submit()">
       <option value="">Todos</option>
       {% for k, t in tipos.items() %}<option value="{{ k }}" {{ 'selected' if f.tipo == k }}>{{ t }}</option>{% endfor %}
     </select>{% endcall %}
+    {% if talonarios %}
+    {% call ui.filtro('Talonario de recibos') %}<select name="talonario" class="filtro" onchange="if (this.value) this.form.tipo.value = 'recibo'; this.form.submit()">
+      <option value="">Todos</option>
+      {% for t in talonarios %}<option value="{{ t.id }}" {{ 'selected' if f.talonario == t.id }}>{{ t.texto }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% endif %}
     {% call ui.filtro('Desde') %}<input type="date" name="desde" class="filtro" value="{{ f.desde.isoformat() if f.desde else '' }}">{% endcall %}
     {% call ui.filtro('Hasta') %}<input type="date" name="hasta" class="filtro" value="{{ f.hasta.isoformat() if f.hasta else '' }}">{% endcall %}
     <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Filtrar</button>
@@ -51,6 +57,7 @@
         <tr data-anulable="{{ 0 if x.impedimentos else 1 }}">
           <td><div class="acciones">
             {% if x.origen == 'movimiento' %}{{ ui.accion('ver', href=url_for('tes_mov.movimiento', id_movimiento=x.id)) }}
+            {% elif x.es_recibo and puede_recibo %}{{ ui.accion('ver', href=url_for('fisca_rec.recibo', id_orden=x.id), titulo='Ver el recibo') }}
             {% elif x.origen == 'ingreso' %}{{ ui.accion('ver', href=url_for('tes_mov.ingreso', id_orden=x.id)) }}
             {% elif puede_ordenes %}{{ ui.accion('ver', href=url_for('pagos.orden', id_orden=x.id_orden), titulo='Ver la orden de pago') }}{% endif %}
             {% if not x.impedimentos %}
@@ -86,6 +93,7 @@
       <input type="hidden" name="origen" id="modal-origen">
       <input type="hidden" name="id" id="modal-id">
       <input type="hidden" name="tipo" value="{{ f.tipo }}">
+      <input type="hidden" name="talonario" value="{{ f.talonario or '' }}">
       <input type="hidden" name="desde" value="{{ f.desde.isoformat() if f.desde else '' }}">
       <input type="hidden" name="hasta" value="{{ f.hasta.isoformat() if f.hasta else '' }}">
       <div class="campo separado">

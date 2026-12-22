@@ -69,7 +69,12 @@ ETIQUETA_TIPO = {
 }
 ORIGENES = {"pago": "Pago", "ingreso": "Orden de ingreso", "movimiento": "Entre cuentas",
             "cobranza": "Cobranza"}
-TIPOS_ANULABLES = {"pago": "Pagos", "ingreso": "Órdenes de ingreso", "movimiento": "Movimientos entre cuentas"}
+#: El filtro Tipo de Anulaciones. Un recibo es una orden de ingreso con número de
+#: talonario (recibos_talonario.py): se filtra y se muestra aparte, pero su
+#: origen —lo que se anula— sigue siendo «ingreso» (ORIGENES_ANULABLES).
+TIPOS_ANULABLES = {"pago": "Pagos", "recibo": "Recibos", "ingreso": "Órdenes de ingreso",
+                   "movimiento": "Movimientos entre cuentas"}
+ORIGENES_ANULABLES = ("pago", "ingreso", "movimiento")
 #: Un pago importado de AEDA se anula en AEDA: el importador lo trae anulado
 #: (importar_aeda_cc_proveedores.py). Anularlo acá dejaría las dos bases distintas.
 IMPEDIMENTO_AEDA = "vino de AEDA: se anula allá y el importador trae la anulación"
@@ -821,12 +826,17 @@ def _filtros_anulaciones(args) -> dict:
     else:
         desde, hasta = hoy - datetime.timedelta(days=90), hoy
     tipo = args.get("tipo") or ""
-    return {"tipo": tipo if tipo in TIPOS_ANULABLES else "", "desde": desde, "hasta": hasta}
+    tipo = tipo if tipo in TIPOS_ANULABLES else ""
+    # El talonario es de los recibos: elegirlo muestra solo recibos; con otro tipo no cuenta.
+    talonario = args.get("talonario") or ""
+    talonario = int(talonario) if talonario.isascii() and talonario.isdigit() and tipo in ("", "recibo") else None
+    return {"tipo": "recibo" if talonario else tipo, "desde": desde, "hasta": hasta, "talonario": talonario}
 
 
 def _anulables(cur, f) -> list[dict]:
     """Lo vigente de los tres circuitos, con la misma forma: origen, número,
-    fecha, a quién, cuenta e importe."""
+    fecha, a quién, cuenta e importe. Los recibos van con su número de
+    talonario y aparte de las órdenes de ingreso."""
     filas = []
     if f["tipo"] in ("", "pago"):
         where, params = ["p.estado <> 'anulado'"], []
@@ -847,25 +857,38 @@ def _anulables(cur, f) -> list[dict]:
                           "quien": r["beneficiario"] or "", "detalle": r["observaciones"] or "",
                           "sub": f"Orden {r['nro_orden']} · {r['clase']}", "id_orden": r["id_orden"],
                           "de_aeda": (r["nro_pago"] or "").startswith("AEDA-")})
-    if f["tipo"] in ("", "ingreso"):
+    # Recibos y órdenes de ingreso: la misma tabla, dos tipos. Cada uno con su tope de 500,
+    # para que los recibos no dejen afuera a las órdenes.
+    con_recibos = RT.hay_esquema(cur)
+    for tipo in ("recibo", "ingreso"):
+        if f["tipo"] not in ("", tipo) or (tipo == "recibo" and not con_recibos):
+            continue
         where, params = ["io.estado <> 'anulado'"], []
+        if con_recibos:
+            where.append(f"io.id_talonario IS {'NOT ' if tipo == 'recibo' else ''}NULL")
+        if f["talonario"]: where.append("io.id_talonario = %s"); params.append(f["talonario"])
         if f["desde"]: where.append("io.fecha >= %s"); params.append(f["desde"])
         if f["hasta"]: where.append("io.fecha <= %s"); params.append(f["hasta"])
         cur.execute(f"""
-            SELECT io.id, io.nro_orden AS numero, io.fecha, io.importe_total AS importe, io.observaciones,
+            SELECT io.id, io.nro_orden AS numero, {RT.sql_texto('io', 't') if con_recibos else 'NULL'} AS nro_recibo,
+                   io.fecha, io.importe_total AS importe, io.observaciones,
                    (SELECT GROUP_CONCAT(DISTINCT COALESCE(mi.descripcion, d.descripcion) SEPARATOR ' / ')
                       FROM ingreso_ordenes_detalle d LEFT JOIN c_motivos_de_ingreso mi ON mi.id = d.id_motivo_ingreso
                      WHERE d.id_orden = io.id) AS motivos,
                    COALESCE((SELECT GROUP_CONCAT(DISTINCT c.nombre SEPARATOR ' / ') FROM ingreso_ordenes_cuentas ioc
                                JOIN c_cuentas_de_fondos c ON c.id = ioc.id_cuenta_fondos WHERE ioc.id_orden = io.id),
                             (SELECT c2.nombre FROM c_cuentas_de_fondos c2 WHERE c2.id = io.id_cuenta)) AS cuenta
-              FROM ingreso_ordenes io
+              FROM ingreso_ordenes io {'LEFT JOIN c_talonario t ON t.id = io.id_talonario' if con_recibos else ''}
              WHERE {' AND '.join(where)}
              ORDER BY io.fecha DESC, io.id DESC LIMIT 500""", params)
         for r in cur.fetchall():
-            filas.append({"origen": "ingreso", "tipo_txt": "Orden de ingreso", "id": r["id"], "numero": r["numero"],
+            es_recibo = tipo == "recibo"
+            filas.append({"origen": "ingreso", "es_recibo": es_recibo,
+                          "tipo_txt": "Recibo" if es_recibo else "Orden de ingreso", "id": r["id"],
+                          "numero": r["nro_recibo"] or r["numero"],
                           "fecha": r["fecha"], "importe": float(r["importe"] or 0), "cuenta": r["cuenta"] or "",
-                          "quien": r["motivos"] or "", "detalle": r["observaciones"] or "", "sub": ""})
+                          "quien": r["motivos"] or "", "detalle": r["observaciones"] or "",
+                          "sub": f"Orden {r['numero']}" if es_recibo and r["nro_recibo"] else ""})
     if f["tipo"] in ("", "movimiento"):
         where, params = ["m.fecha_anulacion IS NULL"], []
         if f["desde"]: where.append("m.fecha_emision >= %s"); params.append(f["desde"])
@@ -897,13 +920,17 @@ def anulaciones_lista():
     with get_connection() as conn:
         with conn.cursor() as cur:
             filas = _anulables(cur, f)
+            talonarios = RT.talonarios(cur) if RT.hay_esquema(cur) else []
             # Por qué NO se puede, calculado al dibujar: evita el intento a ciegas.
             # Se vuelve a validar al anular, porque entre una cosa y otra puede cambiar todo.
             # En lote: una consulta por regla, no por renglón (ver anulaciones.motivos_en_lote).
             _impedimentos_lote(cur, filas, admin)
     return render_template("tesoreria/anulaciones.html", filas=filas, f=f, tipos=TIPOS_ANULABLES,
-                           anulables=sum(1 for x in filas if not x["impedimentos"]),
-                           puede_ordenes=puede(_url("pagos.ordenes")))
+                           anulables=sum(1 for x in filas if not x["impedimentos"]), talonarios=talonarios,
+                           puede_ordenes=puede(_url("pagos.ordenes")),
+                           # Las pantallas que abren el recibo (fisca_recibos._guardia_ver); sin ninguna, su orden.
+                           puede_recibo=any(puede(u) for u in ("/fiscalizacion/recibos", "/tesoreria/recibos",
+                                                               "/beneficios/ymca/recibos")))
 
 
 @tes_mov_bp.route("/anulaciones/anular", methods=["POST"])
@@ -915,8 +942,9 @@ def anular():
     id_ref = request.form.get("id", type=int)
     motivo = " ".join((request.form.get("motivo") or "").split())[:250]
     volver = url_for("tes_mov.anulaciones_lista", tipo=request.form.get("tipo") or None,
-                     desde=request.form.get("desde") or "", hasta=request.form.get("hasta") or "")
-    if origen not in TIPOS_ANULABLES or not id_ref:
+                     desde=request.form.get("desde") or "", hasta=request.form.get("hasta") or "",
+                     talonario=request.form.get("talonario") or None)
+    if origen not in ORIGENES_ANULABLES or not id_ref:
         flash("!No sé qué comprobante anular.")
         return redirect(volver)
     if not motivo:
@@ -1021,7 +1049,9 @@ def anular():
                                        (id_valor, estado_anterior, estado_nuevo, motivo, id_ingreso, id_usuario)
                                    VALUES (%s, 'en_cartera', 'anulado', %s, %s, %s)""",
                                 (v, f"Anulación de la orden {oi['nro_orden']}: {motivo}"[:200], id_ref, uid))
-                msg = f"Orden de ingreso {oi['nro_orden']} anulada." + (
+                nro_recibo = RT.numeros(cur, [id_ref]).get(id_ref)
+                msg = (f"Recibo {nro_recibo} anulado, con su orden de ingreso {oi['nro_orden']}." if nro_recibo
+                       else f"Orden de ingreso {oi['nro_orden']} anulada.") + (
                     f" {len(valores)} valor(es) salieron de la cartera." if valores else "")
                 # Un recibo de fiscalización: sus cuotas vuelven a deberse (fisca_recibo_acta.py).
                 if RT.hay_esquema(cur):
