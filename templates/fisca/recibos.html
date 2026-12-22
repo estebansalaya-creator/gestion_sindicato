@@ -23,12 +23,12 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Emisión de recibos de cuota sindical</h1>
-    <p>De cada acreditación del extracto sale el recibo del empleador que pagó. El empleador se reconoce por el CUIT que informa el banco o por un CUIT relacionado. Las transferencias de afiliados van por Beneficios.</p>
+    <h1>Emisión de recibos</h1>
+    <p>De cada acreditación del extracto sale el recibo del empleador que pagó: de cuota sindical o de fiscalización. El empleador se reconoce por el CUIT que informa el banco o por un CUIT relacionado. Las transferencias de afiliados van por Beneficios.</p>
   </div>
   <div class="page-header-acciones">
     {{ ui.boton('Recibo en efectivo o cheque', 'primary', href=url_for('fisca_rec.emitir_manual_pantalla'), icono_='dinero') }}
-    {{ ui.boton('Recibo de fiscalización', 'secondary', href=url_for('fisca_rec.emitir_manual_pantalla', clase='fiscalizacion'), icono_='dinero') }}
+    {{ ui.boton('Fiscalización en efectivo o cheque', 'secondary', href=url_for('fisca_rec.emitir_manual_pantalla', clase='fiscalizacion'), icono_='dinero') }}
     {% if puede_extractos %}{{ ui.boton('Extractos bancarios', 'secondary', href=url_for('extractos.index', cuenta=id_cuenta), icono_='subir') }}{% endif %}
     {% if puede_conc %}{{ ui.boton('Conciliación bancaria', 'secondary', href=url_for('conc.lista', cuenta=id_cuenta), icono_='aplicaciones') }}{% endif %}
   </div>
@@ -71,6 +71,7 @@
   <input type="hidden" name="cuenta" value="{{ id_cuenta or '' }}">
   <input type="hidden" name="desde" value="{{ desde.isoformat() if desde else '' }}">
   <input type="hidden" name="hasta" value="{{ hasta.isoformat() if hasta else '' }}">
+  <input type="hidden" name="clase" id="lote-clase" value="">
   <div class="card">
     {% call ui.barra_filtros('Buscar por concepto, referencia, CUIT o empleador…', tam_pagina=50) %}
       {% call ui.filtro('Estado') %}<select class="filtro" id="f-estado">
@@ -100,7 +101,8 @@
                      aria-label="Tildar {{ f.fecham.strftime('%d/%m') }} {{ f.importe | miles }}" onchange="recalcularSel()">
               {% endif %}
               {% if f.estado in emitibles %}
-              {{ ui.accion('agregar', href=url_for('fisca_rec.emitir_uno', id_extracto=f.id, desde=desde.isoformat(), hasta=hasta.isoformat()), titulo='Emitir el recibo') }}
+              {{ ui.accion('agregar', href=url_for('fisca_rec.emitir_uno', id_extracto=f.id, desde=desde.isoformat(), hasta=hasta.isoformat()), titulo='Emitir el recibo de cuota sindical') }}
+              {{ ui.accion('fiscalizacion', href=url_for('fisca_rec.emitir_uno', id_extracto=f.id, clase='fiscalizacion', desde=desde.isoformat(), hasta=hasta.isoformat())) }}
               {% elif f.estado == 'emitido' %}
               {{ ui.accion('ver', href=url_for('fisca_rec.recibo', id_orden=f.recibo.id_orden), titulo='Ver el recibo') }}
               {{ ui.accion('pdf', href=url_for('fisca_rec.recibo_pdf_ruta', id_orden=f.recibo.id_orden), titulo='Recibo en PDF', blank=True) }}
@@ -157,8 +159,10 @@
       <div><div class="res-card-lbl">Tildadas</div><div class="res-card-val" id="res-cant">0</div></div>
       <div><div class="res-card-lbl">Total</div><div class="res-card-val ok mono" id="res-total">$ 0,00</div></div>
     </div>
-    {{ ui.boton('Emitir los recibos tildados', 'primary', submit=True, icono_='dinero', id='btn-emitir',
-                onclick='return confirmarLote();') }}
+    {{ ui.boton('Emitir como fiscalización', 'secondary', submit=True, icono_='escudo', id='btn-emitir-fisca',
+                onclick="return confirmarLote('fiscalizacion');") }}
+    {{ ui.boton('Emitir como cuota sindical', 'primary', submit=True, icono_='dinero', id='btn-emitir',
+                onclick="return confirmarLote('');") }}
   </div>
   {% endif %}
 </form>
@@ -294,12 +298,16 @@ function recalcularSel() {
   document.getElementById('res-cant').textContent = sel.length;
   document.getElementById('res-total').textContent = pesos(total);
   document.getElementById('btn-emitir').disabled = sel.length === 0;
+  document.getElementById('btn-emitir-fisca').disabled = sel.length === 0;
 }
-function confirmarLote() {
+function confirmarLote(clase) {
   var n = items().filter(function (i) { return i.checked; }).length;
   if (!n) { alert('Tildá al menos una acreditación.'); return false; }
-  return confirm('Se van a emitir ' + n + ' recibo' + (n === 1 ? '' : 's') + ' por ' + document.getElementById('res-total').textContent
-    + ', con los períodos que se ven en la grilla.\n\n¿Seguir?');
+  document.getElementById('lote-clase').value = clase;
+  return confirm('Se van a emitir ' + n + ' recibo' + (n === 1 ? '' : 's') + (clase ? ' de FISCALIZACIÓN' : ' de CUOTA SINDICAL')
+    + ' por ' + document.getElementById('res-total').textContent
+    + (clase ? ', sin período: el importe queda a favor del empleador y se aplica en Aplicación de Cobros.'
+             : ', con los períodos que se ven en la grilla.') + '\n\n¿Seguir?');
 }
 function bajaRelacion(id, pagador, empleador) {
   document.getElementById('baja-texto').textContent = pagador + ' deja de reconocerse como ' + empleador + '.';

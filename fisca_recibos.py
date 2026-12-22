@@ -6,7 +6,8 @@ fisca_recibos.py — Fiscalización de Cuotas › Emisión de Recibos (menú 8).
                                                   emite como fiscalización a ese acuerdo de pago, ?clase=fiscalizacion
                                                   como fiscalización sin acuerdo); POST emite
     /fiscalizacion/recibos/manual                 en efectivo o cheque (?cuit=, ?clase=fiscalizacion)
-    /fiscalizacion/recibos/emitir_lote            POST extracto=… los tildados, con lo que sugiere la pantalla
+    /fiscalizacion/recibos/emitir_lote            POST extracto=… los tildados, con lo que sugiere la pantalla;
+                                                  clase=fiscalizacion, como fiscalización sin acuerdo ni período
     /fiscalizacion/recibos/<id_orden>             el recibo (?volver= de Tesorería › Recibos Emitidos)
     /fiscalizacion/recibos/<id_orden>/pdf         el recibo en PDF
     Los dos últimos, también para quien tiene Recibos Emitidos (recibos_emitidos.py).
@@ -77,6 +78,8 @@ período de un renglón es optativo (sin período, el importe queda a favor del
 empleador y se aplica en Aplicación de Cobros) y los intereses van aparte, en
 un renglón INTERESES POR FISCALIZACION que no cancela cuotas. La cuota de un
 acuerdo se sigue cobrando por el acuerdo: esto no le baja el saldo.
+En la grilla, cada acreditación tiene su botón de fiscalización y los tildados
+se pueden emitir en lote como fiscalización (sin período ni intereses).
 
 EL RECIBO
 Es una orden de ingreso (`ingreso_ordenes`) de clase «cuota_sindical» y origen
@@ -1241,8 +1244,9 @@ def emitir_uno(id_extracto):
                                         empleadores_de(cur, {sugerido.get("cuil")}), emp_todas)
             # El recibo al afiliado (la cuota social), salvo que se elija un empleador.
             cfg = RA.config(cur)
+            # La fiscalización es siempre de un empleador: con ?clase=fiscalizacion se elige cuál.
             modo_afiliado = bool(cfg) and sugerido["como"] == "afiliado" and request.values.get("para") != "empleador" \
-                and not request.values.get("cuit")
+                and not request.values.get("cuit") and request.values.get("clase") != "fiscalizacion"
             if modo_afiliado:
                 # El recibo al afiliado se emite en Beneficios (con la cuota de su grupo, 17/11/2026).
                 return redirect(url_for("ben_conv.emitir_uno", id_extracto=id_extracto,
@@ -1486,11 +1490,13 @@ def _recordar(cur, pagador, cuit_emp, nro, uid) -> None:
 def emitir_lote():
     """Los tildados, con lo que sugiere la pantalla. Se vuelve a calcular todo
     en el servidor: solo entran los que siguen sin recibo y con el empleador
-    seguro. Cada recibo en su transacción."""
+    seguro. Cada recibo en su transacción. clase=fiscalizacion: del talonario de
+    fiscalización, por el importe entero y sin período."""
     salida = _guardia()
     if salida:
         return salida
     id_cuenta = request.form.get("cuenta", type=int)
+    fisca = request.form.get("clase") == "fiscalizacion"
     ids = {int(x) for x in request.form.getlist("extracto") if x.isdigit()}
     if not ids:
         flash("!Tildá al menos una acreditación.")
@@ -1531,7 +1537,8 @@ def emitir_lote():
                               f["sugerido"], uid, cfg,
                               fecha_valida=_fecha_valida)
                 else:
-                    emitir(cur, f["id"], f["emp"]["cuit"], f["sugerido"], uid)
+                    emitir(cur, f["id"], f["emp"]["cuit"], [(None, f["importe"])] if fisca else f["sugerido"], uid,
+                           clase="fiscalizacion" if fisca else "cuota_sindical")
             conn.commit()
             hechos += 1
             total += f["importe"]
@@ -1545,7 +1552,7 @@ def emitir_lote():
         finally:
             conn.close()
     if hechos:
-        flash(f"{hechos} recibo(s) emitidos por {pesos(total)}.")
+        flash(f"{hechos} recibo(s) {'de fiscalización ' if fisca else ''}emitidos por {pesos(total)}.")
     if saltados:
         flash(f"!{saltados} no se emitieron: ya tienen recibo, el empleador no es seguro o el pago del afiliado no es "
               "un número justo de cuotas. Se emiten de a uno.")

@@ -271,8 +271,13 @@ SECCIONES = [
      "importe de cada uno, y <b>Emitir el recibo</b>. Si se cambió el empleador, se puede tildar "
      "«Recordar» para que la próxima vez lo reconozca solo.",
      "En lote: se tildan los «Sin recibo» con empleador seguro (mismo CUIT o relacionado) y "
-     "<b>Emitir los recibos tildados</b>. Cada recibo se graba por separado.",
+     "<b>Emitir como cuota sindical</b> o <b>Emitir como fiscalización</b>. Cada recibo se graba por separado.",
    ]},
+   {"tipo": "criterio", "html":
+    "<b>Si la transferencia paga fiscalización y no cuota sindical</b>: el botón del escudo, en su renglón, abre la "
+    "emisión como fiscalización, con el número del talonario de fiscalización. Ahí se puede poner el período y separar "
+    "los intereses. En lote va el importe entero, sin período ni intereses: queda a favor del empleador y se aplica en "
+    "Aplicación de Cobros. No hace falta un acta ni un acuerdo."},
    {"tipo": "criterio", "html":
     "<b>A qué períodos va el pago</b>: al mes anterior a la acreditación; si el importe es justo el "
     "saldo de un período, a ese; si sobra, a la deuda más vieja; si el mes todavía no está liquidado, "
@@ -310,7 +315,7 @@ SECCIONES = [
    ]},
    {"tipo": "criterio", "html":
     "<b>Recibo de fiscalización.</b> En «Qué se cobra» se elige <b>Fiscalización</b> (o se entra con el botón "
-    "<b>Recibo de fiscalización</b>): el número sale del talonario de fiscalización y no hace falta un acta ni "
+    "<b>Fiscalización en efectivo o cheque</b> de Emisión de Recibos, o <b>Recibo de fiscalización</b> del estado de cuenta): el número sale del talonario de fiscalización y no hace falta un acta ni "
     "un acuerdo. El período es optativo: con período cancela la cuota de ese mes; sin período queda a favor del "
     "empleador y se aplica después en Aplicación de Cobros. Los <b>intereses</b> van en su propio campo y no "
     "cancelan cuotas. Si el pago entró por el banco, la misma opción está al emitir desde la acreditación."},

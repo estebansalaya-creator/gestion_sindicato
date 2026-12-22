@@ -1131,6 +1131,8 @@ se emiten a un acta, como en OSEDA.
   (con período se aplica a esa cuota; sin él queda a favor, para Aplicación de Cobros) y los intereses van aparte
   (INTERESES POR FISCALIZACION, no cancelan cuotas). No le baja el saldo a un acuerdo: esa cuota va por el acuerdo. En
   Recibos Emitidos, lo aplicado de uno sin acuerdo es lo de sus renglones más los intereses (también los de AEDA).
+  En la grilla del extracto, cada acreditación tiene `ui.accion('fiscalizacion')` y el lote, «Emitir como fiscalización»
+  (`/emitir_lote` con `clase=fiscalizacion`: el importe entero, sin período ni intereses).
 - **El acuerdo**: sin saldo pasa solo a «cancelado» (`MOTIVO_PAGADO`); anular un recibo en Tesorería → Anulaciones lo
   vuelve a «vigente» si lo había cancelado el pago. Con recibos no se modifica el cronograma.
 - **Talonarios ABM**: un talonario con recibos cuenta como usado (no cambia punto de venta, letra ni desde).
