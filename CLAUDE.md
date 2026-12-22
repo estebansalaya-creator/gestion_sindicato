@@ -1127,8 +1127,9 @@ se emiten a un acta, como en OSEDA.
 - **Fiscalización sin acuerdo** (pedido del 22/12/2026: poder emitir del talonario de fiscalización; hasta entonces
   X 0002 pedía sí o sí un acuerdo): `clase="fiscalizacion"` en `fisca_recibos.emitir` (acreditación,
   `/emitir/<id>?clase=fiscalizacion`) y `emitir_manual` (efectivo o cheque, `/manual?clase=fiscalizacion`). Número del
-  talonario de fiscalización, sin `id_acta` ni `id_acuerdo`. Motivo INGRESOS POR FISCALIZACION; el período es optativo
-  (con período se aplica a esa cuota; sin él queda a favor, para Aplicación de Cobros) y los intereses van aparte
+  talonario de fiscalización, sin `id_acta` ni `id_acuerdo`. Motivo INGRESOS POR FISCALIZACION; **sin períodos**
+  (pedido del 22/12/2026: ni se muestran ni se piden; el importe queda a favor, para Aplicación de Cobros) y los
+  intereses van aparte
   (INTERESES POR FISCALIZACION, no cancelan cuotas). No le baja el saldo a un acuerdo: esa cuota va por el acuerdo. En
   Recibos Emitidos, lo aplicado de uno sin acuerdo es lo de sus renglones más los intereses (también los de AEDA).
   En la grilla del extracto, cada acreditación tiene `ui.accion('fiscalizacion')` y el lote, «Emitir como fiscalización»

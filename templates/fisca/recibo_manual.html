@@ -11,7 +11,7 @@
   períodos que paga. Mismo talonario, aplicación y libro que el recibo desde el
   extracto. Lo que entró por el banco se emite desde su acreditación.
   Con ?clase=fiscalizacion (`fisca`) sale del talonario de fiscalización, sin
-  acuerdo de pago: el período es optativo y los intereses van aparte.
+  acuerdo de pago: sin períodos, un importe y los intereses aparte.
 #}
 
 {% macro r_valor(v, bancos, tipos_valor) -%}
@@ -72,6 +72,7 @@
 {% if not cuentas %}
   {{ ui.aviso('No hay una caja ni una cartera habilitada: se cargan en Tesorería → Tablas → Cuentas de Fondos.', 'danger') }}
 {% else %}
+{% if not fisca %}
 <div class="card">
   {{ ui.card_head('Lo que debe', nota='Lo liquidado vigente menos lo cobrado, por período.') }}
   <div class="filter-bar">
@@ -104,6 +105,7 @@
     </table>
   </div>
 </div>
+{% endif %}
 
 <form method="post" data-proceso="Emitiendo el recibo…">
   <input type="hidden" name="cuit" value="{{ elegido }}">
@@ -139,18 +141,31 @@
     </div>
   </div>
 
+  {% if fisca %}
   <div class="card">
-    {{ ui.card_head('Períodos que se pagan', nota=('El período es optativo. Con período, el importe cancela la cuota de ese mes; sin período, queda a favor del empleador y se aplica en Aplicación de Cobros.' if fisca else 'Cada uno se aplica a la cuota de su período, hasta su saldo.')) }}
+    {{ ui.card_head('Importe', nota='Si una parte son intereses, va en su campo.') }}
+    <div class="card-body"><div class="campos">
+      <div class="campo" style="--span:3"><label for="r_importe">Fiscalización</label>
+        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_importe" name="r_importe"
+               value="{{ (renglones[0][1] | miles) if renglones and renglones[0][1] else '' }}" oninput="recalcular()"></div>
+      <div class="campo" style="--span:3"><label for="r_interes">Intereses</label>
+        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
+               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="recalcular()"></div>
+    </div></div>
+  </div>
+  {% else %}
+  <div class="card">
+    {{ ui.card_head('Períodos que se pagan', nota='Cada uno se aplica a la cuota de su período, hasta su saldo.') }}
     <div class="data-table-wrap">
       <table class="data-table" id="tbl-renglones" data-sin-orden>
         <thead><tr><th class="col-acciones" data-no-sort></th><th>Período</th><th class="th-right">Importe</th></tr></thead>
         <tbody id="renglones">
-          {% for p, imp in (renglones or [(None if fisca else periodo_mes, None)]) %}
+          {% for p, imp in (renglones or [(periodo_mes, None)]) %}
           <tr>
             <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ mes_max }}" {{ 'required' if not fisca }}></td>
+            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ mes_max }}" required></td>
             <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe"
-                       value="{{ (imp | miles) if imp else '' }}" oninput="recalcular()" {{ 'required' if not fisca }}></td>
+                       value="{{ (imp | miles) if imp else '' }}" oninput="recalcular()" required></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -159,16 +174,6 @@
     <div class="card-body">
       {{ ui.boton('Agregar período', 'secondary', chico=True, icono_='agregar', onclick='agregarRenglon()') }}
     </div>
-  </div>
-
-  {% if fisca %}
-  <div class="card">
-    {{ ui.card_head('Intereses', nota='Lo que paga de intereses. No cancela cuotas: queda como ingreso aparte.') }}
-    <div class="card-body"><div class="campos">
-      <div class="campo" style="--span:3"><label for="r_interes">Importe de intereses</label>
-        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
-               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="recalcular()"></div>
-    </div></div>
   </div>
   {% endif %}
 
@@ -185,8 +190,8 @@
 <template id="tpl-renglon">
   <tr>
     <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-    <td><input type="month" name="r_periodo" max="{{ mes_max }}" {{ 'required' if not fisca }}></td>
-    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" {{ 'required' if not fisca }}></td>
+    <td><input type="month" name="r_periodo" max="{{ mes_max }}" required></td>
+    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" required></td>
   </tr>
 </template>
 <template id="tpl-valor">{{ r_valor({}, bancos, tipos_valor) }}</template>

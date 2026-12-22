@@ -110,10 +110,11 @@
                   nota=(('Capital a la cuota sindical de los períodos del acta: $ ' if x else 'Capital: $ ') ~ (o.capital | miles) ~ ' · intereses: $ ' ~ (o.interes | miles)) if fisca else '') }}
   <div class="data-table-wrap">
     <table class="data-table" data-exportar="Recibo {{ o.numero }}">
-      <thead><tr><th>Período</th><th>Descripción</th><th class="th-right">Importe</th></tr></thead>
+      {% set con_periodo = not fisca or (o.detalle | selectattr('periodo') | list) %}{# fiscalización sin acuerdo: no lleva #}
+      <thead><tr>{% if con_periodo %}<th>Período</th>{% endif %}<th>Descripción</th><th class="th-right">Importe</th></tr></thead>
       <tbody>
         {% for d in o.detalle %}
-        <tr><td class="td-mono">{{ d.periodo | periodo if d.periodo else '—' }}</td><td class="td-wrap">{{ d.descripcion }}</td>
+        <tr>{% if con_periodo %}<td class="td-mono">{{ d.periodo | periodo if d.periodo else '—' }}</td>{% endif %}<td class="td-wrap">{{ d.descripcion }}</td>
           <td class="td-right" data-num="{{ d.importe }}">{{ d.importe | miles }}</td></tr>
         {% endfor %}
       </tbody>

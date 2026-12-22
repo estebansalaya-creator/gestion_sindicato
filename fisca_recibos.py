@@ -73,9 +73,10 @@ como «Fiscalización»: el recibo es al acta y se imputa a las cuotas del acuer
 FISCALIZACIÓN SIN ACUERDO (pedido del 22/12/2026)
 El recibo del talonario de fiscalización no exige un acta ni un acuerdo: con
 `clase="fiscalizacion"`, `emitir` (acreditación) y `emitir_manual` (efectivo o
-cheque) numeran en ese talonario, con el motivo INGRESOS POR FISCALIZACION. El
-período de un renglón es optativo (sin período, el importe queda a favor del
-empleador y se aplica en Aplicación de Cobros) y los intereses van aparte, en
+cheque) numeran en ese talonario, con el motivo INGRESOS POR FISCALIZACION. No
+lleva períodos: las pantallas no los muestran ni los piden (pedido del
+22/12/2026); el importe queda a favor del empleador y se aplica en Aplicación
+de Cobros. Los intereses van aparte, en
 un renglón INTERESES POR FISCALIZACION que no cancela cuotas. La cuota de un
 acuerdo se sigue cobrando por el acuerdo: esto no le baja el saldo.
 En la grilla, cada acreditación tiene su botón de fiscalización y los tildados
@@ -868,18 +869,20 @@ def _extracto_bloqueado(cur, id_extracto) -> dict:
 
 
 def leer_renglones(form, fisca: bool = False) -> tuple[list[tuple[str | None, Decimal]], list[str]]:
-    """Los períodos con su importe. `fisca`: el período es optativo (None) y puede
-    no haber ninguno, si el recibo es solo de intereses."""
+    """Los períodos con su importe. `fisca`: no lleva períodos, es un solo importe
+    (None) y puede faltar, si el recibo es solo de intereses."""
     errores, out, vistos = [], [], set()
+    if fisca:
+        t = next((x for x in form.getlist("r_importe") if x.strip()), "")
+        if not t:
+            return [], []
+        v = leer_importe(t)
+        return [(None, _d(v))], [] if v and v > 0 else ["El importe tiene que ser mayor que cero."]
     for i, (per, imp) in enumerate(zip(form.getlist("r_periodo"), form.getlist("r_importe")), 1):
         if not (per.strip() or imp.strip()):
             continue
         p, v = periodo_de_form(per), leer_importe(imp)
-        if fisca and not per.strip() and None in vistos:
-            errores.append("Hay más de un renglón sin período: sumá los importes en uno.")
-        if fisca and not per.strip():
-            vistos.add(None)
-        elif not p:
+        if not p:
             errores.append(f"Renglón {i}: el período no es válido.")
         if not v or v <= 0:
             errores.append(f"Renglón {i}: el importe tiene que ser mayor que cero.")
@@ -888,7 +891,7 @@ def leer_renglones(form, fisca: bool = False) -> tuple[list[tuple[str | None, De
         if p:
             vistos.add(p)
         out.append((p, _d(v)))
-    if not out and not fisca:
+    if not out:
         errores.append("Cargá al menos un período.")
     return out, errores
 
@@ -1279,12 +1282,12 @@ def emitir_uno(id_extracto):
             # Sin empleador (sin CUIT en el extracto o sin identificar): las cuotas
             # impagas de los últimos períodos que dan justo el importe.
             candidatos = (candidatos_por_importe(cur, e["credito"], e["fecham"], emp_todas)
-                          if not elegido and sugerido["como"] in ("sin", "varios") else [])
+                          if not fisca and not elegido and sugerido["como"] in ("sin", "varios") else [])
 
     renglones = [(p, imp) for p, imp in distribuir(e["credito"], e["fecham"],
                                                      {p: v["saldo"] for p, v in saldos.items()})] if razon else []
     if fisca and razon:
-        # No se sugiere un período: se tildan los que paga, o queda sin período.
+        # No lleva períodos: el importe entero, menos lo que se cargue de intereses.
         renglones = [(None, _d(e["credito"]))]
     if modo_afiliado:
         renglones = RA.periodos(e["credito"], e["fecham"], cfg["cuota"])
@@ -1685,8 +1688,12 @@ def recibo_pdf(o: dict):
                   P._pesos(d["importe"])] for d in o["detalle"] if not d["es_interes"]]
         filas += [["—", "Intereses resarcitorios y de financiación" if x else "Intereses", P._pesos(d["importe"])]
                   for d in o["detalle"] if d["es_interes"]]
-        doc.tabla("IMPUTACIÓN", ["Período", "Concepto", "Importe"], filas, [3.0, 10.0, 3.0], derecha=(2,),
-                  total=("Total", P._pesos(o["importe_total"])))
+        if any(d["periodo"] for d in o["detalle"]):
+            doc.tabla("IMPUTACIÓN", ["Período", "Concepto", "Importe"], filas, [3.0, 10.0, 3.0], derecha=(2,),
+                      total=("Total", P._pesos(o["importe_total"])))
+        else:
+            doc.tabla("IMPUTACIÓN", ["Concepto", "Importe"], [f[1:] for f in filas], [13.0, 3.0], derecha=(1,),
+                      total=("Total", P._pesos(o["importe_total"])))
     else:
         doc.tabla("PERÍODOS", ["Período", "Concepto", "Importe"],
                   [[periodo_txt(d["periodo"]), "Cuota sindical", P._pesos(d["importe"])] for d in o["detalle"]],

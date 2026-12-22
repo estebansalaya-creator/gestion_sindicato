@@ -275,9 +275,9 @@ SECCIONES = [
    ]},
    {"tipo": "criterio", "html":
     "<b>Si la transferencia paga fiscalización y no cuota sindical</b>: el botón del escudo, en su renglón, abre la "
-    "emisión como fiscalización, con el número del talonario de fiscalización. Ahí se puede poner el período y separar "
-    "los intereses. En lote va el importe entero, sin período ni intereses: queda a favor del empleador y se aplica en "
-    "Aplicación de Cobros. No hace falta un acta ni un acuerdo."},
+    "emisión como fiscalización, con el número del talonario de fiscalización. No lleva períodos: va el "
+    "importe entero y, si una parte son intereses, se escribe y se descuenta sola (en lote, sin intereses). Lo que no "
+    "es interés queda a favor del empleador y se aplica en Aplicación de Cobros. No hace falta un acta ni un acuerdo."},
    {"tipo": "criterio", "html":
     "<b>A qué períodos va el pago</b>: al mes anterior a la acreditación; si el importe es justo el "
     "saldo de un período, a ese; si sobra, a la deuda más vieja; si el mes todavía no está liquidado, "
@@ -316,7 +316,7 @@ SECCIONES = [
    {"tipo": "criterio", "html":
     "<b>Recibo de fiscalización.</b> En «Qué se cobra» se elige <b>Fiscalización</b> (o se entra con el botón "
     "<b>Fiscalización en efectivo o cheque</b> de Emisión de Recibos, o <b>Recibo de fiscalización</b> del estado de cuenta): el número sale del talonario de fiscalización y no hace falta un acta ni "
-    "un acuerdo. El período es optativo: con período cancela la cuota de ese mes; sin período queda a favor del "
+    "un acuerdo. No lleva períodos: se escribe el importe, que queda a favor del "
     "empleador y se aplica después en Aplicación de Cobros. Los <b>intereses</b> van en su propio campo y no "
     "cancelan cuotas. Si el pago entró por el banco, la misma opción está al emitir desde la acreditación."},
    {"tipo": "criterio", "html":

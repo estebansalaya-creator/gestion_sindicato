@@ -10,8 +10,8 @@
   acreditación, o el período cuyo saldo es exactamente el importe.
   Si el empleador tiene un acuerdo de pago (?acuerdo=), se puede emitir como
   recibo de fiscalización: al acta, a las cuotas del acuerdo (fisca_recibo_acta.py).
-  Con ?clase=fiscalizacion (`fisca`), de fiscalización sin acuerdo: período
-  optativo e intereses aparte.
+  Con ?clase=fiscalizacion (`fisca`), de fiscalización sin acuerdo: sin períodos,
+  el importe de la acreditación menos lo que se cargue de intereses.
   Si pagó un afiliado (`modo_afiliado`), el recibo es al afiliado por la cuota
   social (recibos_afiliado.py): los meses desde el de la acreditación. Con
   ?para=empleador se emite como cuota sindical de un empleador.
@@ -145,7 +145,7 @@
   </form>
 </div>
 
-{% if not elegido and sugerido.como in ('sin', 'varios') %}
+{% if not fisca and not elegido and sugerido.como in ('sin', 'varios') %}
 {# Sin empleador: las cuotas impagas de los últimos períodos que dan justo el importe (18/11/2026). #}
 <div class="card">
   {{ ui.card_head('Cuotas impagas por ' ~ ('$ ' ~ (e.credito | miles)),
@@ -262,6 +262,7 @@
 {% endif %}
 
 {% if razon and not acuerdo %}
+{% if not fisca %}
 <div class="card">
   {{ ui.card_head('Lo que debe', nota='Lo liquidado vigente menos lo cobrado, por período. El mes anterior a la acreditación es ' ~ (periodo_mes | periodo) ~ '.') }}
   {# Distribuir (18/11/2026): se escribe el importe y se tildan los períodos; cada tilde le aplica su saldo, en
@@ -296,6 +297,7 @@
     </table>
   </div>
 </div>
+{% endif %}
 
 <form method="post" data-proceso="Emitiendo el recibo…">
   <input type="hidden" name="accion" value="emitir">
@@ -303,8 +305,21 @@
   <input type="hidden" name="cuit" value="{{ elegido }}">
   <input type="hidden" name="desde" value="{{ request.values.get('desde', '') }}">
   <input type="hidden" name="hasta" value="{{ request.values.get('hasta', '') }}">
+  {% if fisca %}
   <div class="card">
-    {{ ui.card_head('Períodos que se pagan', nota=('Junto con los intereses tienen que sumar la acreditación. El período es optativo. Con período, el importe cancela la cuota de ese mes; sin período, queda a favor del empleador y se aplica en Aplicación de Cobros.' if fisca else 'Tienen que sumar el importe de la acreditación.')) }}
+    {{ ui.card_head('Importe', nota='El de la acreditación. Si una parte son intereses, escribila y se descuenta sola.') }}
+    <div class="card-body"><div class="campos">
+      <div class="campo" style="--span:3"><label for="r_importe">Fiscalización</label>
+        <input type="text" class="inp-importe importe" id="r_importe" name="r_importe" readonly
+               value="{{ (e.credito - interes_f) | miles }}"></div>
+      <div class="campo" style="--span:3"><label for="r_interes">Intereses</label>
+        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
+               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="descontarInteres()"></div>
+    </div></div>
+  </div>
+  {% else %}
+  <div class="card">
+    {{ ui.card_head('Períodos que se pagan', nota='Tienen que sumar el importe de la acreditación.') }}
     <div class="data-table-wrap">
       <table class="data-table" id="tbl-renglones" data-sin-orden>
         <thead><tr><th class="col-acciones" data-no-sort></th><th>Período</th><th class="th-right">Importe</th></tr></thead>
@@ -312,9 +327,9 @@
           {% for p, imp in (renglones or [(periodo_mes, e.credito)]) %}
           <tr>
             <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ hoy }}" {{ 'required' if not fisca }}></td>
+            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ hoy }}" required></td>
             <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe"
-                       value="{{ imp | miles }}" oninput="recalcular()" {{ 'required' if not fisca }}></td>
+                       value="{{ imp | miles }}" oninput="recalcular()" required></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -323,16 +338,6 @@
     <div class="card-body">
       {{ ui.boton('Agregar período', 'secondary', chico=True, icono_='agregar', onclick='agregarRenglon()') }}
     </div>
-  </div>
-
-  {% if fisca %}
-  <div class="card">
-    {{ ui.card_head('Intereses', nota='Lo que paga de intereses. No cancela cuotas: queda como ingreso aparte.') }}
-    <div class="card-body"><div class="campos">
-      <div class="campo" style="--span:3"><label for="r_interes">Importe de intereses</label>
-        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
-               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="recalcular()"></div>
-    </div></div>
   </div>
   {% endif %}
 
@@ -369,8 +374,8 @@
 <template id="tpl-renglon">
   <tr>
     <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-    <td><input type="month" name="r_periodo" max="{{ mes_max if modo_afiliado else hoy }}" {{ 'required' if not fisca }}></td>
-    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" {{ 'required' if not fisca }}></td>
+    <td><input type="month" name="r_periodo" max="{{ mes_max if modo_afiliado else hoy }}" required></td>
+    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" required></td>
   </tr>
 </template>
 
@@ -390,6 +395,12 @@ function recalcular() {
   d.textContent = pesos(dif);
   d.classList.toggle('danger', Math.abs(dif) >= 0.01);
   document.getElementById('btn-emitir').disabled = Math.abs(dif) >= 0.01 {{ '|| true' if conciliado or cubierta }};
+}
+// Fiscalización: lo que son intereses se descuenta del importe; todo intereses, sin importe.
+function descontarInteres() {
+  var v = Math.round((TOTAL - leer(document.getElementById('r_interes').value)) * 100) / 100;
+  document.getElementById('r_importe').value = v > 0 ? numeroAR(v) : '';
+  recalcular();
 }
 function agregarRenglon() {
   var tb = document.getElementById('renglones');

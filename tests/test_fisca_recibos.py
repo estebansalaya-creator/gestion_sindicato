@@ -209,8 +209,10 @@ class FormR(dict):
 
 
 f = FormR(r_periodo=["2026-09", ""], r_importe=["1.000,00", "300,00"], r_interes="200,00")
-ok(R.leer_renglones(f, True) == ([("202609", D("1000.00")), (None, D("300.00"))], []), "el período es optativo")
-ok(len(R.leer_renglones(f)[1]) == 1, "en la cuota sindical, no")
+ok(R.leer_renglones(FormR(r_importe=["1.300,00"]), True) == ([(None, D("1300.00"))], []), "fiscalización: un importe, sin período")
+ok(R.leer_renglones(FormR(r_importe=[""]), True) == ([], []), "sin importe (solo intereses)")
+ok(R.leer_renglones(FormR(r_importe=["0"]), True)[1] != [], "importe en cero: error")
+ok(len(R.leer_renglones(f)[1]) == 1, "en la cuota sindical el período es obligatorio")
 ok(R.leer_interes(f) == (D("200.00"), []) and R.leer_interes(FormR()) == (D("0.00"), []), "intereses, o ninguno")
 ok(R.leer_interes(FormR(r_interes="-5"))[1] != [], "intereses negativos: error")
 ok(R._validar_renglones([("202609", D("1000")), (None, D("300"))], "fiscalizacion", D("200")) == D("1500"), "total con intereses")
