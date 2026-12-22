@@ -16,7 +16,7 @@
 {% block content %}
 {% set e = o.extracto or {} %}
 {% set fisca = o.clase == 'fiscalizacion' %}
-{% set x = o.acuerdo or {} %}
+{% set x = o.acuerdo or {} %}{# sin acuerdo: fiscalización del talonario, sin acta #}
 {% set afi = o.afiliado %}
 <div class="page-header">
   <div>
@@ -24,7 +24,7 @@
     {% if afi %}
     <p>{{ o.concepto or 'Cuota social' }} de {{ afi.apellido_nombres or afi.cuil or '—' }}, {{ 'acreditada' if e else 'cobrada' }} en {{ o.cuenta or '—' }}.</p>
     {% else %}
-    <p>{% if fisca %}Acta {{ x.nro_acta or '—' }}, acuerdo {{ x.nro_acuerdo or '—' }}{% else %}Cuota sindical{% endif %}
+    <p>{% if x %}Acta {{ x.nro_acta or '—' }}, acuerdo {{ x.nro_acuerdo or '—' }}{% elif fisca %}Fiscalización{% else %}Cuota sindical{% endif %}
       de {{ (o.empresa or {}).razon_social or o.cuit or '—' }}, {{ 'acreditada' if e else 'cobrada' }} en {{ o.cuenta or '—' }}.</p>
     {% endif %}
   </div>
@@ -35,7 +35,7 @@
     {% if volver_emitidos %}
     {{ ui.boton('Recibos emitidos', 'secondary', href=volver_emitidos, icono_='volver') }}
     {% endif %}
-    {% if (e or not fisca) and puede_emision %}
+    {% if (e or not x) and puede_emision %}
     {{ ui.boton('Emisión de recibos', 'secondary', href=url_for('fisca_rec.lista', cuenta=o.id_cuenta,
                 desde=e.fecham.isoformat() if e.fecham else None, hasta=e.fecham.isoformat() if e.fecham else None), icono_='volver') }}
     {% endif %}
@@ -46,7 +46,7 @@
 
 {{ ui.mensajes() }}
 {% if o.estado == 'anulado' %}
-  {{ ui.aviso('Anulado el ' ~ (o.fecha_anulacion.strftime('%d/%m/%Y') if o.fecha_anulacion else '—') ~ ' por ' ~ (o.usuario_anulacion or '—') ~ ': ' ~ (o.motivo_anulacion or '') ~ '.' ~ (' La acreditación quedó sin recibo.' if e else '') ~ (' Las cuotas que pagaba vuelven a deberse.' if fisca else ''), 'danger') }}
+  {{ ui.aviso('Anulado el ' ~ (o.fecha_anulacion.strftime('%d/%m/%Y') if o.fecha_anulacion else '—') ~ ' por ' ~ (o.usuario_anulacion or '—') ~ ': ' ~ (o.motivo_anulacion or '') ~ '.' ~ (' La acreditación quedó sin recibo.' if e else '') ~ (' Las cuotas que pagaba vuelven a deberse.' if x else ''), 'danger') }}
 {% endif %}
 
 <div class="card">
@@ -59,7 +59,7 @@
     {% else %}
     <p>Recibimos de <b>{{ (o.empresa or {}).razon_social or '—' }}</b> (CUIT {{ o.cuit or '—' }}) la suma de
       <b>pesos {{ o.en_letras | lower }}</b> ($ {{ o.importe_total | miles }})
-      {% if fisca %}en concepto de pago del acuerdo de pago {{ x.nro_acuerdo or '—' }} del acta {{ x.nro_acta or '—' }}{% else %}en concepto de cuota sindical{% endif %}.</p>
+      {% if x %}en concepto de pago del acuerdo de pago {{ x.nro_acuerdo or '—' }} del acta {{ x.nro_acta or '—' }}{% elif fisca %}en concepto de fiscalización de la cuota sindical{% else %}en concepto de cuota sindical{% endif %}.</p>
     {% endif %}
     <div class="datos">
       {{ dato('Número', o.numero, mono=True) }}
@@ -84,7 +84,7 @@
   </div>
 </div>
 
-{% if fisca %}
+{% if x %}
 <div class="card">
   {{ ui.card_head('Cuotas del acuerdo que paga') }}
   <div class="data-table-wrap">
@@ -107,7 +107,7 @@
 
 <div class="card">
   {{ ui.card_head('Imputación' if fisca else ('Meses' if afi else 'Períodos'),
-                  nota=('Capital a la cuota sindical de los períodos del acta: $ ' ~ (o.capital | miles) ~ ' · intereses: $ ' ~ (o.interes | miles)) if fisca else '') }}
+                  nota=(('Capital a la cuota sindical de los períodos del acta: $ ' if x else 'Capital: $ ') ~ (o.capital | miles) ~ ' · intereses: $ ' ~ (o.interes | miles)) if fisca else '') }}
   <div class="data-table-wrap">
     <table class="data-table" data-exportar="Recibo {{ o.numero }}">
       <thead><tr><th>Período</th><th>Descripción</th><th class="th-right">Importe</th></tr></thead>
@@ -173,7 +173,7 @@
   {{ ui.card_head('Anular') }}
   <div class="card-body">
     <p class="td-muted">Se anula desde Tesorería → Anulaciones, con el motivo. Si quedó conciliado, primero se desvincula en la conciliación.
-      Anulado, {{ 'las cuotas del acuerdo vuelven a deberse y ' if fisca }}{{ 'la acreditación vuelve a quedar sin recibo' if e else 'sale del libro' }}. El número del talonario no se vuelve a usar.</p>
+      Anulado, {{ 'las cuotas del acuerdo vuelven a deberse y ' if x }}{{ 'la acreditación vuelve a quedar sin recibo' if e else 'sale del libro' }}. El número del talonario no se vuelve a usar.</p>
     <div class="resumen-botones">{{ ui.boton('Ir a Anulaciones', 'secondary', href=url_for('tes_mov.anulaciones_lista', tipo='ingreso', desde=o.fecha.isoformat(), hasta=o.fecha.isoformat())) }}</div>
   </div>
 </div>

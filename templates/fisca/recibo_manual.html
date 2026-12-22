@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui %}
 {% import "_empleador.html" as emp %}
-{% block title %}Recibo en efectivo o cheque{% endblock %}
+{% block title %}{{ 'Recibo de fiscalización' if fisca else 'Recibo en efectivo o cheque' }}{% endblock %}
 
 {#
   Recibo de cuota sindical cobrado en efectivo o con cheques, sin acreditación
@@ -10,6 +10,8 @@
   o la cartera (con los cheques, que quedan en Valores de Terceros) y los
   períodos que paga. Mismo talonario, aplicación y libro que el recibo desde el
   extracto. Lo que entró por el banco se emite desde su acreditación.
+  Con ?clase=fiscalizacion (`fisca`) sale del talonario de fiscalización, sin
+  acuerdo de pago: el período es optativo y los intereses van aparte.
 #}
 
 {% macro r_valor(v, bancos, tipos_valor) -%}
@@ -29,8 +31,8 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Recibo en efectivo o cheque</h1>
-    <p>La cuota sindical que el empleador paga en el sindicato, sin acreditación en el banco.</p>
+    <h1>{{ 'Recibo de fiscalización en efectivo o cheque' if fisca else 'Recibo en efectivo o cheque' }}</h1>
+    <p>{{ 'Lo que el empleador paga por fiscalización en el sindicato, sin acreditación en el banco. Sale del talonario de fiscalización.' if fisca else 'La cuota sindical que el empleador paga en el sindicato, sin acreditación en el banco.' }}</p>
   </div>
   <div class="page-header-acciones">{{ ui.boton('Volver', 'secondary', href=volver, icono_='volver') }}</div>
 </div>
@@ -39,8 +41,19 @@
 {{ ui.aviso('Si el pago entró por el banco (transferencia o depósito), emití el recibo desde su acreditación en Emisión de Recibos: así queda conciliado con el extracto.', 'info') }}
 
 <div class="card">
+  {{ ui.card_head('Qué se cobra', nota='Define el talonario del que sale el número del recibo.') }}
+  <div class="card-body"><div class="fila">
+    {{ ui.boton('Cuota sindical', 'secondary' if fisca else 'primary', chico=True,
+                href=url_for('fisca_rec.emitir_manual_pantalla', cuit=elegido or None, volver=request.values.get('volver') or None)) }}
+    {{ ui.boton('Fiscalización', 'primary' if fisca else 'secondary', chico=True,
+                href=url_for('fisca_rec.emitir_manual_pantalla', clase='fiscalizacion', cuit=elegido or None, volver=request.values.get('volver') or None)) }}
+  </div></div>
+</div>
+
+<div class="card">
   {{ ui.card_head('Empleador') }}
   <form method="get" class="card-body">
+    {% if fisca %}<input type="hidden" name="clase" value="fiscalizacion">{% endif %}
     <input type="hidden" name="volver" value="{{ request.values.get('volver', '') }}">
     <div class="campos">
       <div class="campo" style="--span:8"><label for="emp-q">Empleador <span class="req">*</span></label>
@@ -53,7 +66,7 @@
 
 {% if razon %}
 {% if acuerdos %}
-  {{ ui.aviso('El empleador tiene un acuerdo de pago (' ~ (acuerdos | map(attribute='nro_acuerdo') | join(', ')) ~ '). Si lo que paga es una cuota del acuerdo, el recibo es de fiscalización: se emite con «Cobrar» en el acuerdo.', 'warning') }}
+  {{ ui.aviso('El empleador tiene un acuerdo de pago (' ~ (acuerdos | map(attribute='nro_acuerdo') | join(', ')) ~ '). Si lo que paga es una cuota del acuerdo, el recibo se emite con «Cobrar» en el acuerdo: uno emitido desde acá no le baja el saldo.', 'warning') }}
 {% endif %}
 
 {% if not cuentas %}
@@ -94,6 +107,7 @@
 
 <form method="post" data-proceso="Emitiendo el recibo…">
   <input type="hidden" name="cuit" value="{{ elegido }}">
+  {% if fisca %}<input type="hidden" name="clase" value="fiscalizacion">{% endif %}
   <input type="hidden" name="volver" value="{{ request.values.get('volver', '') }}">
   <div class="card">
     {{ ui.card_head('El cobro') }}
@@ -113,7 +127,7 @@
   </div>
 
   <div class="card oculto" id="card-valores">
-    {% call ui.card_head('Cheques', nota='Tienen que sumar lo que pagan los períodos. Sin CUIT del librador, se toma el del empleador.') %}
+    {% call ui.card_head('Cheques', nota='Tienen que sumar el total del recibo. Sin CUIT del librador, se toma el del empleador.') %}
       {{ ui.boton('Agregar cheque', 'secondary', chico=True, icono_='agregar', onclick='agregarValor()') }}
     {% endcall %}
     <div class="data-table-wrap">
@@ -126,17 +140,17 @@
   </div>
 
   <div class="card">
-    {{ ui.card_head('Períodos que se pagan', nota='Cada uno se aplica a la cuota de su período, hasta su saldo.') }}
+    {{ ui.card_head('Períodos que se pagan', nota=('El período es optativo. Con período, el importe cancela la cuota de ese mes; sin período, queda a favor del empleador y se aplica en Aplicación de Cobros.' if fisca else 'Cada uno se aplica a la cuota de su período, hasta su saldo.')) }}
     <div class="data-table-wrap">
       <table class="data-table" id="tbl-renglones" data-sin-orden>
         <thead><tr><th class="col-acciones" data-no-sort></th><th>Período</th><th class="th-right">Importe</th></tr></thead>
         <tbody id="renglones">
-          {% for p, imp in (renglones or [(periodo_mes, None)]) %}
+          {% for p, imp in (renglones or [(None if fisca else periodo_mes, None)]) %}
           <tr>
             <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ mes_max }}" required></td>
+            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ mes_max }}" {{ 'required' if not fisca }}></td>
             <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe"
-                       value="{{ (imp | miles) if imp else '' }}" oninput="recalcular()" required></td>
+                       value="{{ (imp | miles) if imp else '' }}" oninput="recalcular()" {{ 'required' if not fisca }}></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -147,21 +161,32 @@
     </div>
   </div>
 
+  {% if fisca %}
+  <div class="card">
+    {{ ui.card_head('Intereses', nota='Lo que paga de intereses. No cancela cuotas: queda como ingreso aparte.') }}
+    <div class="card-body"><div class="campos">
+      <div class="campo" style="--span:3"><label for="r_interes">Importe de intereses</label>
+        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
+               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="recalcular()"></div>
+    </div></div>
+  </div>
+  {% endif %}
+
   <div class="barra-accion">
     <div class="barra-accion-datos">
       <div><div class="res-card-lbl">Total del recibo</div><div class="res-card-val mono" id="res-suma">$ 0,00</div></div>
       <div id="res-cheques-box" class="oculto"><div class="res-card-lbl">Cheques</div><div class="res-card-val mono" id="res-cheques">$ 0,00</div></div>
       <div id="res-dif-box" class="oculto"><div class="res-card-lbl">Diferencia</div><div class="res-card-val mono" id="res-dif">$ 0,00</div></div>
     </div>
-    {{ ui.boton('Emitir el recibo', 'primary', submit=True, icono_='dinero', id='btn-emitir') }}
+    {{ ui.boton('Emitir el recibo de fiscalización' if fisca else 'Emitir el recibo', 'primary', submit=True, icono_='dinero', id='btn-emitir') }}
   </div>
 </form>
 
 <template id="tpl-renglon">
   <tr>
     <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-    <td><input type="month" name="r_periodo" max="{{ mes_max }}" required></td>
-    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" required></td>
+    <td><input type="month" name="r_periodo" max="{{ mes_max }}" {{ 'required' if not fisca }}></td>
+    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" {{ 'required' if not fisca }}></td>
   </tr>
 </template>
 <template id="tpl-valor">{{ r_valor({}, bancos, tipos_valor) }}</template>
@@ -188,7 +213,7 @@ function cambiarCuenta() {
   recalcular();
 }
 function recalcular() {
-  var total = suma('input[name=r_importe]');
+  var total = suma('input[name=r_importe], input[name=r_interes]');
   document.getElementById('res-suma').textContent = pesos(total);
   var mal = total <= 0;
   if (esCartera()) {

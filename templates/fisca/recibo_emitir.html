@@ -10,6 +10,8 @@
   acreditación, o el período cuyo saldo es exactamente el importe.
   Si el empleador tiene un acuerdo de pago (?acuerdo=), se puede emitir como
   recibo de fiscalización: al acta, a las cuotas del acuerdo (fisca_recibo_acta.py).
+  Con ?clase=fiscalizacion (`fisca`), de fiscalización sin acuerdo: período
+  optativo e intereses aparte.
   Si pagó un afiliado (`modo_afiliado`), el recibo es al afiliado por la cuota
   social (recibos_afiliado.py): los meses desde el de la acreditación. Con
   ?para=empleador se emite como cuota sindical de un empleador.
@@ -21,7 +23,7 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>{% if modo_afiliado %}Emitir recibo al afiliado{% else %}Emitir recibo de {{ 'fiscalización' if acuerdo else 'cuota sindical' }}{% endif %}</h1>
+    <h1>{% if modo_afiliado %}Emitir recibo al afiliado{% else %}Emitir recibo de {{ 'fiscalización' if acuerdo or fisca else 'cuota sindical' }}{% endif %}</h1>
     <p>La acreditación del {{ e.fecham.strftime('%d/%m/%Y') }} en {{ e.cuenta }} por $ {{ e.credito | miles }}.</p>
   </div>
   <div class="page-header-acciones">{{ ui.boton('Volver', 'secondary', href=volver, icono_='volver') }}</div>
@@ -121,6 +123,7 @@
 <div class="card">
   {{ ui.card_head('Empleador', nota=('Reconocido: ' ~ como[sugerido.como][0]) if sugerido.cuit else como[sugerido.como][0]) }}
   <form method="get" class="card-body">
+    {% if fisca %}<input type="hidden" name="clase" value="fiscalizacion">{% endif %}
     {% if sugerido.como == 'afiliado' %}
     {{ ui.aviso('El CUIT del banco es de un afiliado' ~ (' (' ~ sugerido.nombre ~ ')' if sugerido.nombre else '') ~ ': su transferencia es un pago por otro concepto, no la cuota sindical de una empresa. Emití el recibo solo si sabés que es el pago de un empleador; si esa persona paga siempre por una empresa, cargala como CUIT relacionado.', 'warning') }}
     {% endif %}
@@ -135,7 +138,7 @@
     <p class="td-muted">Paga por varios empleadores: elegí uno.</p>
     <div class="fila">{% for o in sugerido.opciones %}
       {{ ui.boton(o.razon ~ ' · ' ~ o.cuit, 'secondary', chico=True,
-                  href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=o.cuit, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}
+                  href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=o.cuit, clase='fiscalizacion' if fisca else None, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}
     {% endfor %}</div>
     {% endif %}
     <div class="form-acciones">{{ ui.boton('Usar este empleador', 'secondary', submit=True, icono_='buscar') }}</div>
@@ -156,7 +159,7 @@
         {% for c in candidatos %}
         <tr>
           <td><div class="acciones">{{ ui.boton('Elegir', 'secondary', chico=True,
-                href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=c.cuit, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}</div></td>
+                href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=c.cuit, clase='fiscalizacion' if fisca else None, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}</div></td>
           <td class="td-fuerte">{{ c.razon }}</td>
           <td class="td-mono">{{ c.cuit }}</td>
           <td class="td-mono chico">{% for p in c.periodos %}<div>{{ p | periodo }}{% if c.periodos | length > 1 %} <span class="td-muted">{{ c.saldos[loop.index0] | miles }}</span>{% endif %}</div>{% endfor %}</td>
@@ -172,19 +175,22 @@
 </div>
 {% endif %}
 
-{% if razon and acuerdos %}
+{% if razon %}
 <div class="card">
-  {{ ui.card_head('Qué se cobra', nota='El empleador tiene un acuerdo de pago: esta acreditación puede ser una de sus cuotas.') }}
+  {{ ui.card_head('Qué se cobra', nota='El empleador tiene un acuerdo de pago: esta acreditación puede ser una de sus cuotas.' if acuerdos else 'Define el talonario del que sale el número del recibo.') }}
   <div class="card-body">
     <div class="fila">
-      {{ ui.boton('Cuota sindical', 'secondary' if acuerdo else 'primary', chico=True,
+      {{ ui.boton('Cuota sindical', 'secondary' if acuerdo or fisca else 'primary', chico=True,
                   href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=elegido, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}
       {% for x in acuerdos %}
       {{ ui.boton('Fiscalización · ' ~ x.nro_acuerdo ~ ' (acta ' ~ x.nro_acta ~ ') · falta $ ' ~ (x.falta | miles),
                   'primary' if acuerdo and acuerdo.id == x.id else 'secondary', chico=True,
                   href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=elegido, acuerdo=x.id, desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}
       {% endfor %}
+      {{ ui.boton('Fiscalización sin acuerdo' if acuerdos else 'Fiscalización', 'primary' if fisca else 'secondary', chico=True,
+                  href=url_for('fisca_rec.emitir_uno', id_extracto=e.id, cuit=elegido, clase='fiscalizacion', desde=request.values.get('desde'), hasta=request.values.get('hasta'))) }}
     </div>
+    {% if fisca and acuerdos %}<p class="campo-ayuda">Sin acuerdo, el pago no le baja el saldo al acuerdo de pago del empleador.</p>{% endif %}
   </div>
 </div>
 {% endif %}
@@ -293,11 +299,12 @@
 
 <form method="post" data-proceso="Emitiendo el recibo…">
   <input type="hidden" name="accion" value="emitir">
+  {% if fisca %}<input type="hidden" name="clase" value="fiscalizacion">{% endif %}
   <input type="hidden" name="cuit" value="{{ elegido }}">
   <input type="hidden" name="desde" value="{{ request.values.get('desde', '') }}">
   <input type="hidden" name="hasta" value="{{ request.values.get('hasta', '') }}">
   <div class="card">
-    {{ ui.card_head('Períodos que se pagan', nota='Tienen que sumar el importe de la acreditación.') }}
+    {{ ui.card_head('Períodos que se pagan', nota=('Junto con los intereses tienen que sumar la acreditación. El período es optativo. Con período, el importe cancela la cuota de ese mes; sin período, queda a favor del empleador y se aplica en Aplicación de Cobros.' if fisca else 'Tienen que sumar el importe de la acreditación.')) }}
     <div class="data-table-wrap">
       <table class="data-table" id="tbl-renglones" data-sin-orden>
         <thead><tr><th class="col-acciones" data-no-sort></th><th>Período</th><th class="th-right">Importe</th></tr></thead>
@@ -305,9 +312,9 @@
           {% for p, imp in (renglones or [(periodo_mes, e.credito)]) %}
           <tr>
             <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ hoy }}" required></td>
+            <td><input type="month" name="r_periodo" value="{{ (p | periodo) if p else '' }}" max="{{ hoy }}" {{ 'required' if not fisca }}></td>
             <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe"
-                       value="{{ imp | miles }}" oninput="recalcular()" required></td>
+                       value="{{ imp | miles }}" oninput="recalcular()" {{ 'required' if not fisca }}></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -317,6 +324,17 @@
       {{ ui.boton('Agregar período', 'secondary', chico=True, icono_='agregar', onclick='agregarRenglon()') }}
     </div>
   </div>
+
+  {% if fisca %}
+  <div class="card">
+    {{ ui.card_head('Intereses', nota='Lo que paga de intereses. No cancela cuotas: queda como ingreso aparte.') }}
+    <div class="card-body"><div class="campos">
+      <div class="campo" style="--span:3"><label for="r_interes">Importe de intereses</label>
+        <input type="text" inputmode="decimal" class="inp-importe importe" id="r_interes" name="r_interes"
+               value="{{ (interes_f | miles) if interes_f else '' }}" oninput="recalcular()"></div>
+    </div></div>
+  </div>
+  {% endif %}
 
   <div class="card">
     {{ ui.card_head('Emitir') }}
@@ -338,10 +356,10 @@
   <div class="barra-accion">
     <div class="barra-accion-datos">
       <div><div class="res-card-lbl">Acreditación</div><div class="res-card-val mono">$ {{ e.credito | miles }}</div></div>
-      <div><div class="res-card-lbl">Períodos</div><div class="res-card-val mono" id="res-suma">$ 0,00</div></div>
+      <div><div class="res-card-lbl">{{ 'Recibo' if fisca else 'Períodos' }}</div><div class="res-card-val mono" id="res-suma">$ 0,00</div></div>
       <div><div class="res-card-lbl">Diferencia</div><div class="res-card-val mono" id="res-dif">$ 0,00</div></div>
     </div>
-    {{ ui.boton('Emitir el recibo', 'primary', submit=True, icono_='dinero', id='btn-emitir') }}
+    {{ ui.boton('Emitir el recibo de fiscalización' if fisca else 'Emitir el recibo', 'primary', submit=True, icono_='dinero', id='btn-emitir') }}
   </div>
 </form>
 {% endif %}
@@ -351,8 +369,8 @@
 <template id="tpl-renglon">
   <tr>
     <td><div class="acciones">{{ ui.accion('borrar', onclick='quitarRenglon(this)') }}</div></td>
-    <td><input type="month" name="r_periodo" max="{{ mes_max if modo_afiliado else hoy }}" required></td>
-    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" required></td>
+    <td><input type="month" name="r_periodo" max="{{ mes_max if modo_afiliado else hoy }}" {{ 'required' if not fisca }}></td>
+    <td class="td-right"><input type="text" inputmode="decimal" class="importe" name="r_importe" oninput="recalcular()" {{ 'required' if not fisca }}></td>
   </tr>
 </template>
 
@@ -364,7 +382,7 @@ function leer(t) {
   var v = parseFloat(t); return isNaN(v) ? 0 : v;
 }
 function recalcular() {
-  var suma = Array.from(document.querySelectorAll('input[name=r_importe]')).reduce(function (a, i) { return a + leer(i.value); }, 0);
+  var suma = Array.from(document.querySelectorAll('input[name=r_importe], input[name=r_interes]')).reduce(function (a, i) { return a + leer(i.value); }, 0);
   var dif = Math.round((TOTAL - suma) * 100) / 100;
   var s = document.getElementById('res-suma'); if (!s) return;
   s.textContent = pesos(suma);
@@ -376,7 +394,7 @@ function recalcular() {
 function agregarRenglon() {
   var tb = document.getElementById('renglones');
   tb.appendChild(document.getElementById('tpl-renglon').content.cloneNode(true));
-  var falta = TOTAL - Array.from(document.querySelectorAll('input[name=r_importe]')).reduce(function (a, i) { return a + leer(i.value); }, 0);
+  var falta = TOTAL - Array.from(document.querySelectorAll('input[name=r_importe], input[name=r_interes]')).reduce(function (a, i) { return a + leer(i.value); }, 0);
   var ult = tb.querySelectorAll('input[name=r_importe]');
   if (falta > 0.005) ult[ult.length - 1].value = numeroAR(Math.round(falta * 100) / 100);
   recalcular();

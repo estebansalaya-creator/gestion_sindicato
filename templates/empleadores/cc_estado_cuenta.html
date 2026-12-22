@@ -57,6 +57,7 @@
     {% endif %}
     {% if puede_rec and empresa %}
     {{ ui.boton('Recibo en efectivo o cheque', 'secondary', href=url_for('fisca_rec.emitir_manual_pantalla', cuit=cuit, volver=request.full_path), icono_='dinero') }}
+    {{ ui.boton('Recibo de fiscalización', 'secondary', href=url_for('fisca_rec.emitir_manual_pantalla', cuit=cuit, clase='fiscalizacion', volver=request.full_path), icono_='dinero') }}
     {% endif %}
     {% if puede_aplicar %}
     {{ ui.boton('Aplicar / desaplicar', 'secondary', href=url_for('cc_emp.aplicaciones', cuit=cuit)) }}

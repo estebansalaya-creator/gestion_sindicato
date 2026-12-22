@@ -200,6 +200,30 @@ ok(R.coincidencias(_D2("125403.72"), {"202610": _D2("85403.72"), "202608": _D2("
    "salteando un período sin saldo no suma")
 ok(R.coincidencias(_D2("100"), {"202610": _D2("0"), "202609": _D2("100")}, per) == [["202609"]], "lo pagado no cuenta")
 
+print("Fiscalización sin acuerdo")
+
+
+class FormR(dict):
+    def getlist(self, k):
+        return self.get(k, [])
+
+
+f = FormR(r_periodo=["2026-09", ""], r_importe=["1.000,00", "300,00"], r_interes="200,00")
+ok(R.leer_renglones(f, True) == ([("202609", D("1000.00")), (None, D("300.00"))], []), "el período es optativo")
+ok(len(R.leer_renglones(f)[1]) == 1, "en la cuota sindical, no")
+ok(R.leer_interes(f) == (D("200.00"), []) and R.leer_interes(FormR()) == (D("0.00"), []), "intereses, o ninguno")
+ok(R.leer_interes(FormR(r_interes="-5"))[1] != [], "intereses negativos: error")
+ok(R._validar_renglones([("202609", D("1000")), (None, D("300"))], "fiscalizacion", D("200")) == D("1500"), "total con intereses")
+ok(R._validar_renglones([], "fiscalizacion", D("200")) == D("200"), "solo intereses")
+for reng, clase, inte, txt in (([], "fiscalizacion", D("0"), "sin importes"),
+                               ([(None, D("5"))], "cuota_sindical", D("0"), "cuota sin período"),
+                               ([("202609", D("5"))], "cuota_sindical", D("1"), "intereses en un recibo de cuota")):
+    try:
+        R._validar_renglones(reng, clase, inte)
+        ok(False, txt)
+    except R.ErrorRecibo:
+        ok(True, f"{txt}: no se emite")
+
 print()
 if fallos:
     print(f"{len(fallos)} FALLAS")

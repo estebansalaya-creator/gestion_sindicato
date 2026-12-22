@@ -28,6 +28,7 @@
   </div>
   <div class="page-header-acciones">
     {{ ui.boton('Recibo en efectivo o cheque', 'primary', href=url_for('fisca_rec.emitir_manual_pantalla'), icono_='dinero') }}
+    {{ ui.boton('Recibo de fiscalización', 'secondary', href=url_for('fisca_rec.emitir_manual_pantalla', clase='fiscalizacion'), icono_='dinero') }}
     {% if puede_extractos %}{{ ui.boton('Extractos bancarios', 'secondary', href=url_for('extractos.index', cuenta=id_cuenta), icono_='subir') }}{% endif %}
     {% if puede_conc %}{{ ui.boton('Conciliación bancaria', 'secondary', href=url_for('conc.lista', cuenta=id_cuenta), icono_='aplicaciones') }}{% endif %}
   </div>

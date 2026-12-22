@@ -3,7 +3,9 @@ fisca_recibos.py — Fiscalización de Cuotas › Emisión de Recibos (menú 8).
 
     /fiscalizacion/recibos                        las acreditaciones de una cuenta: ?cuenta, ?desde, ?hasta
     /fiscalizacion/recibos/emitir/<id_extracto>   GET el formulario (?cuit= elige otro empleador, ?acuerdo= lo
-                                                  emite como fiscalización a ese acuerdo de pago); POST emite
+                                                  emite como fiscalización a ese acuerdo de pago, ?clase=fiscalizacion
+                                                  como fiscalización sin acuerdo); POST emite
+    /fiscalizacion/recibos/manual                 en efectivo o cheque (?cuit=, ?clase=fiscalizacion)
     /fiscalizacion/recibos/emitir_lote            POST extracto=… los tildados, con lo que sugiere la pantalla
     /fiscalizacion/recibos/<id_orden>             el recibo (?volver= de Tesorería › Recibos Emitidos)
     /fiscalizacion/recibos/<id_orden>/pdf         el recibo en PDF
@@ -66,6 +68,15 @@ FISCALIZACIÓN (fisca_recibo_acta.py)
 Una acreditación de un empleador con un acuerdo de pago vigente se puede emitir
 como «Fiscalización»: el recibo es al acta y se imputa a las cuotas del acuerdo
 (talonario X 0002). Esas acreditaciones no se emiten en lote como cuota.
+
+FISCALIZACIÓN SIN ACUERDO (pedido del 22/12/2026)
+El recibo del talonario de fiscalización no exige un acta ni un acuerdo: con
+`clase="fiscalizacion"`, `emitir` (acreditación) y `emitir_manual` (efectivo o
+cheque) numeran en ese talonario, con el motivo INGRESOS POR FISCALIZACION. El
+período de un renglón es optativo (sin período, el importe queda a favor del
+empleador y se aplica en Aplicación de Cobros) y los intereses van aparte, en
+un renglón INTERESES POR FISCALIZACION que no cancela cuotas. La cuota de un
+acuerdo se sigue cobrando por el acuerdo: esto no le baja el saldo.
 
 EL RECIBO
 Es una orden de ingreso (`ingreso_ordenes`) de clase «cuota_sindical» y origen
@@ -511,6 +522,10 @@ def id_motivo_cuota(cur) -> int:
     return r["id"]
 
 
+def _motivo_de(cur, clase: str) -> int:
+    return FRA.id_motivo(cur, FRA.MOTIVO_CAPITAL) if clase == "fiscalizacion" else id_motivo_cuota(cur)
+
+
 def empresas(cur) -> dict:
     cur.execute("SELECT CUIT, razon_social FROM p_empresas")
     return {str(f["CUIT"]).zfill(11): (f["razon_social"] or "").strip() for f in cur.fetchall() if f["CUIT"]}
@@ -849,13 +864,19 @@ def _extracto_bloqueado(cur, id_extracto) -> dict:
     return e
 
 
-def leer_renglones(form) -> tuple[list[tuple[str, Decimal]], list[str]]:
+def leer_renglones(form, fisca: bool = False) -> tuple[list[tuple[str | None, Decimal]], list[str]]:
+    """Los períodos con su importe. `fisca`: el período es optativo (None) y puede
+    no haber ninguno, si el recibo es solo de intereses."""
     errores, out, vistos = [], [], set()
     for i, (per, imp) in enumerate(zip(form.getlist("r_periodo"), form.getlist("r_importe")), 1):
         if not (per.strip() or imp.strip()):
             continue
         p, v = periodo_de_form(per), leer_importe(imp)
-        if not p:
+        if fisca and not per.strip() and None in vistos:
+            errores.append("Hay más de un renglón sin período: sumá los importes en uno.")
+        if fisca and not per.strip():
+            vistos.add(None)
+        elif not p:
             errores.append(f"Renglón {i}: el período no es válido.")
         if not v or v <= 0:
             errores.append(f"Renglón {i}: el importe tiene que ser mayor que cero.")
@@ -864,15 +885,72 @@ def leer_renglones(form) -> tuple[list[tuple[str, Decimal]], list[str]]:
         if p:
             vistos.add(p)
         out.append((p, _d(v)))
-    if not out:
+    if not out and not fisca:
         errores.append("Cargá al menos un período.")
     return out, errores
 
 
+def leer_interes(form) -> tuple[Decimal, list[str]]:
+    """Los intereses del recibo de fiscalización (vacío = sin intereses)."""
+    t = (form.get("r_interes") or "").strip()
+    v = leer_importe(t) if t else 0
+    if v is None or v < 0:
+        return Decimal("0"), ["El importe de los intereses no es válido."]
+    return _d(v), []
+
+
+def _validar_renglones(renglones, clase: str, interes: Decimal) -> Decimal:
+    """Las reglas de los renglones, iguales desde el extracto y a mano. Devuelve el total."""
+    fisca = clase == "fiscalizacion"
+    if clase not in ("cuota_sindical", "fiscalizacion"):
+        raise ErrorRecibo("Ese tipo de recibo no se emite desde acá.")
+    if interes and not fisca:
+        raise ErrorRecibo("Los intereses van en un recibo de fiscalización.")
+    if interes < 0:
+        raise ErrorRecibo("Los intereses no pueden ser negativos.")
+    if not renglones and not interes:
+        raise ErrorRecibo("Cargá al menos un importe." if fisca else "Cargá al menos un período.")
+    hoy = datetime.date.today().strftime("%Y%m")
+    for p, imp in renglones:
+        if not p and not fisca:
+            raise ErrorRecibo("Hay un período que no es válido.")
+        if p and p > hoy:
+            raise ErrorRecibo(f"El período {periodo_txt(p)} todavía no empezó.")
+        if imp <= 0:
+            raise ErrorRecibo("Hay un importe en cero.")
+    if len({p for p, _ in renglones}) != len(renglones):
+        raise ErrorRecibo("Hay un período repetido.")
+    return sum((_d(imp) for _, imp in renglones), Decimal("0")) + _d(interes)
+
+
+def _grabar_renglones(cur, id_orden: int, renglones, *, clase: str, interes: Decimal, motivo: int, razon: str,
+                      cuit_emp: str, id_extracto: int | None, uid) -> None:
+    """Un renglón por período (y el de intereses), cada uno aplicado a la cuota de su
+    período hasta su saldo: lo que sobra, o no tiene período, queda sin aplicar."""
+    filas = []
+    for p, imp in sorted(renglones, key=lambda x: x[0] or ""):
+        rotulo = "FISCALIZACION" if clase == "fiscalizacion" else MOTIVO_CUOTA
+        filas.append((motivo, " ".join(x for x in (rotulo, periodo_txt(p)) if x), imp, p))
+    if interes:
+        filas.append((FRA.id_motivo(cur, FRA.MOTIVO_INTERES), "INTERESES FISCALIZACION", interes, None))
+    ids = []
+    for id_motivo, txt, imp, p in filas:
+        cur.execute("""INSERT INTO ingreso_ordenes_detalle (id_orden, tipo, id_motivo_ingreso, descripcion, importe,
+                                                            moneda, periodo, cuit, id_extracto_origen)
+                       VALUES (%s, 'ingreso', %s, %s, %s, 'ARS', %s, %s, %s)""",
+                    (id_orden, id_motivo, f"{txt} · {razon} (CUIT {cuit_emp})"[:200], imp, p, cuit_emp, id_extracto))
+        if p:
+            ids.append(cur.lastrowid)
+    if ids:
+        fa.aplicar_automatico(cur, cuits=[cuit_emp], ids_detalle=ids, origen_periodo="recibo", id_usuario=uid)
+
+
 def emitir(cur, id_extracto: int, cuit_emp: str, renglones: list[tuple[str, Decimal]], uid,
-           observaciones: str | None = None, recordar: bool = False) -> dict:
+           observaciones: str | None = None, recordar: bool = False, clase: str = "cuota_sindical",
+           interes: Decimal = Decimal("0")) -> dict:
     """Emite el recibo de una acreditación. Con el cursor de una transacción:
-    si algo falla, no queda nada. Devuelve id_orden, nro y si se concilió."""
+    si algo falla, no queda nada. Devuelve id_orden, nro y si se concilió.
+    `clase` fiscalizacion: del talonario de fiscalización, sin acuerdo de pago."""
     e = _extracto_bloqueado(cur, id_extracto)
     cuit_emp = digitos(cuit_emp)
     cur.execute("SELECT id, razon_social FROM p_empresas WHERE CUIT = %s", (int(cuit_emp) if cuit_emp else 0,))
@@ -880,50 +958,32 @@ def emitir(cur, id_extracto: int, cuit_emp: str, renglones: list[tuple[str, Deci
     if not empresa:
         raise ErrorRecibo(f"El CUIT {cuit_emp or '—'} no está en Empleadores.")
     total = _d(e["credito"])
-    hoy = datetime.date.today().strftime("%Y%m")
-    for p, imp in renglones:
-        if not p:
-            raise ErrorRecibo("Hay un período que no es válido.")
-        if p > hoy:
-            raise ErrorRecibo(f"El período {periodo_txt(p)} todavía no empezó.")
-        if imp <= 0:
-            raise ErrorRecibo("Hay un importe en cero.")
-    if len({p for p, _ in renglones}) != len(renglones):
-        raise ErrorRecibo("Hay un período repetido.")
-    suma = sum((imp for _, imp in renglones), Decimal("0"))
+    suma = _validar_renglones(renglones, clase, interes)
     if abs(suma - total) >= CENT:
-        raise ErrorRecibo(f"Los períodos suman {pesos(suma)} y la acreditación es de {pesos(total)}: tienen que dar lo mismo.")
+        raise ErrorRecibo(f"{'Los importes' if clase == 'fiscalizacion' else 'Los períodos'} suman {pesos(suma)} y la acreditación es de {pesos(total)}: tienen que dar lo mismo.")
     error = _fecha_valida(cur, e["fecham"])
     if error:
         raise ErrorRecibo(error)
-    motivo = id_motivo_cuota(cur)
+    motivo = _motivo_de(cur, clase)
     razon = (empresa["razon_social"] or "").strip()
 
-    talon = RT.reservar(cur, "cuota_sindical")
+    talon = RT.reservar(cur, clase)
     nro_orden = proximo_numero(cur, "ingreso_ordenes", e["fecham"])
     nro = talon["texto"]
     obs = " · ".join(x for x in (
-        f"Recibo de cuota sindical desde el extracto de {e['cuenta']}",
+        f"Recibo de {RT.NOMBRE_CLASE[clase]} desde el extracto de {e['cuenta']}",
         f"acreditación del {e['fecham']:%d/%m/%Y}", f"ref. {e['ref_nro']}" if e["ref_nro"] else None,
         (e["concepto"] or "").strip() or None,
         f"pagó {digitos(e['cuit'])}" if digitos(e["cuit"]) and digitos(e["cuit"]) != cuit_emp else None,
         observaciones) if x)[:2000]
     cur.execute("""INSERT INTO ingreso_ordenes (nro_orden, id_talonario, nro_recibo, clase, anio, fecha, estado, id_cuenta,
                                                 importe_total, moneda, origen, observaciones, id_usuario_creacion)
-                   VALUES (%s, %s, %s, 'cuota_sindical', %s, %s, 'confirmado', %s, %s, 'ARS', 'extracto', %s, %s)""",
-                (nro_orden, talon["id"], talon["nro"], e["fecham"].year, e["fecham"], e["c_cuentas_de_fondos_id"], total,
+                   VALUES (%s, %s, %s, %s, %s, %s, 'confirmado', %s, %s, 'ARS', 'extracto', %s, %s)""",
+                (nro_orden, talon["id"], talon["nro"], clase, e["fecham"].year, e["fecham"], e["c_cuentas_de_fondos_id"], total,
                  obs, uid))
     id_orden = cur.lastrowid
-    ids_detalle = []
-    for p, imp in sorted(renglones):
-        cur.execute("""INSERT INTO ingreso_ordenes_detalle (id_orden, tipo, id_motivo_ingreso, descripcion, importe,
-                                                            moneda, periodo, cuit, id_extracto_origen)
-                       VALUES (%s, 'ingreso', %s, %s, %s, 'ARS', %s, %s, %s)""",
-                    (id_orden, motivo, f"CUOTA SINDICAL {periodo_txt(p)} · {razon} (CUIT {cuit_emp})"[:200],
-                     imp, p, cuit_emp, e["id"]))
-        ids_detalle.append(cur.lastrowid)
-    # Cada renglón, a la cuota de su período (hasta su saldo): lo que sobra queda sin aplicar.
-    fa.aplicar_automatico(cur, cuits=[cuit_emp], ids_detalle=ids_detalle, origen_periodo="recibo", id_usuario=uid)
+    _grabar_renglones(cur, id_orden, renglones, clase=clase, interes=interes, motivo=motivo, razon=razon,
+                      cuit_emp=cuit_emp, id_extracto=e["id"], uid=uid)
     cur.execute("INSERT INTO ingreso_ordenes_cuentas (id_orden, id_cuenta_fondos, importe) VALUES (%s, %s, %s)",
                 (id_orden, e["c_cuentas_de_fondos_id"], total))
     mf.registrar_ingreso(cur, id_orden)
@@ -968,9 +1028,11 @@ def cuentas_manual(cur) -> list[dict]:
 
 
 def emitir_manual(cur, cuit_emp: str, renglones: list[tuple[str, Decimal]], uid, *, fecha: datetime.date,
-                  id_cuenta: int, valores: list[dict], observaciones: str | None = None, fecha_valida=None) -> dict:
-    """El recibo de cuota sindical cobrado en efectivo (caja) o con cheques
-    (cartera + sus valores de terceros). Con el cursor de una transacción."""
+                  id_cuenta: int, valores: list[dict], observaciones: str | None = None, fecha_valida=None,
+                  clase: str = "cuota_sindical", interes: Decimal = Decimal("0")) -> dict:
+    """El recibo de cuota sindical —o de fiscalización sin acuerdo, `clase`—
+    cobrado en efectivo (caja) o con cheques (cartera + sus valores de
+    terceros). Con el cursor de una transacción."""
     cuit_emp = digitos(cuit_emp)
     cur.execute("SELECT id, razon_social FROM p_empresas WHERE CUIT = %s", (int(cuit_emp) if cuit_emp else 0,))
     empresa = cur.fetchone()
@@ -982,56 +1044,37 @@ def emitir_manual(cur, cuit_emp: str, renglones: list[tuple[str, Decimal]], uid,
         raise ErrorRecibo("Elegí la caja (efectivo) o una cartera (cheques) habilitada.")
     if not fecha:
         raise ErrorRecibo("Falta la fecha del cobro.")
-    hoy = datetime.date.today().strftime("%Y%m")
-    if not renglones:
-        raise ErrorRecibo("Cargá al menos un período.")
-    for p, imp in renglones:
-        if not p:
-            raise ErrorRecibo("Hay un período que no es válido.")
-        if p > hoy:
-            raise ErrorRecibo(f"El período {periodo_txt(p)} todavía no empezó.")
-        if imp <= 0:
-            raise ErrorRecibo("Hay un importe en cero.")
-    if len({p for p, _ in renglones}) != len(renglones):
-        raise ErrorRecibo("Hay un período repetido.")
-    total = sum((_d(imp) for _, imp in renglones), Decimal("0"))
+    total = _validar_renglones(renglones, clase, interes)
     cartera = cta["tipo_de_cuenta"] == "R"
     if cartera:
         if not valores:
             raise ErrorRecibo(f"«{cta['nombre']}» es una cartera: cargá los cheques que entran.")
         suma = sum((_d(v["importe"]) for v in valores), Decimal("0"))
         if abs(suma - total) >= CENT:
-            raise ErrorRecibo(f"Los cheques suman {pesos(suma)} y los períodos {pesos(total)}: tienen que dar lo mismo.")
+            raise ErrorRecibo(f"Los cheques suman {pesos(suma)} y el recibo {pesos(total)}: tienen que dar lo mismo.")
     elif valores:
         raise ErrorRecibo("Los cheques entran a una cartera, no a la caja: elegí la cartera.")
     if fecha_valida:
         error = fecha_valida(cur, fecha)
         if error:
             raise ErrorRecibo(error)
-    motivo = id_motivo_cuota(cur)
+    motivo = _motivo_de(cur, clase)
     razon = (empresa["razon_social"] or "").strip()
 
-    talon = RT.reservar(cur, "cuota_sindical")
+    talon = RT.reservar(cur, clase)
     nro_orden = proximo_numero(cur, "ingreso_ordenes", fecha)
     medio = TIPOS_CUENTA_MANUAL[cta["tipo_de_cuenta"]].lower()
     obs = " · ".join(x for x in (
-        f"Recibo de cuota sindical cobrado en {medio} ({cta['nombre']})",
+        f"Recibo de {RT.NOMBRE_CLASE[clase]} cobrado en {medio} ({cta['nombre']})",
         (f"cheque{'s' if len(valores) > 1 else ''} " + ", ".join(v["nro_cheque"] for v in valores)) if valores else None,
         observaciones) if x)[:2000]
     cur.execute("""INSERT INTO ingreso_ordenes (nro_orden, id_talonario, nro_recibo, clase, anio, fecha, estado, id_cuenta,
                                                 importe_total, moneda, origen, observaciones, id_usuario_creacion)
-                   VALUES (%s, %s, %s, 'cuota_sindical', %s, %s, 'confirmado', %s, %s, 'ARS', 'manual', %s, %s)""",
-                (nro_orden, talon["id"], talon["nro"], fecha.year, fecha, cta["id"], total, obs, uid))
+                   VALUES (%s, %s, %s, %s, %s, %s, 'confirmado', %s, %s, 'ARS', 'manual', %s, %s)""",
+                (nro_orden, talon["id"], talon["nro"], clase, fecha.year, fecha, cta["id"], total, obs, uid))
     id_orden = cur.lastrowid
-    ids_detalle = []
-    for p, imp in sorted(renglones):
-        cur.execute("""INSERT INTO ingreso_ordenes_detalle (id_orden, tipo, id_motivo_ingreso, descripcion, importe,
-                                                            moneda, periodo, cuit)
-                       VALUES (%s, 'ingreso', %s, %s, %s, 'ARS', %s, %s)""",
-                    (id_orden, motivo, f"CUOTA SINDICAL {periodo_txt(p)} · {razon} (CUIT {cuit_emp})"[:200],
-                     imp, p, cuit_emp))
-        ids_detalle.append(cur.lastrowid)
-    fa.aplicar_automatico(cur, cuits=[cuit_emp], ids_detalle=ids_detalle, origen_periodo="recibo", id_usuario=uid)
+    _grabar_renglones(cur, id_orden, renglones, clase=clase, interes=interes, motivo=motivo, razon=razon,
+                      cuit_emp=cuit_emp, id_extracto=None, uid=uid)
     cur.execute("INSERT INTO ingreso_ordenes_cuentas (id_orden, id_cuenta_fondos, importe) VALUES (%s, %s, %s)",
                 (id_orden, cta["id"], total))
     for v in valores:
@@ -1227,6 +1270,8 @@ def emitir_uno(id_extracto):
             if id_acuerdo and not acuerdo:
                 errores.append("Ese acuerdo de pago no es de este empleador o ya no debe nada.")
             est = FRA.estado_cobro(cur, acuerdo) if acuerdo else None
+            # Fiscalización sin acuerdo: el recibo sale del talonario de fiscalización.
+            fisca = request.values.get("clase") == "fiscalizacion" and not id_acuerdo
             # Sin empleador (sin CUIT en el extracto o sin identificar): las cuotas
             # impagas de los últimos períodos que dan justo el importe.
             candidatos = (candidatos_por_importe(cur, e["credito"], e["fecham"], emp_todas)
@@ -1234,6 +1279,9 @@ def emitir_uno(id_extracto):
 
     renglones = [(p, imp) for p, imp in distribuir(e["credito"], e["fecham"],
                                                      {p: v["saldo"] for p, v in saldos.items()})] if razon else []
+    if fisca and razon:
+        # No se sugiere un período: se tildan los que paga, o queda sin período.
+        renglones = [(None, _d(e["credito"]))]
     if modo_afiliado:
         renglones = RA.periodos(e["credito"], e["fecham"], cfg["cuota"])
     # Lo que pagó un afiliado por el empleador de su ficha se reconoce solo
@@ -1241,7 +1289,7 @@ def emitir_uno(id_extracto):
     # la relación es de la cuota sindical y no se lleva su cuota social.
     recordar = (pagador != elegido and len(pagador) == 11 and elegido not in rel.get(pagador, ())
                 and not (sugerido["como"] == "por_afiliado" and elegido == sugerido["cuit"]))
-    obs = ""
+    obs, interes_f = "", Decimal("0")
     imput = dict(FRA.sugerir(est["cuotas"], e["credito"])) if est else {}
     accion = request.form.get("accion") if request.method == "POST" else None
 
@@ -1275,7 +1323,10 @@ def emitir_uno(id_extracto):
         recordar = bool(request.form.get("recordar"))
         obs = " ".join((request.form.get("observaciones") or "").split())[:250]
         if accion == "emitir":
-            renglones, errores = leer_renglones(request.form)
+            renglones, errores = leer_renglones(request.form, fisca)
+            if fisca:
+                interes_f, errores_i = leer_interes(request.form)
+                errores += errores_i
         else:
             imput = dict(leer_imputaciones(request.form))
             errores = [] if acuerdo else ["Elegí el acuerdo de pago."]
@@ -1287,7 +1338,8 @@ def emitir_uno(id_extracto):
                 conn.begin()
                 with conn.cursor() as cur:
                     if accion == "emitir":
-                        r = emitir(cur, id_extracto, elegido, renglones, _uid(), obs or None, recordar)
+                        r = emitir(cur, id_extracto, elegido, renglones, _uid(), obs or None, recordar,
+                                   clase="fiscalizacion" if fisca else "cuota_sindical", interes=interes_f)
                     else:
                         r = FRA.emitir(cur, id_acuerdo=acuerdo["id"], imputaciones=list(imput.items()), uid=_uid(),
                                        extracto=_extracto_bloqueado(cur, id_extracto), observaciones=obs or None,
@@ -1305,7 +1357,8 @@ def emitir_uno(id_extracto):
                 conn.close()
             if not errores:
                 if accion == "emitir":
-                    texto = f"Recibo {r['nro']} emitido a {r['razon']} por {pesos(e['credito'])}."
+                    texto = (f"Recibo {'de fiscalización ' if fisca else ''}{r['nro']} emitido a {r['razon']} "
+                             f"por {pesos(e['credito'])}.")
                 else:
                     texto = (f"Recibo de fiscalización {r['nro']} emitido a {r['razon']} por {pesos(r['total'])}: "
                              f"{pesos(r['capital'])} de cuota sindical del acta y {pesos(r['interes'])} de intereses."
@@ -1325,6 +1378,7 @@ def emitir_uno(id_extracto):
                            como=COMO, estados=ESTADOS, periodo_mes=periodo_anterior(e["fecham"]),
                            hoy=datetime.date.today().strftime("%Y-%m"),
                            acuerdos=acuerdos, acuerdo=acuerdo, est=est, imput=imput, capital=capital, interes=interes,
+                           fisca=fisca, interes_f=interes_f,
                            candidatos=candidatos, periodos_atras=PERIODOS_ATRAS,
                            estados_cuota=ESTADOS_CUOTA,
                            modo_afiliado=modo_afiliado, afi=afi, cfg=cfg, cubierta=cubierta,
@@ -1338,7 +1392,8 @@ def emitir_uno(id_extracto):
 def emitir_manual_pantalla():
     """El recibo de cuota sindical cobrado en efectivo o con cheques, sin
     acreditación del banco (emitir_manual): el empleador (?cuit=), la fecha, la
-    caja o la cartera (con los cheques) y los períodos que paga."""
+    caja o la cartera (con los cheques) y los períodos que paga.
+    ?clase=fiscalizacion: del talonario de fiscalización, sin acuerdo."""
     salida = _guardia()
     if salida:
         return salida
@@ -1347,6 +1402,8 @@ def emitir_manual_pantalla():
     f = request.form
     post = request.method == "POST"
     hoy = datetime.date.today()
+    fisca = request.values.get("clase") == "fiscalizacion"
+    interes_f = Decimal("0")
     with get_connection() as conn:
         with conn.cursor() as cur:
             faltan = falta_esquema(cur)
@@ -1372,7 +1429,10 @@ def emitir_manual_pantalla():
     renglones: list[tuple[str, Decimal]] = []
     valores: list[dict] = []
     if post:
-        renglones, errores_r = leer_renglones(f)
+        renglones, errores_r = leer_renglones(f, fisca)
+        if fisca:
+            interes_f, errores_i = leer_interes(f)
+            errores_r += errores_i
         o, errores_v = _leer_orden(f)
         valores = o["valores"]
         cta = por_id.get(id_cuenta)
@@ -1389,7 +1449,8 @@ def emitir_manual_pantalla():
                 conn.begin()
                 with conn.cursor() as cur:
                     r = emitir_manual(cur, elegido, renglones, _uid(), fecha=fecha, id_cuenta=id_cuenta,
-                                      valores=valores, observaciones=obs or None, fecha_valida=_fecha_valida)
+                                      valores=valores, observaciones=obs or None, fecha_valida=_fecha_valida,
+                                      clase="fiscalizacion" if fisca else "cuota_sindical", interes=interes_f)
                 conn.commit()
             except ERRORES as ex:
                 conn.rollback()
@@ -1400,7 +1461,7 @@ def emitir_manual_pantalla():
             finally:
                 conn.close()
             if not errores:
-                flash(f"Recibo {r['nro']} emitido a {r['razon']} por {pesos(r['total'])}, cobrado en {r['medio']}"
+                flash(f"Recibo {'de fiscalización ' if fisca else ''}{r['nro']} emitido a {r['razon']} por {pesos(r['total'])}, cobrado en {r['medio']}"
                       + (f" ({r['cheques']} cheque{'s' if r['cheques'] > 1 else ''} en cartera)." if r["cheques"] else "."))
                 return redirect(url_for("fisca_rec.recibo", id_orden=r["id_orden"]))
     periodos = sorted(set(saldos) | set(sin_liq), reverse=True)
@@ -1408,7 +1469,7 @@ def emitir_manual_pantalla():
                            tipos_valor=TIPOS_VALOR, elegido=elegido, razon=razon, saldos=saldos, sin_liq=sin_liq,
                            periodos=periodos, renglones=renglones, valores=valores, fecha=fecha or hoy,
                            id_cuenta=id_cuenta, obs=obs, acuerdos=acuerdos, periodo_mes=periodo_anterior(hoy),
-                           hoy=hoy, mes_max=hoy.strftime("%Y-%m"),
+                           hoy=hoy, mes_max=hoy.strftime("%Y-%m"), fisca=fisca, interes_f=interes_f,
                            volver=request.values.get("volver") if re.match(r"^/(?![/\\])", request.values.get("volver") or "")
                            else url_for("fisca_rec.lista"))
 
@@ -1591,7 +1652,9 @@ def recibo_pdf(o: dict):
                  "ANULADO" if o["estado"] == "anulado" else None)
     razon = escape((o["empresa"] or {}).get("razon_social") or "—")
     x = o["acuerdo"] or {}
-    if fisca:
+    if fisca and not x:
+        concepto = "en concepto de fiscalización de la cuota sindical"
+    elif fisca:
         concepto = (f"en concepto de pago del acuerdo de pago {escape(x.get('nro_acuerdo') or '—')} del acta de fiscalización "
                     f"{escape(x.get('nro_acta') or '—')}")
     else:
@@ -1601,17 +1664,19 @@ def recibo_pdf(o: dict):
         f"(<b>{P._pesos(o['importe_total'])}</b>) {concepto}.", fontSize=10, leading=15, spaceAfter=10))
     datos = [("Número", escape(o["numero"])), ("Fecha", P._fecha(o["fecha"])), ("Empleador", razon),
              ("CUIT", P._cuit(o["cuit"])), ("Importe", P._pesos(o["importe_total"]))]
-    if fisca:
+    if x:
         datos += [("Acta", escape(x.get("nro_acta") or "—")), ("Acuerdo de pago", escape(x.get("nro_acuerdo") or "—"))]
     doc.datos("RECIBO", datos)
-    if fisca:
+    if x:
         doc.tabla("CUOTAS DEL ACUERDO", ["Cuota", "Vencimiento", "Importe de la cuota", "Pagado con este recibo"],
                   [[f"{c['nro_cuota']} de {x.get('cantidad_cuotas') or '—'}", P._fecha(c["vencimiento"]),
                     P._pesos(c["importe_cuota"]), P._pesos(c["importe"])] for c in o["imputaciones"]],
                   [3.0, 3.5, 4.5, 5.0], derecha=(2, 3), total=("Total", P._pesos(o["importe_total"])))
-        filas = [[periodo_txt(d["periodo"]), "Cuota sindical del período", P._pesos(d["importe"])]
-                 for d in o["detalle"] if not d["es_interes"]]
-        filas += [["—", "Intereses resarcitorios y de financiación", P._pesos(d["importe"])]
+    if fisca:
+        filas = [[periodo_txt(d["periodo"]) or "—",
+                  "Cuota sindical del período" if d["periodo"] else "Fiscalización de la cuota sindical",
+                  P._pesos(d["importe"])] for d in o["detalle"] if not d["es_interes"]]
+        filas += [["—", "Intereses resarcitorios y de financiación" if x else "Intereses", P._pesos(d["importe"])]
                   for d in o["detalle"] if d["es_interes"]]
         doc.tabla("IMPUTACIÓN", ["Período", "Concepto", "Importe"], filas, [3.0, 10.0, 3.0], derecha=(2,),
                   total=("Total", P._pesos(o["importe_total"])))

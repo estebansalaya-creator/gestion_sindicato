@@ -22,7 +22,8 @@ acepta a quien tiene esta pantalla aunque no tenga la de emisión.
 APLICADO: lo que el recibo ya canceló de deuda. Uno de cuota sindical, lo
 aplicado a las cuotas liquidadas (`fisca_aplicacion`, por sus renglones); uno
 de fiscalización, lo imputado a las cuotas de su acuerdo de pago
-(`fisca_acuerdo_imputacion`). Lo que falta queda a favor del empleador. Uno al
+(`fisca_acuerdo_imputacion`) o, sin acuerdo (22/12/2026, y los de AEDA), lo
+aplicado a las cuotas más sus intereses, que no cancelan nada. Lo que falta queda a favor del empleador. Uno al
 afiliado no se aplica a nada: cuenta como aplicado del todo.
 
 Sin sql/recibos_afiliados_20261115.sql no hay `cuil_afiliado`: la consulta usa
@@ -66,8 +67,12 @@ SQL_FROM = """
                   GROUP BY dd.id_orden) ap ON ap.id_orden = o.id
       LEFT JOIN (SELECT id_orden, SUM(importe) AS aplicado
                    FROM fisca_acuerdo_imputacion GROUP BY id_orden) ai ON ai.id_orden = o.id
+      LEFT JOIN (SELECT di.id_orden, SUM(di.importe) AS importe
+                   FROM ingreso_ordenes_detalle di JOIN c_motivos_de_ingreso mi ON mi.id = di.id_motivo_ingreso
+                  WHERE mi.descripcion = 'INTERESES POR FISCALIZACION' GROUP BY di.id_orden) it ON it.id_orden = o.id
 """
-SQL_APLICADO = ("(CASE WHEN o.clase = 'fiscalizacion' THEN COALESCE(ai.aplicado, 0) "
+SQL_APLICADO = ("(CASE WHEN o.clase = 'fiscalizacion' AND o.id_acuerdo IS NOT NULL THEN COALESCE(ai.aplicado, 0) "
+                "WHEN o.clase = 'fiscalizacion' THEN COALESCE(ap.aplicado, 0) + COALESCE(it.importe, 0) "
                 "WHEN o.clase = 'afiliado' THEN o.importe_total ELSE COALESCE(ap.aplicado, 0) END)")
 SQL_RAZON = "COALESCE(e.razon_social, ac.razon_social, af.apellido_nombres)"
 _TIENE_CUIL: dict = {}

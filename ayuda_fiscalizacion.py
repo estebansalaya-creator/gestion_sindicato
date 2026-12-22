@@ -294,7 +294,7 @@ SECCIONES = [
  "titulo": "Recibo en efectivo o cheque",
  "url": "/fiscalizacion/recibos",
  "endpoints": ["fisca_rec.emitir_manual_pantalla"],
- "resumen": "La cuota sindical que el empleador paga en el sindicato, en efectivo o con cheques, sin pasar por el banco.",
+ "resumen": "Lo que el empleador paga en el sindicato, en efectivo o con cheques, sin pasar por el banco: cuota sindical o fiscalización.",
  "bloques": [
    {"tipo": "texto", "html":
     "Se abre con <b>Recibo en efectivo o cheque</b> en Emisión de Recibos o en el estado de cuenta del "
@@ -309,12 +309,18 @@ SECCIONES = [
      "<b>Emitir el recibo</b>: queda el ingreso en la caja o la cartera y el PDF con la forma de pago.",
    ]},
    {"tipo": "criterio", "html":
+    "<b>Recibo de fiscalización.</b> En «Qué se cobra» se elige <b>Fiscalización</b> (o se entra con el botón "
+    "<b>Recibo de fiscalización</b>): el número sale del talonario de fiscalización y no hace falta un acta ni "
+    "un acuerdo. El período es optativo: con período cancela la cuota de ese mes; sin período queda a favor del "
+    "empleador y se aplica después en Aplicación de Cobros. Los <b>intereses</b> van en su propio campo y no "
+    "cancelan cuotas. Si el pago entró por el banco, la misma opción está al emitir desde la acreditación."},
+   {"tipo": "criterio", "html":
     "Los cheques quedan <b>en cartera</b> (Tesorería → Valores de Terceros) y se depositan desde Tesorería "
     "con un depósito. Sin CUIT del librador se toma el del empleador."},
    {"tipo": "aviso", "html":
     "Lo que entró por el banco (transferencia o depósito) se emite desde su acreditación en Emisión de "
-    "Recibos, para que quede conciliado. Si lo que paga es una cuota de un acuerdo de pago, el recibo es de "
-    "fiscalización y se emite con «Cobrar» en el acuerdo. Se anula en Tesorería → Anulaciones."},
+    "Recibos, para que quede conciliado. Si lo que paga es una cuota de un acuerdo de pago, el recibo "
+    "se emite con «Cobrar» en el acuerdo: uno emitido desde acá no le baja el saldo. Se anula en Tesorería → Anulaciones."},
  ]},
 
 # ── Fiscalización ───────────────────────────────────────────────────────────

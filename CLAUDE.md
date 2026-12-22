@@ -216,7 +216,7 @@ repetiría en la URL lo que dice el dominio.
 /fiscalizacion/fiscalizadores  ABM, ?edit=ID, ?nuevo=1; POST accion=guardar|borrar|baja|reactivar
 /fiscalizacion/recibos       acreditaciones de una cuenta: ?cuenta, ?desde, ?hasta; /emitir/<id_extracto> (?cuit=,
                              ?acuerdo= como recibo de fiscalización);
-                             /emitir_lote POST; /manual GET/POST (?cuit=, ?volver=: en efectivo o cheque);
+                             /emitir_lote POST; /manual GET/POST (?cuit=, ?clase=fiscalizacion, ?volver=: en efectivo o cheque);
                              /<id_orden> recibo, /<id_orden>/pdf; /relacion POST, /relacion/<id>/baja POST;
                              /asociar POST (de quién es un pago), /afiliado/<id>/baja POST
 /beneficios/ymca/adheridos   nómina (?edit=ID, ?cuil=&desde= alta precargada); POST accion=guardar|baja|borrar
@@ -1124,6 +1124,13 @@ se emiten a un acta, como en OSEDA.
   INTERESES POR FISCALIZACION (motivo nuevo, con la cuenta contable de fiscalización: **a revisar con el contador**),
   que no es cobro de cuota. Proporcional y no «primero los intereses» (art. 903 CCyC): decidido así para que la cuenta
   corriente baje con cada cuota; a revisar.
+- **Fiscalización sin acuerdo** (pedido del 22/12/2026: poder emitir del talonario de fiscalización; hasta entonces
+  X 0002 pedía sí o sí un acuerdo): `clase="fiscalizacion"` en `fisca_recibos.emitir` (acreditación,
+  `/emitir/<id>?clase=fiscalizacion`) y `emitir_manual` (efectivo o cheque, `/manual?clase=fiscalizacion`). Número del
+  talonario de fiscalización, sin `id_acta` ni `id_acuerdo`. Motivo INGRESOS POR FISCALIZACION; el período es optativo
+  (con período se aplica a esa cuota; sin él queda a favor, para Aplicación de Cobros) y los intereses van aparte
+  (INTERESES POR FISCALIZACION, no cancelan cuotas). No le baja el saldo a un acuerdo: esa cuota va por el acuerdo. En
+  Recibos Emitidos, lo aplicado de uno sin acuerdo es lo de sus renglones más los intereses (también los de AEDA).
 - **El acuerdo**: sin saldo pasa solo a «cancelado» (`MOTIVO_PAGADO`); anular un recibo en Tesorería → Anulaciones lo
   vuelve a «vigente» si lo había cancelado el pago. Con recibos no se modifica el cronograma.
 - **Talonarios ABM**: un talonario con recibos cuenta como usado (no cambia punto de venta, letra ni desde).
