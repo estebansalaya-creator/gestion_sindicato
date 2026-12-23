@@ -109,6 +109,8 @@ gestion_sindicato/
   asientos_automaticos.py plantillas de asientos (c_asientos_automaticos): las reglas, sin Flask
   ajuste_inflacion.py     índices de inflación (archivo, API de INDEC) y RECPAM: las reglas, sin Flask
   contabilidad_ajustes.py Contabilidad › Asientos Automáticos, Índices de Inflación y RECPAM
+  libro_trabajo.py        los asientos que generarían los pagos y el débito de los cheques propios: las reglas, sin Flask
+  contabilidad_libro_trabajo.py  Contabilidad › Libro de trabajo: verlos y exportarlos al sistema externo
   pagos.py                circuito de pagos: órdenes, aprobación, emisión, anulación, certificados, ABM de config
   pagos_datos.py          capa de datos de pagos: armar órdenes, niveles de aprobación, ejecutar el pago
   pagos_pdf.py            PDF de la orden de pago y del certificado de retención
@@ -332,6 +334,7 @@ repetiría en la URL lo que dice el dominio.
 /contabilidad/automaticos   ?edit=ID, ?nuevo=1, ?generar=ID; POST accion=guardar|borrar|generar
 /contabilidad/indices       ?indice, ?ejercicio, ?edit, ?nuevo; POST accion=guardar_indice|borrar_indice|guardar_valor
                             |borrar_valor|importar|indec; /modelo (el .csv de ejemplo)
+/contabilidad/libro_trabajo ?desde, ?hasta, ?solo=descuadrados; /exportar ?desde&hasta (formato del sistema externo)
 /contabilidad/recpam        ?ejercicio, ?indice, ?cuenta_recpam, ?contrapartida; POST periodos (genera borradores)
 /pagos/ordenes              órdenes de pago; /nueva (proveedores con saldo), /nueva/<id_proveedor>,
                             /anticipo/nueva, /concepto/nueva
@@ -1934,7 +1937,7 @@ reintegros (pantalla de reintegros)                      ─┘     → «aproba
   reintegros por su saldo. Nada se borra.
 - **Imputaciones contables** (`pago_imputaciones_config`): la cuenta del anticipo (debe, activo) y la
   de cada retención (haber, pasivo) y la de los cheques propios (`cheque_propio`: haber, pasivo, una sola
-  activa; pedido del 23/12/2026, todavía no la lee ningún asiento). Sin la del anticipo la orden se arma igual; el asiento queda
+  activa; pedido del 23/12/2026; la usa el libro de trabajo). Sin la del anticipo la orden se arma igual; el asiento queda
   para cuando haya contabilidad.
 - **Reintegros**: la orden la genera la pantalla de reintegros; aprobarla y pagarla es de esta
   ficha. Pagarla no cambia el estado del reintegro (`con_orden`), como en gestion_adm.
@@ -2290,8 +2293,12 @@ armada con estas tablas (alta, edición, confirmación, cierre, renumeración, i
   importar_aeda_cc_afiliados.py), con aviso. Confirmado si balancea; si no (12 en AEDA), en borrador. Se puede
   volver a correr (lo importado no se toca); no entra en períodos cerrados ni en fechas sin ejercicio:
   `--crear-ejercicios` abre los que falten por año calendario.
-- **No se trajo**: el libro de trabajo (los asientos que generarían las operaciones; en gestion_adm
-  `libro_trabajo.py`, que es de la obra social). El asiento de cierre se carga a mano (tipo «cierre»).
+- **Libro de trabajo** (23/12/2026, `libro_trabajo.py`, menú 113, `sql/menu_libro_trabajo_20261223.sql`): solo pagos
+  (OP) y débito de cheques propios (DC). Es una vista: no escribe en `c_asientos`. Saltea los pagos de AEDA cuyo
+  asiento ya se importó («OP n» = AEDA-PG-n). Cheques: un renglón por cheque contra la imputación `cheque_propio`
+  y, al conciliarse, el asiento que la cancela contra el banco; las dos cosas para pagos desde `CHEQUES_DESDE`
+  (01/12/2026), igual que en gestion_adm. Sin facturas, ingresos ni movimientos. Test: `tests/test_libro_trabajo.py`.
+- El asiento de cierre se carga a mano (tipo «cierre»).
 
 ## Contabilidad: informes, anulaciones y ajuste por inflación
 

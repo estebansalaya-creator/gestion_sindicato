@@ -62,6 +62,7 @@ from contabilidad_diario import cont_diario_bp                 # noqa: E402
 from contabilidad_informes import cont_inf_bp                  # noqa: E402
 from contabilidad_anulaciones import cont_anul_bp              # noqa: E402
 from contabilidad_ajustes import cont_aju_bp                   # noqa: E402
+from contabilidad_libro_trabajo import cont_lt_bp              # noqa: E402
 from pagos import pagos_bp                                      # noqa: E402
 from admin import admin_bp                                      # noqa: E402
 from talonarios import talonarios_bp                            # noqa: E402
@@ -534,6 +535,7 @@ app.register_blueprint(cont_diario_bp)
 app.register_blueprint(cont_inf_bp)
 app.register_blueprint(cont_anul_bp)
 app.register_blueprint(cont_aju_bp)
+app.register_blueprint(cont_lt_bp)
 app.register_blueprint(pagos_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(talonarios_bp)

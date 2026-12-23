@@ -30,8 +30,8 @@ asientos.py. Diferencias con gestion_adm:
   los del filtro de una vez.
 - Anular un asiento confirmado: Contabilidad › Anulaciones
   (contabilidad_anulaciones.py), o «Anular» en la ficha del asiento. El
-  «Libro de trabajo» de gestion_adm (los asientos que generarían las
-  operaciones) no se trajo: es de la obra social.
+  «Libro de trabajo» (los asientos que generarían los pagos) es otra opción:
+  contabilidad_libro_trabajo.py.
 """
 
 from __future__ import annotations

@@ -133,7 +133,37 @@ SECCIONES = [
     "Los asientos de AEDA (pagos, pases, ingresos, depósitos) se traen con <b>importar_aeda_asientos.py</b>: "
     "con su número y referencia de AEDA, confirmados si balancean. Los pagos de reintegros, que AEDA deja sin "
     "cuenta, se imputan al gasto del concepto del reintegro. Un asiento anulado se ve tachado, con su motivo en "
-    "la ficha. El libro de trabajo de la obra social (los asientos que generarían las operaciones) no se trajo."},
+    "la ficha. Los asientos que generarían los pagos hechos acá están en <b>Libro de trabajo</b>."},
+ ]},
+
+{
+ "grupo": "Contabilidad",
+ "id": "con_libro_trabajo",
+ "titulo": "Libro de trabajo",
+ "url": "/contabilidad/libro_trabajo",
+ "endpoints": ["cont_lt.ver"],
+ "resumen": "Los asientos que generarían los pagos del período, para el sistema contable externo.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "Elegí el rango de fechas y <b>Generar los asientos</b>.",
+     "Resolvé lo que quedó <b>sin imputar</b>: casi siempre es una cuenta que falta.",
+     "<b>Exportar al sistema contable externo</b>: un Excel con el mismo formato que el del Libro Diario.",
+   ]},
+   {"tipo": "criterio", "html":
+    "<b>No se guarda nada</b>: se calcula cada vez desde los pagos, así que corregir una imputación cambia el "
+    "asiento la próxima vez. No suma en el Mayor ni en los balances. Los pagos de AEDA cuyo asiento ya está en "
+    "el Libro Diario no se repiten."},
+   {"tipo": "campos", "items": [
+     ("Debe", "Proveedor: el rubro de pasivo de cada factura. Concepto: la cuenta del concepto de gasto o del "
+      "motivo de ingreso. Anticipo: su imputación. Reintegro: el concepto de gasto de la solicitud."),
+     ("Haber", "La cuenta de fondos de donde salió la plata y cada retención (Imputaciones Contables)."),
+     ("Cheques propios", "Un renglón por cheque, con número y vencimiento, contra la cuenta de Imputaciones "
+      "Contables, clase Cheques propios. Cuando el cheque se concilia, otro asiento con la fecha del débito la "
+      "cancela contra el banco. Vale para pagos desde el 01/12/2026; antes, o sin esa imputación, va al banco."),
+   ]},
+   {"tipo": "aviso", "html":
+    "Un pago sin cuenta no sale en el archivo: queda en la lista de sin imputar, con el motivo. Si un asiento no "
+    "cuadra, no se exporta nada hasta corregirlo."},
  ]},
 
 {

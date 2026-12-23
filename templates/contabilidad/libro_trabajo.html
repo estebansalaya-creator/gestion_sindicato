@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Libro de trabajo{% endblock %}
+
+{#
+  Libro de trabajo (cont_lt.ver): los asientos que generarían los pagos del
+  rango y el débito de los cheques propios. No se guardan. Lo que no se pudo
+  imputar va antes que los asientos: es lo que hay que resolver.
+#}
+
+{% macro tarjeta(icono, tipo, rotulo, valor, sub='') -%}
+<div class="kpi-card">
+  <div class="kpi-ico {{ tipo }}">{{ ui.icono(icono, 20) }}</div>
+  <div><div class="kpi-lbl">{{ rotulo }}</div><div class="kpi-val">{{ valor }}</div>
+    {% if sub %}<div class="kpi-sub">{{ sub }}</div>{% endif %}</div>
+</div>
+{%- endmacro %}
+
+{% block content %}
+{% set rango = {'desde': desde.isoformat() if desde else '', 'hasta': hasta.isoformat() if hasta else ''} %}
+<div class="page-header">
+  <div>
+    <h1>Libro de trabajo</h1>
+    <p>Los asientos que generarían los pagos. No se guardan: se calculan cada vez.</p>
+  </div>
+  <div class="page-header-acciones">
+    {% if lt and lt.asientos %}{{ ui.boton('Exportar al sistema contable externo', 'excel', chico=True, icono_='planilla', href=url_for('cont_lt.exportar_externo', **rango)) }}{% endif %}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+<div class="card">
+  <form method="get" action="{{ url_for('cont_lt.ver') }}" class="filter-bar">
+    {% call ui.filtro('Desde') %}<input type="date" name="desde" class="filtro" required value="{{ rango.desde }}">{% endcall %}
+    {% call ui.filtro('Hasta') %}<input type="date" name="hasta" class="filtro" required value="{{ rango.hasta }}">{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Generar los asientos</button>
+    <a href="{{ url_for('cont_lt.ver') }}" class="btn btn-secondary btn-sm">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+  </form>
+</div>
+
+{% if not lt %}
+{{ ui.aviso('Elegí el rango de fechas y tocá «Generar los asientos».', 'info') }}
+{% else %}
+<div class="kpi-row">
+  {% for r in lt.resumen %}{{ tarjeta('libro', 'info', r.nombre, r.asientos, '$ ' ~ (r.importe|miles)) }}{% endfor %}
+  {{ tarjeta('alerta', 'warn' if lt.avisos else 'ok', 'Sin imputar', lt.avisos|length, 'no salen en el archivo') }}
+  {{ tarjeta('alerta', 'danger' if descuadrados else 'ok', 'Descuadrados', descuadrados, 'debe distinto del haber') }}
+</div>
+{% if lt.en_diario %}{{ ui.aviso(lt.en_diario ~ ' pago(s) de AEDA del rango no se listan: su asiento ya está en el Libro Diario.', 'info') }}{% endif %}
+
+{% if lt.avisos %}
+<div class="card">
+  {{ ui.card_head('Sin imputar', nota='falta la cuenta: se resuelve en la imputación, el concepto o el rubro') }}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-avisos">
+      <thead><tr><th class="th-center">Fecha</th><th>Comprobante</th><th>Motivo</th></tr></thead>
+      <tbody>
+        {% for v in lt.avisos %}
+        <tr><td class="td-center">{{ v.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="td-fuerte">{% if v.id_orden and puede_orden %}<a href="{{ url_for('pagos.orden', id_orden=v.id_orden) }}">{{ v.detalle }}</a>{% else %}{{ v.detalle }}{% endif %}</td>
+          <td class="td-wrap">{{ v.motivo }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  {{ ui.card_head('Asientos que no cuadran' if solo else 'Asientos', nota=listados|length ~ ' asientos') }}
+  {% if descuadrados or solo %}
+  <div class="card-body fila">
+    {% if solo %}{{ ui.boton('Ver todos', 'secondary', chico=True, href=url_for('cont_lt.ver', **rango)) }}
+    {% else %}{{ ui.boton('Ver solo los que no cuadran', 'secondary', chico=True, href=url_for('cont_lt.ver', solo='descuadrados', **rango)) }}{% endif %}
+  </div>
+  {% endif %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-lt" data-sin-orden>
+      <thead><tr><th>Cuenta</th><th>Detalle</th><th class="th-right">Debe</th><th class="th-right">Haber</th></tr></thead>
+      <tbody>
+        {% for a in listados %}
+        <tr class="fila-grupo-cc">
+          <td class="td-fuerte" colspan="2">{{ a.fecha.strftime('%d/%m/%Y') }} · {{ a.detalle }}{% if not a.cuadra %} <span class="chip chip-alerta">no cuadra por {{ a.diferencia|miles }}</span>{% endif %}</td>
+          <td class="td-right td-fuerte">{{ a.total_debe|miles }}</td><td class="td-right td-fuerte">{{ a.total_haber|miles }}</td>
+        </tr>
+        {% for r in a.renglones %}
+        <tr>
+          <td><span class="td-mono">{{ r.codigo }}</span> {{ r.nombre }}</td>
+          <td class="td-wrap td-muted">{{ r.item }}</td>
+          <td class="td-right">{% if r.debe %}{{ r.debe|miles }}{% endif %}</td>
+          <td class="td-right">{% if r.haber %}{{ r.haber|miles }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+        {% else %}
+        <tr class="no-data-row"><td colspan="4" class="no-data">No hay asientos para mostrar en ese rango.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
