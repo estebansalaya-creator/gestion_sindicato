@@ -16,7 +16,7 @@
     <p>Lo cobrado con recibo, un mes por columna según la fecha del recibo (cuándo se cobró, no el período que paga).</p>
   </div>
   <div class="page-header-acciones">
-    {{ ui.boton('Recibos emitidos', 'secondary', href=url_for('rec_emi.lista', desde=f.desde, hasta=f.hasta, clase=f.clase or None)) }}
+    {{ ui.boton('Recibos emitidos', 'secondary', href=url_for('rec_emi.lista', desde=f.desde, hasta=f.hasta, clase=f.clase or None, cuenta=f.cuenta or None)) }}
   </div>
 </div>
 
@@ -76,7 +76,7 @@
       <tbody>
         {% for e in filas %}
         <tr>
-          <td class="td-mono">{% if e.cuit %}<a href="{{ url_for('rec_emi.lista', q=e.cuit, desde=f.desde, hasta=f.hasta, clase=f.clase or None) }}" title="Ver sus recibos">{{ e.cuit }}</a>{% else %}—{% endif %}</td>
+          <td class="td-mono">{% if e.cuit %}<a href="{{ url_for('rec_emi.lista', q=e.cuit, desde=f.desde, hasta=f.hasta, clase=f.clase or None, cuenta=f.cuenta or None) }}" title="Ver sus recibos">{{ e.cuit }}</a>{% else %}—{% endif %}</td>
           <td class="td-fuerte">{{ e.razon_social or 'Sin identificar' }}</td>
           {% for m in f.meses %}{% set v = e.meses.get(m) %}
           <td class="td-right nowrap" data-num="{{ v or 0 }}">{{ v | miles if v else '—' }}</td>

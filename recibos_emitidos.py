@@ -26,6 +26,10 @@ de fiscalización, lo imputado a las cuotas de su acuerdo de pago
 aplicado a las cuotas más sus intereses, que no cancelan nada. Lo que falta queda a favor del empleador. Uno al
 afiliado no se aplica a nada: cuenta como aplicado del todo.
 
+CUENTA: los recibos que vinieron de AEDA no tienen `ingreso_ordenes.id_cuenta`;
+su cuenta está solo en `ingreso_ordenes_cuentas`. Se usa siempre `SQL_CUENTA`
+(23/12/2026: filtrando por cuenta faltaban todos los de AEDA y los totales no daban).
+
 Sin sql/recibos_afiliados_20261115.sql no hay `cuil_afiliado`: la consulta usa
 NULL en su lugar (`_sql_from`).
 """
@@ -61,7 +65,9 @@ SQL_FROM = """
                    FROM ingreso_ordenes_detalle GROUP BY id_orden) d ON d.id_orden = o.id
       LEFT JOIN p_empresas e ON e.CUIT = CAST(d.cuit AS UNSIGNED)
       LEFT JOIN fisca_acta ac ON ac.id = o.id_acta
-      LEFT JOIN c_cuentas_de_fondos cf ON cf.id = o.id_cuenta
+      LEFT JOIN (SELECT id_orden, MIN(id_cuenta_fondos) AS id_cuenta
+                   FROM ingreso_ordenes_cuentas GROUP BY id_orden) oc ON oc.id_orden = o.id
+      LEFT JOIN c_cuentas_de_fondos cf ON cf.id = COALESCE(o.id_cuenta, oc.id_cuenta)
       LEFT JOIN (SELECT dd.id_orden, SUM(a.importe) AS aplicado
                    FROM fisca_aplicacion a JOIN ingreso_ordenes_detalle dd ON dd.id = a.id_detalle
                   GROUP BY dd.id_orden) ap ON ap.id_orden = o.id
@@ -74,6 +80,8 @@ SQL_FROM = """
 SQL_APLICADO = ("(CASE WHEN o.clase = 'fiscalizacion' AND o.id_acuerdo IS NOT NULL THEN COALESCE(ai.aplicado, 0) "
                 "WHEN o.clase = 'fiscalizacion' THEN COALESCE(ap.aplicado, 0) + COALESCE(it.importe, 0) "
                 "WHEN o.clase = 'afiliado' THEN o.importe_total ELSE COALESCE(ap.aplicado, 0) END)")
+#: La cuenta de fondos del recibo: una sola por recibo, así las cuentas suman el total.
+SQL_CUENTA = "COALESCE(o.id_cuenta, oc.id_cuenta)"
 SQL_RAZON = "COALESCE(e.razon_social, ac.razon_social, af.apellido_nombres)"
 _TIENE_CUIL: dict = {}
 
@@ -164,7 +172,7 @@ def where(f: dict) -> tuple[str, list]:
     if f["talonario"]:
         cond.append("o.id_talonario = %s"); params.append(int(f["talonario"]))
     if f["cuenta"]:
-        cond.append("o.id_cuenta = %s"); params.append(int(f["cuenta"]))
+        cond.append(f"{SQL_CUENTA} = %s"); params.append(int(f["cuenta"]))
     # Medio centavo de tolerancia: un recibo aplicado de a centavos no queda «con saldo» por redondeo.
     if f["aplicacion"] == "sin_aplicar":
         cond.append(f"{SQL_APLICADO} < 0.005")
@@ -221,7 +229,9 @@ def _catalogos(cur) -> dict:
                     ORDER BY t.punto_de_venta""")
     talonarios = cur.fetchall()
     cur.execute("""SELECT cf.id, cf.nombre FROM c_cuentas_de_fondos cf
-                    WHERE EXISTS (SELECT 1 FROM ingreso_ordenes o WHERE o.id_cuenta = cf.id AND o.id_talonario IS NOT NULL)
+                    WHERE cf.id IN (SELECT COALESCE(o.id_cuenta, c.id_cuenta_fondos) FROM ingreso_ordenes o
+                                      LEFT JOIN ingreso_ordenes_cuentas c ON c.id_orden = o.id
+                                     WHERE o.id_talonario IS NOT NULL)
                     ORDER BY cf.nombre""")
     return {"talonarios": talonarios, "cuentas": cur.fetchall()}
 
