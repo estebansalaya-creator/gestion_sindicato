@@ -44,6 +44,34 @@ SECCIONES = [
  ]},
 
 {
+ "grupo": "Tesorería",
+ "id": "tes_ingresos",
+ "titulo": "Panel de Ingresos",
+ "url": "/tesoreria/ingresos",
+ "endpoints": ["tes_ing.panel", "tes_ing.ver_detalle"],
+ "resumen": "Cuánto entró, por mes, concepto, cuenta y empleador.",
+ "bloques": [
+   {"tipo": "texto", "html":
+    "Muestra lo <b>percibido</b>, de todos los recibos y órdenes de ingreso vigentes. Arranca en los últimos 12 "
+    "meses y se filtra por mes desde y hasta (hasta 36 meses), concepto y cuenta."},
+   {"tipo": "campos", "items": [
+     ("Transferencias y efectivo", "Cuentan en la fecha del recibo."),
+     ("Cheques", "Cada uno cuenta en el mes de su <b>vencimiento</b>, esté depositado o no: un recibo con cuatro "
+      "cheques puede repartirse en cuatro meses. Sin vencimiento cargado, en la fecha del depósito. Un cheque "
+      "rechazado o anulado no cuenta."),
+     ("Este mes, hasta hoy", "Lo percibido del 1 a hoy, comparado con los mismos días del mes anterior y del año "
+      "anterior. No incluye los cheques que vencen más adelante; el total del período sí."),
+     ("Promedio por mes", "De los meses terminados del período."),
+   ]},
+   {"tipo": "texto", "html":
+    "El ojo de cada mes (o el importe de un concepto) abre el <b>detalle</b>: cobro por cobro, con su recibo, el "
+    "empleador y el cheque. Para ver lo que vence más adelante, elegí un mes hasta posterior al actual."},
+   {"tipo": "aviso", "html":
+    "Si el mismo cheque está en dos recibos vigentes, el panel lo avisa: suma dos veces hasta que se anule el "
+    "recibo que sobra."},
+ ]},
+
+{
  "grupo": "Movimientos",
  "id": "tes_ingreso",
  "titulo": "Orden de Ingreso",

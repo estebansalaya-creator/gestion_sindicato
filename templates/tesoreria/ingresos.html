@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Panel de Ingresos{% endblock %}
+
+{#
+  Tesorería › Panel de Ingresos (tes_ing.panel): lo percibido por mes, concepto,
+  cuenta y empleador. Los cheques cuentan en el mes de su vencimiento (ver el
+  docstring de tesoreria_ingresos.py). Cada mes lleva a su detalle, cobro por cobro.
+  Gráfico: .evol.apilado (sindicato.css, 15e), con la tabla debajo.
+#}
+
+{% macro millones(v) %}{{ ('%.1f' | format((v or 0) / 1000000)) | replace('.', ',') }} M{% endmacro %}
+{% macro pct(n, total) %}{{ ('%.1f' | format((n or 0) * 100 / total if total else 0)) | replace('.', ',') }}%{% endmacro %}
+{% macro variacion(v) %}{{ '+' if v > 0 }}{{ ('%.1f' | format(v)) | replace('.', ',') | replace('-', '−') }}%{% endmacro %}
+{% macro url_mes(mes, motivo=None) %}{{ url_for('tes_ing.ver_detalle', mes=mes, motivo=motivo or f.motivo, cuenta=f.cuenta) }}{% endmacro %}
+
+{% macro reparto(filas, total) -%}
+{%- set mx = filas | map(attribute='importe') | max if filas else 0 -%}
+<div class="reparto con-importe">
+  {% for r in filas %}
+  <div class="reparto-item" title="{{ r.etiqueta }}: $ {{ r.importe | miles }} ({{ pct(r.importe, total) }})">
+    <span class="reparto-rot">{{ r.etiqueta }}</span>
+    <span class="reparto-barra"><span style="width:{{ [(r.importe * 100 / mx) | round(1), 0] | max if mx else 0 }}%"></span></span>
+    <span class="reparto-num">{{ r.importe | miles }}</span>
+    <span class="reparto-pct">{{ pct(r.importe, total) }}</span>
+  </div>
+  {% else %}
+  <div class="td-muted">Sin ingresos en el período.</div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Panel de Ingresos</h1>
+    <p>Lo percibido: transferencias y efectivo por la fecha del recibo; los cheques, por su vencimiento.</p>
+  </div>
+  {% if puede_recibos or puede_valores %}
+  <div class="page-header-acciones">
+    {% if puede_recibos %}{{ ui.boton('Recibos emitidos', 'secondary', href=url_for('rec_emi.lista')) }}{% endif %}
+    {% if puede_valores %}{{ ui.boton('Valores de terceros', 'secondary', href=url_for('valores.lista')) }}{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{{ ui.mensajes() }}
+
+{# ── Filtros: un GET. Los selects se aplican solos; los meses esperan a Filtrar. ── #}
+<div class="card" data-sin-solapas>
+  <form method="get" action="{{ url_for('tes_ing.panel') }}" class="filter-bar">
+    {% call ui.filtro('Mes desde') %}<input type="month" name="mes_desde" value="{{ f.mes_desde }}">{% endcall %}
+    {% call ui.filtro('Mes hasta') %}<input type="month" name="mes_hasta" value="{{ f.mes_hasta }}">{% endcall %}
+    {% call ui.filtro('Concepto') %}<select name="motivo" onchange="this.form.submit()">
+      <option value="">Todos</option>
+      {% for m in cat_motivos %}<option value="{{ m.id }}" {{ 'selected' if f.motivo == m.id }}>{{ m.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta') %}<select name="cuenta" onchange="this.form.submit()">
+      <option value="">Todas</option>
+      {% for c in cat_cuentas %}<option value="{{ c.id }}" {{ 'selected' if f.cuenta == c.id }}>{{ c.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Filtrar</button>
+    {% if con_filtros %}
+    <a href="{{ url_for('tes_ing.panel') }}" class="btn btn-secondary btn-sm">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+    {% else %}
+    <button type="button" class="btn btn-secondary btn-sm" disabled>{{ ui.icono('quitar_filtro') }}Quitar filtro</button>
+    {% endif %}
+  </form>
+</div>
+
+{% if f.recortado %}{{ ui.aviso('Se muestran hasta ' ~ max_meses ~ ' meses: el período arranca en ' ~ f.mes_desde ~ '.', 'info') }}{% endif %}
+{% if repetidos %}
+<div class="alert alert-warning">{{ ui.icono('alerta', 16) }}<div>
+  <b>{{ 'Hay un cheque cargado' if repetidos | length == 1 else 'Hay ' ~ (repetidos | length) ~ ' cheques cargados' }} en más de un recibo vigente:
+  {{ 'suma' if repetidos | length == 1 else 'suman' }} dos veces.</b> Se corrige anulando el recibo que sobra.
+  <ul>{% for r in repetidos %}<li>Cheque {{ r.nro }} de $ {{ r.importe | miles }}: recibos {{ r.recibos }}</li>{% endfor %}</ul>
+</div></div>
+{% endif %}
+{% if otros_desde %}{{ ui.aviso('Alquileres, intereses, YMCA y otros ingresos se registran desde el ' ~ otros_desde.strftime('%d/%m/%Y') ~ ': antes, el total es solo cuota sindical y fiscalización.', 'info') }}{% endif %}
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Percibido en el período</div><div class="kpi-val monto">{{ p.total | miles }}</div>
+      <div class="kpi-sub">{{ f.mes_desde }} a {{ f.mes_hasta }}{% if p.por_vencer %} · incluye $ {{ p.por_vencer | miles }} en cheques que vencen después de hoy{% endif %}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('calendario', 20) }}</div>
+    <div><div class="kpi-lbl">Este mes, hasta hoy</div><div class="kpi-val monto">{{ p.este_mes | miles }}</div>
+      <div class="kpi-sub">del 01/{{ hoy.strftime('%m') }} al {{ hoy.strftime('%d/%m/%Y') }}</div></div></div>
+  {% for rot, c in [('Contra el mes anterior', p.mes_anterior), ('Contra el año anterior', p.anio_anterior)] %}
+  <div class="kpi-card"><div class="kpi-ico {{ ('ok' if c.variacion >= 0 else 'warn') if c.variacion is not none }}">{{ ui.icono('historial', 20) }}</div>
+    <div><div class="kpi-lbl">{{ rot }}</div><div class="kpi-val">{{ variacion(c.variacion) if c.variacion is not none else '—' }}</div>
+      <div class="kpi-sub">$ {{ c.importe | miles }} al {{ c.hasta.strftime('%d/%m/%Y') }}</div></div></div>
+  {% endfor %}
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('planilla', 20) }}</div>
+    <div><div class="kpi-lbl">Promedio por mes</div><div class="kpi-val monto">{{ (p.promedio | miles) if p.promedio is not none else '—' }}</div>
+      <div class="kpi-sub">{{ p.cerrados }} {{ 'mes terminado' if p.cerrados == 1 else 'meses terminados' }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('empresa', 20) }}</div>
+    <div><div class="kpi-lbl">Empleadores que pagaron</div><div class="kpi-val">{{ empleadores | length }}</div>
+      <div class="kpi-sub">en el período</div></div></div>
+</div>
+
+{# ── Por mes: el gráfico y su tabla ── #}
+<div class="card">
+  {% call ui.card_head('Ingresos por mes', nota='Importes nominales. Cada mes abre su detalle.') %}
+    {% if p.series | length > 1 %}<span class="leyenda">{% for s, t in p.series %}<span class="leyenda-item"><i class="muestra-serie {{ s }}"></i>{{ t }}</span>{% endfor %}</span>{% endif %}
+  {% endcall %}
+  <div class="card-body">
+    {% if p.maximo > 0 %}
+    <div class="evol apilado">
+      <div class="evol-escala"><span>{{ millones(p.maximo) }}</span><span>{{ millones(p.maximo / 2) }}</span><span>0</span></div>
+      {% for m in p.meses %}
+      <a class="evol-mes" href="{{ url_mes(m.mes) }}" title="{{ m.mes }} · $ {{ m.total | miles }}{% for s, t in p.series %}&#10;{{ t }}: $ {{ m[s] | miles }}{% endfor %}">
+        <span class="evol-pila">{% for s, t in p.series | reverse %}{% if m[s] > 0 %}<span class="evol-barra {{ s }}" style="height:{{ (m[s] * 100 / p.maximo) | round(2) }}%"></span>{% endif %}{% endfor %}</span>
+        <span class="evol-rot">{{ m.mes[5:] }}{% if loop.first or m.mes[5:] == '01' %}<b>{{ m.mes[:4] }}</b>{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="td-muted">No hay ingresos en el período con estos filtros.</div>
+    {% endif %}
+  </div>
+  {% call ui.barra_filtros('Filtrar por mes…', tam_pagina=50) %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table compacta" id="tbl-meses" data-exportar="Ingresos percibidos por mes">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th><th>Mes</th>
+        {% for c in p.motivos %}<th class="th-right">{{ c.etiqueta }}</th>{% endfor %}
+        <th class="th-right">Total</th>
+      </tr></thead>
+      <tbody>
+        {% for m in p.meses | reverse %}
+        <tr>
+          <td><div class="acciones">{{ ui.accion('ver', href=url_mes(m.mes), titulo='Ver los cobros del mes') }}</div></td>
+          <td class="td-mono">{{ m.mes }}</td>
+          {% for c in p.motivos %}{% set v = m.motivos.get(c.id) %}
+          <td class="td-right nowrap" data-num="{{ v or 0 }}">{% if v %}<a href="{{ url_mes(m.mes, c.id) }}" title="Ver estos cobros">{{ v | miles }}</a>{% else %}—{% endif %}</td>
+          {% endfor %}
+          <td class="td-right td-fuerte nowrap" data-num="{{ m.total }}">{{ m.total | miles }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <td></td><td class="td-fuerte">Total</td>
+        {% for c in p.motivos %}<td class="td-right td-fuerte nowrap">{{ c.importe | miles }}</td>{% endfor %}
+        <td class="td-right td-fuerte nowrap">{{ p.total | miles }}</td>
+      </tr></tfoot>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<div class="card">
+  {{ ui.card_head('Por concepto', nota='Del período elegido.') }}
+  <div class="card-body">{{ reparto(p.motivos | sort(attribute='importe', reverse=True), p.total) }}</div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Por cuenta', nota='A qué cuenta entró el cobro. Un cheque figura en la cartera que lo recibió, aunque ya se haya depositado.') }}
+  <div class="card-body">{{ reparto(p.cuentas, p.total) }}</div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Por empleador', nota='Cuota sindical y fiscalización de los cobros con CUIT. El % es sobre el total de esta lista.') }}
+  {% call ui.barra_filtros('Filtrar por razón social o CUIT…') %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-empleadores" data-exportar="Ingresos percibidos por empleador">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th>CUIT</th><th>Empleador</th>
+        <th class="th-right" data-orden="desc">Percibido</th><th class="th-right">%</th>
+        <th class="th-right">Recibos</th><th class="th-right">Meses con cobros</th><th>Último cobro</th>
+      </tr></thead>
+      <tbody>
+        {% for e in empleadores %}
+        <tr>
+          <td><div class="acciones">{% if puede_recibos %}{{ ui.accion('ver', href=url_for('rec_emi.lista', q=e.cuit), titulo='Ver sus recibos') }}{% endif %}</div></td>
+          <td class="td-mono">{{ e.cuit }}</td>
+          <td class="td-fuerte">{{ e.razon_social or 'No está en Empleadores' }}</td>
+          <td class="td-right td-fuerte nowrap" data-num="{{ e.importe }}">{{ e.importe | miles }}</td>
+          <td class="td-right td-muted" data-num="{{ (e.importe * 100 / total_empleadores) | round(3) if total_empleadores else 0 }}">{{ pct(e.importe, total_empleadores) }}</td>
+          <td class="td-right" data-num="{{ e.recibos }}">{{ e.recibos }}</td>
+          <td class="td-right" data-num="{{ e.meses }}">{{ e.meses }} de {{ f.meses | length }}</td>
+          <td data-valor="{{ e.ultima.isoformat() }}">{{ e.ultima.strftime('%d/%m/%Y') }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="8" class="no-data">No hay cobros de empleadores en el período con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  gestion_admTable('tbl-meses', { pageSize: 50 });
+  gestion_admTable('tbl-empleadores', { pageSize: 20 });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Ingresos de {{ mes }}{% endblock %}
+
+{#
+  Tesorería › Panel de Ingresos › un mes (tes_ing.ver_detalle): los cobros que
+  forman cada número del panel. Un recibo con varios cheques sale una vez por
+  cheque, cada uno en el mes de su vencimiento.
+#}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Ingresos percibidos de {{ mes }}</h1>
+    <p>Un renglón por cobro. Los cheques están por su vencimiento, no por la fecha del recibo.</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Panel de Ingresos', 'secondary', href=url_for('tes_ing.panel', motivo=f.motivo, cuenta=f.cuenta)) }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+
+<div class="card" data-sin-solapas>
+  <form method="get" action="{{ url_for('tes_ing.ver_detalle') }}" class="filter-bar">
+    {% call ui.filtro('Mes') %}<input type="month" name="mes" value="{{ mes }}">{% endcall %}
+    {% call ui.filtro('Concepto') %}<select name="motivo" onchange="this.form.submit()">
+      <option value="">Todos</option>
+      {% for m in cat_motivos %}<option value="{{ m.id }}" {{ 'selected' if f.motivo == m.id }}>{{ m.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    {% call ui.filtro('Cuenta') %}<select name="cuenta" onchange="this.form.submit()">
+      <option value="">Todas</option>
+      {% for c in cat_cuentas %}<option value="{{ c.id }}" {{ 'selected' if f.cuenta == c.id }}>{{ c.nombre }}</option>{% endfor %}
+    </select>{% endcall %}
+    <button type="submit" class="btn btn-primary btn-sm">{{ ui.icono('filtro') }}Filtrar</button>
+    {% if f.motivo or f.cuenta %}
+    <a href="{{ url_for('tes_ing.ver_detalle', mes=mes) }}" class="btn btn-secondary btn-sm">{{ ui.icono('quitar_filtro') }}Quitar filtro</a>
+    {% else %}
+    <button type="button" class="btn btn-secondary btn-sm" disabled>{{ ui.icono('quitar_filtro') }}Quitar filtro</button>
+    {% endif %}
+  </form>
+</div>
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-ico ok">{{ ui.icono('dinero', 20) }}</div>
+    <div><div class="kpi-lbl">Percibido</div><div class="kpi-val monto">{{ total | miles }}</div></div></div>
+  <div class="kpi-card"><div class="kpi-ico">{{ ui.icono('planilla', 20) }}</div>
+    <div><div class="kpi-lbl">Cobros</div><div class="kpi-val">{{ filas | length }}</div>
+      <div class="kpi-sub">{{ filas | selectattr('id_valor') | list | length }} con cheque</div></div></div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Cobros del mes') }}
+  {% call ui.barra_filtros('Filtrar por empleador, CUIT, recibo o cheque…', tam_pagina=50) %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-cobros" data-exportar="Ingresos percibidos {{ mes }}">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th>Percibido</th><th>Recibo u orden</th><th>Fecha del recibo</th><th>CUIT</th><th>De quién</th>
+        <th>Concepto</th><th>Cuenta</th><th>Cheque</th><th class="th-right">Importe</th>
+      </tr></thead>
+      <tbody>
+        {% for r in filas %}
+        <tr>
+          <td><div class="acciones">
+            {% if r.id_talonario and puede_ficha %}{{ ui.accion('ver', href=url_for('fisca_rec.recibo', id_orden=r.id_orden), titulo='Ver el recibo') }}
+            {% elif not r.id_talonario and puede_ingreso %}{{ ui.accion('ver', href=url_for('tes_mov.ingreso', id_orden=r.id_orden), titulo='Ver la orden de ingreso') }}{% endif %}
+          </div></td>
+          <td data-valor="{{ r.fecha.isoformat() }}">{{ r.fecha.strftime('%d/%m/%Y') }}{% if r.fecha > hoy %} {{ ui.estado('Por vencer', 'info') }}{% endif %}</td>
+          <td class="td-mono">{{ r.recibo or r.nro_orden }}</td>
+          <td data-valor="{{ r.fecha_recibo.isoformat() }}">{{ r.fecha_recibo.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono">{{ r.cuit or '—' }}</td>
+          <td class="td-fuerte">{{ r.razon_social or '—' }}</td>
+          <td>{{ r.concepto }}</td>
+          <td>{{ r.cuenta or '—' }}</td>
+          <td class="td-mono">{% if r.id_valor %}{% if puede_valores %}<a href="{{ url_for('valores.ficha', id_valor=r.id_valor) }}" title="Ver el cheque">{{ r.nro_cheque }}</a>{% else %}{{ r.nro_cheque }}{% endif %}{% else %}—{% endif %}</td>
+          <td class="td-right td-fuerte nowrap" data-num="{{ r.importe }}">{{ r.importe | miles }}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="10" class="no-data">No hay cobros en ese mes con estos filtros.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () { gestion_admTable('tbl-cobros', { pageSize: 50 }); });
+</script>
+{% endblock %}

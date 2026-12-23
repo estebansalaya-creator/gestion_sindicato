@@ -759,6 +759,21 @@ A FACTURA  COD. 01  Punto de Venta: 00003  Comp. Nro: 00001234</pre></details>
     </div>
     {{ ej("<div class=\"evol\">\n  <div class=\"evol-escala\"><span>máx</span><span>0</span><span>máx</span></div>\n  <div class=\"evol-mes\" title=\"2026-10 · 30 altas · 12 bajas\">\n    <div class=\"evol-arriba\"><span class=\"evol-barra alta\" style=\"height:100%\"></span></div>\n    <div class=\"evol-abajo\"><span class=\"evol-barra baja\" style=\"height:40%\"></span></div>\n    <div class=\"evol-rot\">10<b>2026</b></div>\n  </div>\n</div>") }}
 
+    <div class="bloque-titulo">Series apiladas por mes (hasta tres; cada mes puede ser un enlace a su detalle)</div>
+    <span class="leyenda"><span class="leyenda-item"><i class="muestra-serie cuota"></i>Cuota sindical</span>
+      <span class="leyenda-item"><i class="muestra-serie fisca"></i>Fiscalización</span>
+      <span class="leyenda-item"><i class="muestra-serie otros"></i>Otros ingresos</span></span>
+    <div class="evol apilado" style="height:140px; max-width:320px;">
+      <div class="evol-escala"><span>100</span><span>50</span><span>0</span></div>
+      {% for p, c, fi, o in [('202608', 60, 12, 8), ('202609', 70, 10, 10), ('202610', 74, 15, 11)] %}
+      <a class="evol-mes" href="#graficos" title="{{ p | periodo }} · {{ c + fi + o }}">
+        <span class="evol-pila"><span class="evol-barra otros" style="height:{{ o }}%"></span><span class="evol-barra fisca" style="height:{{ fi }}%"></span><span class="evol-barra cuota" style="height:{{ c }}%"></span></span>
+        <span class="evol-rot">{{ p[4:] }}{% if loop.first %}<b>{{ p[:4] }}</b>{% endif %}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {{ ej("<div class=\"evol apilado\">\n  <div class=\"evol-escala\"><span>máx</span><span>mitad</span><span>0</span></div>\n  <a class=\"evol-mes\" href=\"…\" title=\"…\">\n    <span class=\"evol-pila\">   (de arriba hacia abajo: la primera serie va última)\n      <span class=\"evol-barra otros\" style=\"height:11%\"></span>\n      <span class=\"evol-barra cuota\" style=\"height:74%\"></span></span>\n    <span class=\"evol-rot\">10<b>2026</b></span>\n  </a>\n</div>") }}
+
     <div class="bloque-titulo">Pirámide (dos series: leyenda y el total en la cabecera de cada lado)</div>
     <div class="piramide" style="max-width:520px; margin:0;">
       <div class="piramide-fila piramide-cab"><span>Varones · 339</span><span></span><span>Mujeres · 338</span></div>

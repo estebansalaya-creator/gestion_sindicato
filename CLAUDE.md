@@ -92,6 +92,7 @@ gestion_sindicato/
   tesoreria_movimientos.py  subdiario, movimientos entre cuentas, depósitos, extracciones, órdenes de ingreso, anulaciones
   tesoreria_inversiones.py  Tesorería › Inversiones: plazos fijos (constituir, renovar, rescatar) e intereses
   tesoreria_panel.py      Panel de Control de Tesorería: lo pendiente y los saldos de las cuentas
+  tesoreria_ingresos.py   Panel de Ingresos: lo percibido por mes, concepto, cuenta y empleador
   extractos.py            Extractos Bancarios: importar (BNA, ICBC, Interbanking .xlsx), ver, borrar un renglón suelto
   extractos_bancarios.py  los parsers de los extractos y el control de cuenta (de gestion_adm)
   conciliacion.py         Conciliación Bancaria (extracto contra libro) y Clasificación de conceptos
@@ -298,6 +299,7 @@ repetiría en la URL lo que dice el dominio.
 /mesa                   bandeja: ?q, ?estado, ?area_id, ?usuario_id, ?fecha_desde, ?fecha_hasta, ?orden, ?dir,
                         ?tam, ?pagina; /exportar (.xlsx); /<id> expediente; /<id>/mover, /<id>/anular, /<id>/pdf POST
 /tesoreria                  Panel de Control de Tesorería
+/tesoreria/ingresos         Panel de Ingresos: ?mes_desde, ?mes_hasta, ?motivo, ?cuenta; /detalle?mes=&motivo=&cuenta= los cobros
 /tesoreria/cuentas_fondos   ABM, ?edit=ID, ?nuevo=1; /<id>/chequeras POST (alta, edición, baja)
 /tesoreria/bancos           códigos de banco del BCRA; /conceptos_gasto, /motivos_ingreso (mismo ABM)
 /tesoreria/movimientos      subdiario de cuentas de fondos; ?cuenta, ?origen, ?desde, ?hasta, ?imp_desde, ?imp_hasta, ?anulados=1
@@ -2095,6 +2097,21 @@ conciliaciones). Una foto de hoy, bloques uno debajo del otro:
   enlace al subdiario de la cuenta. Mientras el libro no tenga movimientos, un aviso dice que los ceros son
   porque falta el historial (no que no haya plata): se trae con `importar_aeda_fondos.py`.
 - Órdenes en curso por estado y estado de los extractos de cada banco (atrasado a los 7 días).
+
+## Tesorería: Panel de Ingresos
+
+`tesoreria_ingresos.py` (`/tesoreria/ingresos`, menú 79, `sql/menu_ingresos_20261223.sql`; pedido del 23/12/2026).
+Lo **percibido** por mes, concepto, cuenta y empleador, con el detalle de cada mes cobro por cobro.
+
+- **Una sola fuente**: `ingreso_ordenes` confirmadas (el recibo ES una orden de ingreso con talonario), así un cobro
+  no suma dos veces. El concepto es el motivo del renglón, no la clase.
+- **Percibido** (decidido por Esteban, 23/12/2026): lo que entró a banco o caja, por la fecha del recibo; cada cheque
+  de un recibo que entró a una cartera, por su `fecha_vencimiento`, esté depositado o no (sin vencimiento, la del
+  depósito; si no, la del recibo). Rechazados y anulados no cuentan.
+- En los cheques de AEDA el vencimiento suele ser 30 días posterior a la fecha de pago: 28 de 52 depositados al
+  23/12/2026 se depositaron en otro mes que el de su vencimiento ($ 5.044.663,28).
+- **Cheques repetidos** en dos recibos vigentes: se avisan, no se descuentan (hay que anular el recibo que sobra).
+- Test: `python tests/test_tesoreria_ingresos.py` (sin base).
 
 ## Tesorería: extractos y conciliación
 

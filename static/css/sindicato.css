@@ -71,9 +71,10 @@
 
   /* Series de los gráficos (15e). Validados juntos para daltonismo y contraste
      con blanco: --serie-1/--serie-2 (varones / mujeres) y --serie-1/--serie-baja
-     (altas / bajas). Son colores de dato, no de estado: una baja no es un error. */
+     (altas / bajas); --serie-1/2/3 apilados (Panel de Ingresos). Son colores de dato, no de estado: una baja no es un error. */
   --serie-1:    #1a7ac2;
   --serie-2:    #eb6834;
+  --serie-3:    #0f9d8a;
   --serie-baja: #e34948;
 
   --radius:    10px;
@@ -500,6 +501,7 @@ tr.fila-cambiada > td                   { background: var(--warn-bg); }
 .data-table.compacta thead th:not([data-no-sort]):hover { background: #e1eaf7; }
 .data-table.compacta thead th[data-no-sort]:hover { background: #eef3fb; }
 .data-table.compacta tbody td { padding: 6px 12px; }
+.data-table tfoot td { padding: 9px 12px; background: var(--surface-2); border-top: 2px solid var(--border); font-size: .82rem; }
 
 
 /* Celda de texto largo (nombre de archivo, razón social) cortada con «…»;
@@ -1128,6 +1130,8 @@ a.nro-exp:hover { color: var(--blue-hover); border-bottom-style: solid; }
      .leyenda > .leyenda-item > i.muestra-serie.(alta|baja|varon|mujer)
      .reparto > .reparto-item           rótulo · barra (contra el mayor) · número · %
      .evol > .evol-mes                  columnas por mes: arriba altas, abajo bajas, misma escala
+     .evol.apilado > a.evol-mes > .evol-pila   una columna por mes con sus series apiladas (cuota|fisca|otros)
+     .reparto.con-importe               el reparto con importes en pesos en lugar de cantidades
      .piramide > .piramide-fila         varones a la izquierda, mujeres a la derecha, misma escala */
 .kpi-sub { font-size: .72rem; color: var(--text-muted); margin-top: 1px; }
 .leyenda { display: inline-flex; gap: 14px; font-size: .78rem; color: var(--text); }
@@ -1136,6 +1140,9 @@ a.nro-exp:hover { color: var(--blue-hover); border-bottom-style: solid; }
 .muestra-serie.alta, .muestra-serie.varon { background: var(--serie-1); }
 .muestra-serie.mujer { background: var(--serie-2); }
 .muestra-serie.baja  { background: var(--serie-baja); }
+.muestra-serie.cuota { background: var(--serie-1); }
+.muestra-serie.fisca { background: var(--serie-2); }
+.muestra-serie.otros { background: var(--serie-3); }
 
 .reparto { display: flex; flex-direction: column; gap: 6px; max-width: 980px; }
 .reparto-item {
@@ -1148,7 +1155,8 @@ a.nro-exp:hover { color: var(--blue-hover); border-bottom-style: solid; }
 .reparto-barra > span { display: block; height: 100%; min-width: 2px; background: var(--serie-1); border-radius: 0 4px 4px 0; }
 .reparto-num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .reparto-pct { text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-@media (max-width: 700px) { .reparto-item { grid-template-columns: 1fr 60px 50px; } .reparto-barra { grid-column: 1 / -1; order: 9; } }
+.reparto.con-importe .reparto-item { grid-template-columns: minmax(140px, 300px) 1fr 130px 56px; }
+@media (max-width: 700px) { .reparto-item, .reparto.con-importe .reparto-item { grid-template-columns: 1fr 60px 50px; } .reparto-barra { grid-column: 1 / -1; order: 9; } }
 
 .evol { display: flex; gap: 2px; height: 240px; padding-bottom: 30px; }
 .evol-escala {
@@ -1168,6 +1176,17 @@ a.nro-exp:hover { color: var(--blue-hover); border-bottom-style: solid; }
   font-size: .64rem; color: var(--text-muted); line-height: 1.2; font-variant-numeric: tabular-nums;
 }
 .evol-rot b { display: block; color: var(--text); font-weight: 700; }
+/* Apiladas: la primera serie queda abajo; 2px del fondo separan una de otra. */
+.evol.apilado > .evol-mes { color: inherit; text-decoration: none; cursor: pointer; }
+.evol-pila {
+  flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  border-bottom: 1px solid var(--text-muted);
+}
+.evol-pila > .evol-barra { max-width: 46px; flex-shrink: 0; border-top: 2px solid var(--surface); background-clip: padding-box; min-height: 3px; }
+.evol-pila > .evol-barra:first-child { border-top: none; border-radius: 4px 4px 0 0; }
+.evol-barra.cuota { background-color: var(--serie-1); }
+.evol-barra.fisca { background-color: var(--serie-2); }
+.evol-barra.otros { background-color: var(--serie-3); }
 
 .piramide { display: flex; flex-direction: column; gap: 4px; max-width: 900px; margin: 0 auto; }
 .piramide-fila { display: grid; grid-template-columns: 1fr 76px 1fr; align-items: center; gap: 8px; font-size: .8rem; }
