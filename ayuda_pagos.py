@@ -165,7 +165,8 @@ SECCIONES = [
    {"tipo": "campos", "items": [
      ("Aprobadores", "Un usuario por nivel (1 a 9; puede haber varios por nivel). Sin aprobadores una "
       "orden no se puede enviar ni pagar."),
-     ("Imputaciones", "La cuenta contable del anticipo (debe) y la de cada retención (haber)."),
+     ("Imputaciones", "La cuenta contable del anticipo (debe), la de cada retención (haber) y la de los cheques propios "
+      "(haber, de pasivo; una sola activa)."),
    ]},
  ]},
 

@@ -1933,7 +1933,8 @@ reintegros (pantalla de reintegros)                      ─┘     → «aproba
   `aprobada`. **Anular una orden**: solo sin pago vivo; libera los expedientes y recalcula los
   reintegros por su saldo. Nada se borra.
 - **Imputaciones contables** (`pago_imputaciones_config`): la cuenta del anticipo (debe, activo) y la
-  de cada retención (haber, pasivo). Sin la del anticipo la orden se arma igual; el asiento queda
+  de cada retención (haber, pasivo) y la de los cheques propios (`cheque_propio`: haber, pasivo, una sola
+  activa; pedido del 23/12/2026, todavía no la lee ningún asiento). Sin la del anticipo la orden se arma igual; el asiento queda
   para cuando haya contabilidad.
 - **Reintegros**: la orden la genera la pantalla de reintegros; aprobarla y pagarla es de esta
   ficha. Pagarla no cambia el estado del reintegro (`con_orden`), como en gestion_adm.

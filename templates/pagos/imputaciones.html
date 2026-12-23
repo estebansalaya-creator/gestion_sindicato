@@ -6,7 +6,8 @@
   Imputaciones contables (pagos.imputaciones): contra qué cuenta va lo que no
   tiene la cuenta en otro lado. El anticipo, al debe (activo: es un crédito
   con el proveedor); cada retención, al haber (pasivo: se le debe a ARCA hasta
-  depositarla). Sin los acuerdos de pago ni los recibos de fiscalización de
+  depositarla); los cheques propios, también al haber (pasivo: se deben hasta
+  que el banco los debita). Sin los acuerdos de pago ni los recibos de fiscalización de
   gestion_adm, que son de la obra social.
 #}
 {% set r = registro or {} %}
@@ -15,7 +16,7 @@
 <div class="page-header">
   <div>
     <h1>Imputaciones contables de pagos</h1>
-    <p>La cuenta del anticipo a proveedores y la de cada retención a depositar.</p>
+    <p>La cuenta del anticipo a proveedores, la de cada retención a depositar y la de los cheques propios.</p>
   </div>
   {% if registro %}
   <div class="page-header-acciones">{{ ui.boton('Nueva', href=url_for('pagos.imputaciones', nuevo=1), icono_='agregar') }}</div>
@@ -50,7 +51,7 @@
             <td>{{ subtipos_txt.get(i.subtipo, i.subtipo or '') }}</td>
             <td class="td-fuerte">{{ i.nombre }}</td>
             <td>{% if i.codigo_debe %}<span class="td-mono">{{ i.codigo_debe }}</span> {{ i.cuenta_debe }}{% elif i.clase == 'anticipo' %}<span class="chip chip-alerta">falta la cuenta</span>{% endif %}</td>
-            <td>{% if i.codigo_haber %}<span class="td-mono">{{ i.codigo_haber }}</span> {{ i.cuenta_haber }}{% elif i.clase == 'retencion' %}<span class="chip chip-alerta">falta la cuenta</span>{% endif %}</td>
+            <td>{% if i.codigo_haber %}<span class="td-mono">{{ i.codigo_haber }}</span> {{ i.cuenta_haber }}{% elif i.clase in ('retencion', 'cheque_propio') %}<span class="chip chip-alerta">falta la cuenta</span>{% endif %}</td>
             <td class="td-right {{ 'td-muted' if not i.usos }}" data-num="{{ i.usos }}">{{ i.usos }}</td>
             <td>{{ ui.estado('Activa', 'ok') if i.activo else ui.estado('Inactiva', 'neutro') }}</td>
           </tr>
@@ -133,7 +134,7 @@ function verClase() {
   var c = document.getElementById('clase').value;
   document.getElementById('campo-subtipo').classList.toggle('oculto', c !== 'retencion');
   document.getElementById('campo-debe').classList.toggle('oculto', c !== 'anticipo');
-  document.getElementById('campo-haber').classList.toggle('oculto', c !== 'retencion');
+  document.getElementById('campo-haber').classList.toggle('oculto', c !== 'retencion' && c !== 'cheque_propio');
 }
 document.addEventListener('DOMContentLoaded', function () { verClase(); gestion_admTable('tbl-imp', {pageSize: 20}); });
 </script>

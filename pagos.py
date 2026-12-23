@@ -724,7 +724,8 @@ def aprobadores():
 
 #: Qué se configura en Imputaciones Contables (de gestion_adm, sin acuerdos de
 #: pago ni recibos de fiscalización, que son de la obra social).
-CLASES_IMPUTACION = [("anticipo", "Anticipo a proveedor"), ("retencion", "Retención impositiva")]
+CLASES_IMPUTACION = [("anticipo", "Anticipo a proveedor"), ("retencion", "Retención impositiva"),
+                     ("cheque_propio", "Cheques propios")]
 SUBTIPOS_RETENCION = [("IVA", "IVA — RG 2854"), ("GANANCIAS", "Ganancias — RG 830"), ("IIBB", "Ingresos Brutos"),
                       ("SUSS", "SUSS")]
 
@@ -732,7 +733,8 @@ SUBTIPOS_RETENCION = [("IVA", "IVA — RG 2854"), ("GANANCIAS", "Ganancias — R
 @pagos_bp.route("/imputaciones", methods=["GET", "POST"])
 def imputaciones():
     """Contra qué cuenta va cada operación que no la tiene en otro lado: el
-    anticipo (debe, activo) y cada retención (haber, pasivo a depositar)."""
+    anticipo (debe, activo), cada retención (haber, pasivo a depositar) y los
+    cheques propios (haber, pasivo: se deben hasta que el banco los debita)."""
     salida = _guardia("pagos.imputaciones")
     if salida:
         return salida
@@ -772,6 +774,17 @@ def imputaciones():
                     e = _cuenta_de_clase(cur, registro["id_cuenta_haber"], 2, "pasivo (la retención se deposita)")
                     if e:
                         errores.append("Cuenta haber: " + e)
+                elif registro["clase"] == "cheque_propio":
+                    registro["subtipo"], registro["id_cuenta_debe"] = None, None
+                    e = _cuenta_de_clase(cur, registro["id_cuenta_haber"], 2,
+                                         "pasivo (el cheque se debe hasta que el banco lo debita)")
+                    if e:
+                        errores.append("Cuenta haber: " + e)
+                    if registro["activo"]:
+                        cur.execute("SELECT COUNT(*) AS n FROM pago_imputaciones_config WHERE clase = 'cheque_propio' "
+                                    "AND activo = 1 AND id <> %s", (rid or 0,))
+                        if cur.fetchone()["n"]:
+                            errores.append("Ya hay una imputación activa de cheques propios: editá esa o desactivala.")
                 elif registro["clase"] == "anticipo":
                     registro["subtipo"], registro["id_cuenta_haber"] = None, None
                     e = _cuenta_de_clase(cur, registro["id_cuenta_debe"], 1, "activo (el anticipo es un crédito)")
