@@ -64,7 +64,8 @@ SECCIONES = [
      ("Promedio por mes", "De los meses terminados del período."),
    ]},
    {"tipo": "texto", "html":
-    "El ojo de cada mes (o el importe de un concepto) abre el <b>detalle</b>: cobro por cobro, con su recibo, el "
+    "La tabla tiene un concepto por fila y un mes por columna. Cada importe, y el total de cada mes, abre el "
+    "<b>detalle</b>: cobro por cobro, con su recibo, el "
     "empleador y el cheque. Para ver lo que vence más adelante, elegí un mes hasta posterior al actual."},
    {"tipo": "aviso", "html":
     "Si el mismo cheque está en dos recibos vigentes, el panel lo avisa: suma dos veces hasta que se anule el "

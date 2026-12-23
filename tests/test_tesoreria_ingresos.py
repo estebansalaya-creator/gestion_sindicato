@@ -84,6 +84,9 @@ with app.test_request_context("/tesoreria/ingresos"):
                         repetidos=[{"nro": "123", "importe": D(10), "recibos": "X 1 y X 2"}],
                         otros_desde=F(2026, 12, 1), **base)
     ok("+50,0%" in h and "Cheque 123" in h and "mes=2026-12&amp;motivo=27" in h and "1 de 2" in h, "con datos")
+    tabla = h[h.index('id="tbl-meses"'):]
+    ok(tabla.index(">2026-11</th>") < tabla.index(">2026-12</th>") and '<td class="td-fuerte">Cuota sindical</td>' in tabla,
+       "un concepto por fila y los meses en columnas")
     h = render_template("tesoreria/ingresos.html", p=vacio, empleadores=[], total_empleadores=D(0), repetidos=[],
                         otros_desde=None, **base)
     ok("No hay ingresos en el período" in h, "sin datos")

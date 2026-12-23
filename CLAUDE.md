@@ -2061,7 +2061,8 @@ están ocupados; se dan a quien tiene el Subdiario). Las dos traen todo y filtra
   «en_cartera → en_cartera» con «Vencimiento: antes → nueva» y el motivo en observaciones. Depósitos Bancarios no
   deja depositar un cheque antes de su vencimiento.
 - **Control contra el libro**: el saldo de cada cartera (tipo R) contra en cartera + rechazados en ella; solo se ve si
-  no da. Con lo de AEDA no da (09/12/2026): VALORES A DEPOSTAR $ 956.141,14 contra $ 535.203,46 en cartera. La
+  no da. Desde el 23/12/2026 da (se anularon dos recibos de AEDA repetidos y tres cheques pasaron a depositados;
+  el importador ya les cambia el estado). Antes, con lo de AEDA no daba (09/12/2026): VALORES A DEPOSTAR $ 956.141,14 contra $ 535.203,46 en cartera. La
   diferencia ($ 420.937,68) son $ 207.059,56 de órdenes de ingreso a la cartera sin valores cargados y
   $ 213.878,12 de dos cheques que AEDA da por depositados sin el movimiento del depósito. (El valor 184 pasó a
   depositado con un «Pase» de AEDA y después se depositó con MOV-1781: la pantalla toma ese depósito.)
@@ -2102,6 +2103,7 @@ conciliaciones). Una foto de hoy, bloques uno debajo del otro:
 
 `tesoreria_ingresos.py` (`/tesoreria/ingresos`, menú 79, `sql/menu_ingresos_20261223.sql`; pedido del 23/12/2026).
 Lo **percibido** por mes, concepto, cuenta y empleador, con el detalle de cada mes cobro por cobro.
+La tabla por mes lleva un concepto por fila y los meses en columnas (pedido del 23/12/2026).
 
 - **Una sola fuente**: `ingreso_ordenes` confirmadas (el recibo ES una orden de ingreso con talonario), así un cobro
   no suma dos veces. El concepto es el motivo del renglón, no la clase.

@@ -33,8 +33,8 @@ libro otra. La excepción es el rechazo, que es un movimiento propio.
 CONTROL CONTRA EL LIBRO
 Una cartera (cuenta tipo R) tiene que tener de saldo en el libro lo que hay en
 ella: lo que está en cartera más lo rechazado que volvió. Si no da, se avisa
-acá, que es donde se nota (el Panel muestra solo el libro). Con lo de AEDA no
-da (09/12/2026): «VALORES A DEPOSTAR» dice $ 956.141,14 y los valores en
+acá, que es donde se nota (el Panel muestra solo el libro). Desde el 23/12/2026
+da; antes, con lo de AEDA no daba (09/12/2026): «VALORES A DEPOSTAR» dice $ 956.141,14 y los valores en
 cartera suman $ 535.203,46. La diferencia ($ 420.937,68) son $ 207.059,56 de
 órdenes de ingreso a la cartera sin valores cargados y $ 213.878,12 de dos
 cheques que AEDA da por depositados sin el movimiento del depósito.

@@ -100,7 +100,7 @@
 
 {# ── Por mes: el gráfico y su tabla ── #}
 <div class="card">
-  {% call ui.card_head('Ingresos por mes', nota='Importes nominales. Cada mes abre su detalle.') %}
+  {% call ui.card_head('Ingresos por mes', nota='Importes nominales. La barra o el total de cada mes abre su detalle.') %}
     {% if p.series | length > 1 %}<span class="leyenda">{% for s, t in p.series %}<span class="leyenda-item"><i class="muestra-serie {{ s }}"></i>{{ t }}</span>{% endfor %}</span>{% endif %}
   {% endcall %}
   <div class="card-body">
@@ -118,29 +118,30 @@
     <div class="td-muted">No hay ingresos en el período con estos filtros.</div>
     {% endif %}
   </div>
-  {% call ui.barra_filtros('Filtrar por mes…', tam_pagina=50) %}{% endcall %}
+  {% call ui.barra_filtros('Filtrar por concepto…', tam_pagina=50) %}{% endcall %}
   <div class="data-table-wrap">
-    <table class="data-table compacta" id="tbl-meses" data-exportar="Ingresos percibidos por mes">
+    <table class="data-table compacta densa fija-primera" id="tbl-meses" data-exportar="Ingresos percibidos por mes">
       <thead><tr>
-        <th class="col-acciones" data-no-sort>Acciones</th><th>Mes</th>
-        {% for c in p.motivos %}<th class="th-right">{{ c.etiqueta }}</th>{% endfor %}
+        <th>Concepto</th>
+        {% for m in p.meses %}<th class="th-right">{{ m.mes }}</th>{% endfor %}
         <th class="th-right">Total</th>
       </tr></thead>
       <tbody>
-        {% for m in p.meses | reverse %}
+        {% for c in p.motivos %}
         <tr>
-          <td><div class="acciones">{{ ui.accion('ver', href=url_mes(m.mes), titulo='Ver los cobros del mes') }}</div></td>
-          <td class="td-mono">{{ m.mes }}</td>
-          {% for c in p.motivos %}{% set v = m.motivos.get(c.id) %}
+          <td class="td-fuerte">{{ c.etiqueta }}</td>
+          {% for m in p.meses %}{% set v = m.motivos.get(c.id) %}
           <td class="td-right nowrap" data-num="{{ v or 0 }}">{% if v %}<a href="{{ url_mes(m.mes, c.id) }}" title="Ver estos cobros">{{ v | miles }}</a>{% else %}—{% endif %}</td>
           {% endfor %}
-          <td class="td-right td-fuerte nowrap" data-num="{{ m.total }}">{{ m.total | miles }}</td>
+          <td class="td-right td-fuerte nowrap" data-num="{{ c.importe }}">{{ c.importe | miles }}</td>
         </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="{{ p.meses | length + 2 }}" class="no-data">No hay ingresos en el período con estos filtros.</td></tr>
         {% endfor %}
       </tbody>
       <tfoot><tr>
-        <td></td><td class="td-fuerte">Total</td>
-        {% for c in p.motivos %}<td class="td-right td-fuerte nowrap">{{ c.importe | miles }}</td>{% endfor %}
+        <td class="td-fuerte">Total</td>
+        {% for m in p.meses %}<td class="td-right td-fuerte nowrap">{% if m.total %}<a href="{{ url_mes(m.mes) }}" title="Ver los cobros del mes">{{ m.total | miles }}</a>{% else %}—{% endif %}</td>{% endfor %}
         <td class="td-right td-fuerte nowrap">{{ p.total | miles }}</td>
       </tr></tfoot>
     </table>

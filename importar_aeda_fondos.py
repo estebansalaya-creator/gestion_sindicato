@@ -1110,6 +1110,12 @@ def aplicar(cur, plan: Plan, destino: dict) -> None:
                     (id_valor, previo, mv["_estado"], _ahora(mv["fch_Movto"]) or datetime.now(), motivo,
                      f"[AEDA adm_valoresmv {mv['mov_id']}]", id_ing, id_mov, usuario))
         anterior[id_valor] = mv["_estado"]
+    # Un cheque que ya estaba importado y AEDA depositó después: con la historia sola quedaba en cartera
+    # (424274, 424275 y 346648, corregidos el 23/12/2026). Lo que acá ya salió de la cartera no se toca.
+    for id_valor, estado in anterior.items():
+        if estado == "depositado":
+            cur.execute("""UPDATE c_valores_de_terceros SET estado = 'depositado', actualizado = NOW()
+                            WHERE id = %s AND estado = 'en_cartera'""", (id_valor,))
 
 
 def verificar(cur, plan: Plan, destino: dict) -> list[dict]:
