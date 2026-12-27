@@ -43,6 +43,7 @@ gestion_sindicato/
   fisca_liquidacion.py    liquidación de cuota sindical por DDJJ de OSEDA, con los activos del empleador y el % con DDJJ
   fisca_lsd.py            el enlace de la empresa (la grilla de la cuota del mes por su DDJJ, lo que carga, altas y bajas)
                           y las presentaciones del Libro de Sueldos Digital que sube el sindicato
+  fisca_envio.py          el enlace de cuota sindical por correo a todas las empresas: uno por empresa, en segundo plano
   fisca_recibos.py        emisión de recibos de cuota sindical desde las acreditaciones del extracto bancario
   fisca_actas.py          actas de fiscalización (deuda + intereses resarcitorios ARCA), acuerdos de pago y fiscalizadores
   fisca_recibo_acta.py    el recibo de fiscalización: a un acta, a las cuotas de su acuerdo (capital e interés)
@@ -937,8 +938,15 @@ el empleador completaba a mano («no era nada seguro»).
   los datos al sindicato, nunca «pendiente». El mail del enlace (`mailto`) trae la dirección del instructivo: un
   mailto no puede adjuntar. Adentro, `/fiscalizacion/lsd/instructivo.pdf` (botón en Presentaciones LSD, en la
   solapa Cuota sindical del empleador con `?id_empresa=` y en Datos del Sindicato) para mirarlo o adjuntarlo a mano.
-- **Pendiente**: el envío del mail desde el sistema (hoy abre el cliente de correo, por eso el instructivo va como
-  dirección y no adjunto) y avisarle a la empresa los meses que no presentó.
+- **Envío a todas las empresas** (`fisca_envio.py`, `/fiscalizacion/lsd/envio`, botón en Presentaciones LSD; pedido del
+  27/12/2026; `sql/fisca_envio_enlaces_20261227.sql`): desde 202612 el enlace reemplaza a la planilla de Excel. **Un
+  correo por empresa** (con razón social y CUIT en el asunto, para seguir las respuestas), a los empleadores con
+  afiliados activos en el período. Sale de **cuotasindical@aeda.com.ar**, que tiene que estar en Correo Saliente ›
+  Remitentes con cuenta propia; si no, no sale (nunca por la general). Las consultas van a sistemas@aeda.com.ar. Usa el
+  enlace vigente si está guardado cifrado y si no genera otro. En `mail_envios` el enlace no queda. Lo que ya salió no
+  se repite; «Sin confirmar» es un envío que se cortó en el momento de entregar.
+- **Pendiente**: el botón «Enviar por mail» de una sola empresa sigue abriendo el cliente de correo, y falta avisarle a
+  la empresa los meses que no presentó.
 
 ## Cuenta corriente de empleadores
 

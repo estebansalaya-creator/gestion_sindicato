@@ -230,6 +230,32 @@ SECCIONES = [
     "es personal de cada empresa y quien lo tiene ve los datos de esa empresa."},
  ]},
 
+{
+ "grupo": "Liquidación",
+ "id": "fis_envio",
+ "titulo": "Enviar el enlace a las empresas",
+ "url": "/fiscalizacion/lsd/envio",
+ "endpoints": ["fisca_lsd.envio"],
+ "resumen": "Un correo por empresa, con el aviso y su enlace para la cuota sindical.",
+ "bloques": [
+   {"tipo": "pasos", "items": [
+     "En <b>Correo Saliente › Remitentes</b> tiene que estar cargada la cuenta de la que sale, con su "
+     "contraseña de aplicación. Si falta, la pantalla lo avisa y no deja enviar.",
+     "<b>Enviar prueba</b> lo manda a una dirección cualquiera, con un enlace que no abre nada.",
+     "Se revisan el texto y la lista: las empresas con afiliados activos y correo cargado vienen tildadas.",
+     "<b>Enviar a las empresas tildadas</b>: salen de a una, en segundo plano. Se puede pausar y seguir.",
+   ]},
+   {"tipo": "campos", "items": [
+     ("Sin correo", "No tiene correo en la ficha ni en los contactos. Se carga en Empleadores y después "
+      "se le manda desde acá."),
+     ("Enlace", "«Tiene»: ya hay uno vigente. Si no se puede volver a leer, se genera otro y el "
+      "anterior deja de andar."),
+     ("Enviado en parte", "El servidor rechazó alguna de sus direcciones; a las otras les llegó."),
+     ("Sin confirmar", "El envío se cortó justo con esa empresa: hay que mirar en los Enviados de la "
+      "cuenta antes de repetirlo."),
+   ]},
+ ]},
+
 # ── Cobros ──────────────────────────────────────────────────────────────────
 {
  "grupo": "Cobros",

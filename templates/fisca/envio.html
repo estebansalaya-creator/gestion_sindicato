@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Enviar el enlace a las empresas{% endblock %}
+
+{#
+  Fiscalización de Cuotas → Presentaciones LSD → Enviar el enlace (fisca_envio.py):
+  un correo por empresa, con el aviso y su enlace. Arriba el estado y el avance,
+  después la prueba, el texto, cómo queda y la lista de empresas con el envío.
+#}
+{% block content %}
+{% set en_curso = envio.estado in ('enviando', 'pausada') %}
+<div class="page-header">
+  <div>
+    <h1>Enviar el enlace a las empresas</h1>
+    <p>Un correo por empresa, con su enlace para la cuota sindical desde {{ periodo | periodo }}. Sale de {{ remitente }}.</p>
+  </div>
+  <div class="page-header-acciones">
+    {{ ui.boton('Volver', 'secondary', href=url_for('fisca_lsd.lista'), icono_='volver') }}
+  </div>
+</div>
+
+{{ ui.mensajes() }}
+{% if problema %}{{ ui.aviso('Todavía no se puede enviar. ' ~ problema, 'warning') }}{% endif %}
+{% if envio.estado == 'pausada' and envio.nota %}{{ ui.aviso('Pausado: ' ~ envio.nota, 'warning') }}{% endif %}
+{% if cuenta.enviando and not corriendo %}{{ ui.aviso('El envío se cortó mientras le mandaba a una empresa y no se sabe si le llegó: figura «Sin confirmar». Fijate en los Enviados de ' ~ remitente ~ ' antes de volver a mandarle.', 'warning') }}{% endif %}
+
+<div class="card">
+  {% call ui.card_head('Estado') %}{{ ui.estado(estados[envio.estado][0], estados[envio.estado][1]) }}{% endcall %}
+  <div class="card-body">
+    <div class="datos">
+      <div class="dato"><div class="dato-lbl">Empresas con afiliados</div><div class="dato-val">{{ lista | length }}</div></div>
+      <div class="dato"><div class="dato-lbl">Sin correo cargado</div><div class="dato-val">{{ sin_correo }}</div></div>
+      <div class="dato"><div class="dato-lbl">Enviados</div><div class="dato-val" id="n-ok">{{ cuenta.ok + cuenta.parcial }}</div></div>
+      <div class="dato"><div class="dato-lbl">Con error</div><div class="dato-val" id="n-error">{{ cuenta.error }}</div></div>
+      <div class="dato"><div class="dato-lbl">Faltan</div><div class="dato-val" id="n-pend">{{ cuenta.pendiente }}</div></div>
+    </div>
+    {% if en_curso %}
+    <div class="form-acciones">
+      {% if envio.estado == 'enviando' %}
+      <form method="post" action="{{ url_for('fisca_lsd.envio_accion', accion='pausar') }}" class="form-en-linea">{{ ui.boton('Pausar', 'secondary', submit=True) }}</form>
+      {% endif %}
+      {% if envio.estado == 'pausada' or not corriendo %}
+      <form method="post" action="{{ url_for('fisca_lsd.envio_accion', accion='reanudar') }}" class="form-en-linea"
+            onsubmit="return confirm('Se les manda a las {{ cuenta.pendiente }} empresas que faltan.\n\n¿Seguir?');">{{ ui.boton('Seguir enviando', 'primary', submit=True, icono_='mail') }}</form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Probar', nota='Manda el correo con «[PRUEBA]» en el asunto y un enlace que no abre nada. No le llega a ninguna empresa ni genera enlaces.') }}
+  <form method="post" action="{{ url_for('fisca_lsd.envio_accion', accion='probar') }}" class="bloque">
+    <div class="campos">
+      <div class="campo" style="--span:6;"><label for="destino-prueba">Mandar una prueba a</label>
+        <input type="email" name="destino" id="destino-prueba" required placeholder="tu@direccion.com"></div>
+      <div class="campo" style="--span:3;"><label>&nbsp;</label>{{ ui.boton('Enviar prueba', 'secondary', submit=True, icono_='mail') }}</div>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  {{ ui.card_head('El correo', nota='Se reemplazan ' ~ datos_txt | join(', ') ~ ' con los datos de cada empresa.') }}
+  <form method="post" action="{{ url_for('fisca_lsd.envio_accion', accion='texto') }}" class="card-body">
+    <div class="campos">
+      <div class="campo" style="--span:12;"><label for="asunto">Asunto</label>
+        <input type="text" name="asunto" id="asunto" maxlength="250" required value="{{ envio.asunto }}"></div>
+      <div class="campo" style="--span:12;"><label for="cuerpo">Texto</label>
+        <textarea name="cuerpo" id="cuerpo" rows="16" required>{{ envio.cuerpo }}</textarea></div>
+    </div>
+    <div class="form-acciones">{{ ui.boton('Guardar el texto', 'secondary', submit=True, icono_='guardar') if envio.estado != 'enviando' }}</div>
+  </form>
+</div>
+
+<div class="card">
+  {{ ui.card_head('Cómo queda', nota='Con los datos de la primera empresa de la lista y un enlace de ejemplo.') }}
+  <div class="card-body">
+    <div class="datos"><div class="dato"><div class="dato-lbl">Asunto</div><div class="dato-val">{{ asunto }}</div></div></div>
+    <div class="vista-correo">{{ vista | safe }}</div>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('fisca_lsd.envio_accion', accion='enviar') }}" id="frm-envio"></form>
+<div class="card">
+  {{ ui.card_head('Empresas', nota='Las que tienen afiliados activos en ' ~ (periodo | periodo) ~ '. Se le manda a las tildadas; a las que ya les llegó no se les repite.') }}
+  {% call ui.barra_filtros('Buscar por CUIT, empresa o correo…', tam_pagina=50) %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-envio" data-exportar="Envío del enlace a las empresas">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Mandar</th><th>CUIT</th><th data-orden="asc">Empresa</th>
+        <th class="th-right">Afiliados</th><th>Correos</th><th>Enlace</th><th>Envío</th><th>Detalle</th>
+      </tr></thead>
+      <tbody>
+        {% for e in lista %}
+        {% set est = (e.envio or {}).get('estado') %}
+        <tr>
+          <td>{% if not en_curso and se_puede_mandar(e) %}<input type="checkbox" name="empresa" value="{{ e.id }}" form="frm-envio" class="chk-empresa"
+                {{ 'checked' if est != 'enviando' }} aria-label="Mandarle a {{ e.razon_social }}">{% endif %}</td>
+          <td class="td-mono">{{ cuit(e.CUIT) }}</td>
+          <td class="td-fuerte">{{ e.razon_social }}</td>
+          <td class="td-right">{{ e.afiliados }}</td>
+          <td class="td-wrap chico">{{ e.emails | join(', ') if e.emails else ui.estado('Sin correo', 'warn') }}</td>
+          <td>{{ 'Tiene' if e.enlace else 'Se genera' }}</td>
+          <td>{% if est %}{{ ui.estado(estados_empresa[est][0], estados_empresa[est][1]) }}{% endif %}</td>
+          <td class="td-wrap chico">{% if e.envio %}{{ e.envio.enviado_at.strftime('%d/%m/%Y %H:%M') if e.envio.enviado_at }} {{ e.envio.error or '' }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+  {% if not en_curso and not problema and a_mandar %}
+  <div class="card-body"><div class="form-acciones">
+    {{ ui.boton('Enviar a las empresas tildadas', 'primary', submit=True, icono_='mail', form='frm-envio', id='btn-enviar') }}
+  </div></div>
+  {% endif %}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // Antes de paginar: la grilla saca del documento las filas de las otras páginas y sus casillas no viajarían.
+  var casillas = Array.prototype.slice.call(document.querySelectorAll('.chk-empresa'));
+  gestion_admTable('tbl-envio', { pageSize: 50 });
+  var frm = document.getElementById('frm-envio');
+  frm.addEventListener('submit', function (ev) {
+    var ids = casillas.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    if (!ids.length) { ev.preventDefault(); alert('No hay ninguna empresa tildada.'); return; }
+    if (!confirm('Se le manda el correo con su enlace a ' + ids.length + ' empresas. No se puede deshacer.\n\n¿Enviar?')) {
+      ev.preventDefault(); return;
+    }
+    casillas.forEach(function (c) { c.removeAttribute('form'); c.disabled = true; });
+    ids.forEach(function (id) {
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = 'empresa'; i.value = id; frm.appendChild(i);
+    });
+  });
+  {% if envio.estado == 'enviando' %}
+  (function mirar() {
+    fetch("{{ url_for('fisca_lsd.envio_json') }}").then(function (r) { return r.json(); }).then(function (d) {
+      var c = d.cuenta || {};
+      document.getElementById('n-ok').textContent = (c.ok || 0) + (c.parcial || 0);
+      document.getElementById('n-error').textContent = c.error || 0;
+      document.getElementById('n-pend').textContent = c.pendiente || 0;
+      if (d.estado !== 'enviando') { location.reload(); return; }
+      setTimeout(mirar, 4000);
+    }).catch(function () { setTimeout(mirar, 10000); });
+  })();
+  {% endif %}
+});
+</script>
+{% endblock %}

@@ -72,6 +72,8 @@ SIN_AYUDA = {
     "institucion.logo", "contactos.abm_areas",
     # El instructivo de las empresas, en PDF (instructivo_empresa.py).
     "portal.instructivo", "fisca_lsd.instructivo_interno",
+    # El avance del envío del enlace a las empresas (JSON).
+    "fisca_lsd.envio_json",
     # Beneficios: el flyer de una campaña, su avance (JSON) y la página pública de «no recibir más».
     "ben_camp.flyer", "ben_camp.estado", "ben_camp.baja", "ben_camp.contar", "ben_camp.lista_xlsx",
     # Contabilidad: el Libro Diario en Excel o PDF, el formato externo y el modelo (archivos).

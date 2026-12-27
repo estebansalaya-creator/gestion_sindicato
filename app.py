@@ -69,6 +69,7 @@ from admin import admin_bp                                      # noqa: E402
 from talonarios import talonarios_bp                            # noqa: E402
 from fisca_liquidacion import fisca_liq_bp                      # noqa: E402
 from fisca_lsd import fisca_lsd_bp, portal_bp                 # noqa: E402
+import fisca_envio                                             # noqa: E402,F401 — agrega /lsd/envio a fisca_lsd_bp
 from fisca_recibos import fisca_rec_bp                          # noqa: E402
 from fisca_escalas import fisca_esc_bp                          # noqa: E402
 from fisca_actas import fisca_acta_bp                           # noqa: E402
