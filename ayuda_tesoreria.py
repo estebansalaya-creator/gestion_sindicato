@@ -58,7 +58,8 @@ SECCIONES = [
      ("Transferencias y efectivo", "Cuentan en la fecha del recibo."),
      ("Cheques", "Cada uno cuenta en el mes de su <b>vencimiento</b>, esté depositado o no: un recibo con cuatro "
       "cheques puede repartirse en cuatro meses. Sin vencimiento cargado, en la fecha del depósito. Un cheque "
-      "rechazado o anulado no cuenta."),
+      "rechazado o anulado no cuenta. En <b>Por cuenta</b>, el depositado figura en el banco donde se depositó, y "
+      "el que sigue sin depositar, en la cartera."),
      ("Este mes, hasta hoy", "Lo percibido del 1 a hoy, comparado con los mismos días del mes anterior y del año "
       "anterior. No incluye los cheques que vencen más adelante; el total del período sí."),
      ("Promedio por mes", "De los meses terminados del período."),

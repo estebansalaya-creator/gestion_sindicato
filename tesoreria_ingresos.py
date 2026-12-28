@@ -24,7 +24,9 @@ PERCIBIDO (SQL_COBROS): cada orden se parte en cobros, con su fecha
   · cada cheque de un recibo que entró a una cartera (cuenta tipo R): su
     VENCIMIENTO, esté depositado o no. Sin vencimiento cargado, la fecha del
     depósito, y si no se depositó, la del recibo. Un cheque rechazado o anulado
-    no se percibió: no cuenta;
+    no se percibió: no cuenta. La cuenta es la del banco donde se depositó
+    (pedido del 28/12/2026: el depósito es cobranza percibida de ese banco), y la
+    cartera mientras no se deposite: cuenta una sola vez, en una o en la otra;
   · lo que entró a la cartera sin un cheque cargado que lo explique: la fecha
     del recibo (la orden AEDA-RC-18056, por ejemplo).
 El mes en curso incluye los cheques que vencen de acá a fin de mes; el
@@ -56,6 +58,15 @@ MESES_DEFECTO = 12
 _VALORES_DE_ORDEN = """(SELECT DISTINCT id_ingreso, id_valor FROM c_valores_de_terceros_movimientos
                          WHERE id_ingreso IS NOT NULL)"""
 
+#: El banco que recibió un cheque depositado: el debe de su último depósito no anulado (como
+#: valores_terceros.deposito_del_valor). NULL si no está depositado o AEDA no dejó el movimiento.
+_BANCO_DEL_DEPOSITO = """(SELECT d.id_cuenta_fondos
+                      FROM c_valores_de_terceros_movimientos vb
+                      JOIN c_movimiento_entre_cuentas mb ON mb.id = vb.id_movimiento_cuentas AND mb.fecha_anulacion IS NULL
+                      JOIN c_movimiento_entre_cuentas_det d ON d.id_movimiento = mb.id AND d.debe > 0
+                     WHERE vb.id_valor = v.id AND vb.estado_nuevo = 'depositado' AND v.estado = 'depositado'
+                     ORDER BY vb.id DESC, d.id LIMIT 1)"""
+
 #: Un renglón por cobro: id_orden, fecha en que se percibe, cuenta, importe y el
 #: cheque (NULL si no es uno). Lleva tres veces (desde, hasta): ver _rango3.
 SQL_COBROS = f"""(
@@ -67,7 +78,7 @@ SQL_COBROS = f"""(
     UNION ALL
     SELECT x.id_orden, x.fecha, x.id_cuenta, x.importe, x.id_valor
       FROM (SELECT o.id AS id_orden, COALESCE(v.fecha_vencimiento, dep.fecha, o.fecha) AS fecha,
-                   car.id_cuenta, v.importe, v.id AS id_valor
+                   COALESCE({_BANCO_DEL_DEPOSITO}, car.id_cuenta) AS id_cuenta, v.importe, v.id AS id_valor
               FROM {_VALORES_DE_ORDEN} m
               JOIN c_valores_de_terceros v ON v.id = m.id_valor AND v.estado NOT IN ('rechazado', 'anulado')
               JOIN ingreso_ordenes o ON o.id = m.id_ingreso AND o.estado = 'confirmado'
