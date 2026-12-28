@@ -21,9 +21,10 @@ La cuenta sale de `ingreso_ordenes_cuentas` (los recibos de AEDA no tienen
 
 PERCIBIDO (SQL_COBROS): cada orden se parte en cobros, con su fecha
   · lo que entró a un banco o a la caja: la fecha del recibo;
-  · cada cheque de un recibo que entró a una cartera (cuenta tipo R): su
-    VENCIMIENTO, esté depositado o no. Sin vencimiento cargado, la fecha del
-    depósito, y si no se depositó, la del recibo. Un cheque rechazado o anulado
+  · cada cheque de un recibo que entró a una cartera (cuenta tipo R): depositado,
+    la fecha del DEPÓSITO (decidido por Esteban, 28/12/2026: así se compara con
+    el banco); sin depositar, su VENCIMIENTO. Sin vencimiento ni depósito
+    cargados, la fecha del recibo. Un cheque rechazado o anulado
     no se percibió: no cuenta. La cuenta es la del banco donde se depositó
     (pedido del 28/12/2026: el depósito es cobranza percibida de ese banco), y la
     cartera mientras no se deposite: cuenta una sola vez, en una o en la otra;
@@ -58,14 +59,16 @@ MESES_DEFECTO = 12
 _VALORES_DE_ORDEN = """(SELECT DISTINCT id_ingreso, id_valor FROM c_valores_de_terceros_movimientos
                          WHERE id_ingreso IS NOT NULL)"""
 
-#: El banco que recibió un cheque depositado: el debe de su último depósito no anulado (como
-#: valores_terceros.deposito_del_valor). NULL si no está depositado o AEDA no dejó el movimiento.
-_BANCO_DEL_DEPOSITO = """(SELECT d.id_cuenta_fondos
+#: Un dato del último depósito no anulado de un cheque depositado (como valores_terceros.deposito_del_valor):
+#: el banco que lo recibió (el debe) o la fecha. NULL si no está depositado o AEDA no dejó el movimiento.
+_DEL_DEPOSITO = """(SELECT {campo}
                       FROM c_valores_de_terceros_movimientos vb
                       JOIN c_movimiento_entre_cuentas mb ON mb.id = vb.id_movimiento_cuentas AND mb.fecha_anulacion IS NULL
                       JOIN c_movimiento_entre_cuentas_det d ON d.id_movimiento = mb.id AND d.debe > 0
                      WHERE vb.id_valor = v.id AND vb.estado_nuevo = 'depositado' AND v.estado = 'depositado'
                      ORDER BY vb.id DESC, d.id LIMIT 1)"""
+_BANCO_DEL_DEPOSITO = _DEL_DEPOSITO.format(campo="d.id_cuenta_fondos")
+_FECHA_DEL_DEPOSITO = _DEL_DEPOSITO.format(campo="mb.fecha_emision")
 
 #: Un renglón por cobro: id_orden, fecha en que se percibe, cuenta, importe y el
 #: cheque (NULL si no es uno). Lleva tres veces (desde, hasta): ver _rango3.
@@ -77,19 +80,14 @@ SQL_COBROS = f"""(
      WHERE o.estado = 'confirmado' AND cf.tipo_de_cuenta <> 'R' AND o.fecha BETWEEN %s AND %s
     UNION ALL
     SELECT x.id_orden, x.fecha, x.id_cuenta, x.importe, x.id_valor
-      FROM (SELECT o.id AS id_orden, COALESCE(v.fecha_vencimiento, dep.fecha, o.fecha) AS fecha,
+      FROM (SELECT o.id AS id_orden, COALESCE({_FECHA_DEL_DEPOSITO}, v.fecha_vencimiento, o.fecha) AS fecha,
                    COALESCE({_BANCO_DEL_DEPOSITO}, car.id_cuenta) AS id_cuenta, v.importe, v.id AS id_valor
               FROM {_VALORES_DE_ORDEN} m
               JOIN c_valores_de_terceros v ON v.id = m.id_valor AND v.estado NOT IN ('rechazado', 'anulado')
               JOIN ingreso_ordenes o ON o.id = m.id_ingreso AND o.estado = 'confirmado'
               JOIN (SELECT c.id_orden, MIN(c.id_cuenta_fondos) AS id_cuenta
                       FROM ingreso_ordenes_cuentas c JOIN c_cuentas_de_fondos cf ON cf.id = c.id_cuenta_fondos
-                     WHERE cf.tipo_de_cuenta = 'R' GROUP BY c.id_orden) car ON car.id_orden = o.id
-              LEFT JOIN (SELECT vm.id_valor, MAX(mc.fecha_emision) AS fecha
-                           FROM c_valores_de_terceros_movimientos vm
-                           JOIN c_movimiento_entre_cuentas mc ON mc.id = vm.id_movimiento_cuentas
-                                                             AND mc.fecha_anulacion IS NULL
-                          WHERE vm.estado_nuevo = 'depositado' GROUP BY vm.id_valor) dep ON dep.id_valor = v.id) x
+                     WHERE cf.tipo_de_cuenta = 'R' GROUP BY c.id_orden) car ON car.id_orden = o.id) x
      WHERE x.fecha BETWEEN %s AND %s
     UNION ALL
     SELECT o.id, o.fecha, car.id_cuenta, car.importe - COALESCE(vs.importe, 0), NULL

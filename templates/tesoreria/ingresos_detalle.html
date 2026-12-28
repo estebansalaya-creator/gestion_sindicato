@@ -5,14 +5,14 @@
 {#
   Tesorería › Panel de Ingresos › un mes (tes_ing.ver_detalle): los cobros que
   forman cada número del panel. Un recibo con varios cheques sale una vez por
-  cheque, cada uno en el mes de su vencimiento.
+  cheque, cada uno en el mes del depósito o, sin depositar, del vencimiento.
 #}
 
 {% block content %}
 <div class="page-header">
   <div>
     <h1>Ingresos percibidos de {{ mes }}</h1>
-    <p>Un renglón por cobro. Los cheques están por su vencimiento, no por la fecha del recibo.</p>
+    <p>Un renglón por cobro. Los cheques están por la fecha del depósito o, si no se depositaron, por su vencimiento; no por la del recibo.</p>
   </div>
   <div class="page-header-acciones">
     {{ ui.boton('Panel de Ingresos', 'secondary', href=url_for('tes_ing.panel', motivo=f.motivo, cuenta=f.cuenta)) }}

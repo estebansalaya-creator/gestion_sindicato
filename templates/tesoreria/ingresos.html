@@ -4,7 +4,7 @@
 
 {#
   Tesorería › Panel de Ingresos (tes_ing.panel): lo percibido por mes, concepto,
-  cuenta y empleador. Los cheques cuentan en el mes de su vencimiento (ver el
+  cuenta y empleador. Los cheques cuentan en el mes del depósito o, sin depositar, del vencimiento (ver el
   docstring de tesoreria_ingresos.py). Cada mes lleva a su detalle, cobro por cobro.
   Gráfico: .evol.apilado (sindicato.css, 15e), con la tabla debajo.
 #}
@@ -34,7 +34,7 @@
 <div class="page-header">
   <div>
     <h1>Panel de Ingresos</h1>
-    <p>Lo percibido: transferencias y efectivo por la fecha del recibo; los cheques, por su vencimiento.</p>
+    <p>Lo percibido: transferencias y efectivo por la fecha del recibo; los cheques, por la del depósito, o por su vencimiento si no se depositaron.</p>
   </div>
   {% if puede_recibos or puede_valores %}
   <div class="page-header-acciones">

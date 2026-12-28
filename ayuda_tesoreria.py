@@ -56,8 +56,8 @@ SECCIONES = [
     "meses y se filtra por mes desde y hasta (hasta 36 meses), concepto y cuenta."},
    {"tipo": "campos", "items": [
      ("Transferencias y efectivo", "Cuentan en la fecha del recibo."),
-     ("Cheques", "Cada uno cuenta en el mes de su <b>vencimiento</b>, esté depositado o no: un recibo con cuatro "
-      "cheques puede repartirse en cuatro meses. Sin vencimiento cargado, en la fecha del depósito. Un cheque "
+     ("Cheques", "El depositado cuenta en la fecha del <b>depósito</b>; el que sigue en cartera, en la de su "
+      "<b>vencimiento</b>: un recibo con cuatro cheques puede repartirse en cuatro meses. Un cheque "
       "rechazado o anulado no cuenta. En <b>Por cuenta</b>, el depositado figura en el banco donde se depositó, y "
       "el que sigue sin depositar, en la cartera."),
      ("Este mes, hasta hoy", "Lo percibido del 1 a hoy, comparado con los mismos días del mes anterior y del año "

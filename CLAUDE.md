@@ -2124,11 +2124,11 @@ La tabla por mes lleva un concepto por fila y los meses en columnas (pedido del 
 
 - **Una sola fuente**: `ingreso_ordenes` confirmadas (el recibo ES una orden de ingreso con talonario), así un cobro
   no suma dos veces. El concepto es el motivo del renglón, no la clase.
-- **Percibido** (decidido por Esteban, 23/12/2026): lo que entró a banco o caja, por la fecha del recibo; cada cheque
-  de un recibo que entró a una cartera, por su `fecha_vencimiento`, esté depositado o no (sin vencimiento, la del
-  depósito; si no, la del recibo). Rechazados y anulados no cuentan.
+- **Percibido** (decidido por Esteban, 23 y 28/12/2026): lo que entró a banco o caja, por la fecha del recibo; cada
+  cheque de un recibo que entró a una cartera, depositado, por la fecha del depósito, y sin depositar, por su
+  `fecha_vencimiento` (sin ninguna, la del recibo). Rechazados y anulados no cuentan.
 - **Cuenta de un cheque** (pedido de Esteban, 28/12/2026): depositado, el banco del depósito (`_BANCO_DEL_DEPOSITO`);
-  sin depositar, la cartera. La fecha sigue siendo el vencimiento. Así la cuenta se compara con el extracto del banco.
+  sin depositar, la cartera. Así la cuenta se compara con el extracto del banco.
 - En los cheques de AEDA el vencimiento suele ser 30 días posterior a la fecha de pago: 28 de 52 depositados al
   23/12/2026 se depositaron en otro mes que el de su vencimiento ($ 5.044.663,28).
 - **Cheques repetidos** en dos recibos vigentes: se avisan, no se descuentan (hay que anular el recibo que sobra).
