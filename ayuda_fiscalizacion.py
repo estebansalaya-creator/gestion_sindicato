@@ -397,7 +397,21 @@ SECCIONES = [
      "<b>Guardar acta</b>. Queda <b>abierta</b>: se puede corregir con <b>Guardar y recalcular</b>.",
      "<b>Cerrar acta</b>: la deuda queda firme y se puede hacer el acuerdo de pago. El <b>PDF</b> es "
      "el acta para firmar.",
+     "<b>Acta y planillas</b> baja un ZIP con el PDF del acta y sus planillas; <b>Solo planillas</b>, sin el acta.",
+     "Para emitir las planillas <b>sin acta</b>: en Acta nueva, elegí el empleador y <b>Planillas sin acta</b>. En la "
+     "lista salen con la deuda a hoy; después de Calcular, con el rango y la fecha que elijas.",
    ]},
+   {"tipo": "campos", "items": [
+     ("Anexo A (Excel)", "Un renglón por período con el formato del gremio: Cuit, Periodo, Fec_ven, Ult_pago, Rem_rapo, "
+                         "Ayp_pago (lo cobrado), Tot_calc (lo liquidado), Deuda, Int_gen y Deudaact."),
+     ("Anexo nominativo (PDF)", "La deuda abierta por afiliado y período."),
+     ("Anexo B (Excel)", "Una solapa por período: la nómina, los pagos y los tramos de tasa que componen el interés."),
+     ("Nómina (Excel)", "Un renglón por afiliado y período, para filtrar y sumar."),
+     ("Detalle (Excel)", "La grilla «Deuda por período» de la pantalla."),
+   ]},
+   {"tipo": "criterio", "html":
+    "Las planillas <b>sin acta</b> no guardan nada: no numeran ni crean un acta, ni marcan los períodos. Traen lo mismo "
+    "que reclamaría el acta, así que tampoco incluyen los períodos que ya están en un acta cerrada."},
    {"tipo": "criterio", "html":
     "Entran las liquidaciones vigentes del empleador en el rango, <b>vencidas</b> a la fecha de "
     "cálculo y que no estén en otra acta cerrada. Por período: lo pagado en término y tarde (lo "

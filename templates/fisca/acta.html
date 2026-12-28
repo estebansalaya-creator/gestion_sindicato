@@ -11,6 +11,8 @@
   El ojo de cada período abre su detalle en un diálogo (fisca_acta.acta_periodo,
   _acta_periodo.html): afiliados con su parte, cobros aplicados e interés por
   tramo. Pedido del 15/11/2026.
+  Las planillas (fisca_planillas.py) se bajan con el acta, solas, o sin acta
+  desde el acta nueva. Pedido del 28/12/2026.
 #}
 
 {% macro kpi(icono, tipo, rotulo, valor, clase='', sub='') -%}
@@ -32,6 +34,10 @@
     {{ ui.boton('Actas', 'secondary', href=url_for('fisca_acta.actas'), icono_='volver') }}
     {% if puede_cc %}{{ ui.boton('Cuenta corriente', 'secondary', href=url_for('cc_emp.estado_cuenta', cuit=a.cuit)) }}{% endif %}
     {% if a.id and a.estado != 'anulada' %}{{ ui.boton('PDF', 'pdf', href=url_for('fisca_acta.acta_pdf', id_acta=a.id), icono_='pdf') }}{% endif %}
+    {% if a.id and a.estado != 'anulada' and calc and calc.periodos %}
+      {{ ui.boton('Acta y planillas', 'secondary', href=url_for('fisca_acta.acta_descargar', id_acta=a.id), icono_='descargar') }}
+      {{ ui.boton('Solo planillas', 'secondary', href=url_for('fisca_acta.acta_descargar', id_acta=a.id, solo='planillas'), icono_='planilla') }}
+    {% endif %}
     {% if a.id and a.estado == 'cerrada' and puede_acuerdo %}
       {{ ui.boton('Acuerdo de pago', href=url_for('fisca_acta.acuerdo', id_acta=a.id)) }}
     {% endif %}
@@ -129,6 +135,9 @@
     {% if not a.id %}
       <button type="submit" class="btn btn-secondary" formmethod="get" formaction="{{ url_for('fisca_acta.acta_nueva') }}"
               formnovalidate title="Vuelve a calcular con estos datos, sin guardar">{{ ui.icono('historial') }}Recalcular</button>
+      {# Las planillas con estos datos, sin guardar ni numerar el acta. #}
+      <button type="submit" class="btn btn-secondary" formmethod="get" formaction="{{ url_for('fisca_acta.planillas_descargar') }}"
+              formnovalidate title="Baja las planillas con estos datos. No guarda ni numera un acta">{{ ui.icono('planilla') }}Planillas sin acta</button>
       {{ ui.boton('Guardar acta', submit=True) }}
     {% else %}
       {{ ui.boton('Guardar y recalcular', submit=True) }}

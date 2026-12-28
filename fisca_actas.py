@@ -11,6 +11,9 @@ fisca_actas.py — Actas de fiscalización y acuerdos de pago de cuota sindical.
     /fiscalizacion/actas/<id>/cerrar         POST: la deuda queda firme
     /fiscalizacion/actas/<id>/anular         POST, con motivo
     /fiscalizacion/actas/<id>/pdf
+    /fiscalizacion/actas/<id>/descargar      ZIP: el acta y sus planillas (?solo=planillas, sin el acta)
+    /fiscalizacion/actas/planillas           ZIP: las planillas sin acta, sin guardar nada: ?cuit=&fecha_calculo=
+                                             &periodo_desde=&periodo_hasta=&con_pagos_tarde= (fisca_planillas.py)
     /fiscalizacion/acuerdos                  lista (menú 15)
     /fiscalizacion/actas/<id>/acuerdo        el acuerdo de un acta cerrada (nuevo o el vigente)
     /fiscalizacion/actas/<id>/acuerdo/guardar   POST
@@ -68,11 +71,12 @@ import re
 from decimal import Decimal
 from xml.sax.saxutils import escape
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, send_file, url_for
 
 import fisca_aplicaciones as fa
 import fisca_intereses as FI
 import fisca_liquidacion as fl
+import fisca_planillas as FP
 import fisca_recibo_acta as FRA
 import recibos_talonario as RT
 from db import get_connection, puede, usuario_actual, validasesion
@@ -107,6 +111,9 @@ TEXTO_DETERMINACION = (
 TEXTO_INTIMACION = (
     "Se intima al empleador a abonar la suma total determinada{hasta}{lugar}, bajo apercibimiento de iniciar el cobro "
     "por la vía de apremio prevista por la Ley 24.642, con más los intereses que se devenguen hasta el efectivo pago.")
+TEXTO_ANEXOS = (
+    "El detalle de la deuda por período y por afiliado consta en los anexos adjuntos (Anexo A, Anexo B y Anexo "
+    "nominativo), que forman parte integrante de la presente.")
 TEXTO_ACUERDO = (
     "Las partes acuerdan la cancelación de la deuda determinada en el acta {acta} en las cuotas y fechas que se "
     "detallan. La falta de pago en término de cualquiera de las cuotas habilita al sindicato a dar por caído el "
@@ -470,7 +477,8 @@ def prorratear(filas: list[dict], total: Decimal, base: str, campo: str) -> None
         mayor[campo] += total - sum((f[campo] for f in filas), Decimal("0"))
 
 
-def detalle_periodo(cur, p: dict, cuit: str, fecha_calculo: datetime.date, con_pagos_tarde: bool) -> dict:
+def detalle_periodo(cur, p: dict, cuit: str, fecha_calculo: datetime.date, con_pagos_tarde: bool,
+                    aplicaciones: list[dict] | None = None, tasas: list[dict] | None = None) -> dict:
     """
     Lo que hay detrás de un renglón de «Deuda por período» (`p`, de `calcular`
     o de `fisca_acta_periodo`):
@@ -482,6 +490,8 @@ def detalle_periodo(cur, p: dict, cuit: str, fecha_calculo: datetime.date, con_p
                      interés si el acta lo reclama) o cobrado después del cálculo
         tramos       el interés del saldo por tramo de tasa de ARCA, o
         error_tramos si falta una tasa
+
+    `aplicaciones` y `tasas`: ya leídas, para no pedirlas por cada período.
     """
     cur.execute("SELECT * FROM fisca_liquidacion WHERE id = %s", (p["id_liquidacion"],))
     liq = cur.fetchone() or {}
@@ -498,7 +508,7 @@ def detalle_periodo(cur, p: dict, cuit: str, fecha_calculo: datetime.date, con_p
     venc = p["vencimiento"]
     tarde_por_cobro = {g["id_detalle"]: g for g in (p.get("pagos") or [])}
     cobros = []
-    for a in fa.aplicaciones_de(cur, cuit):
+    for a in fa.aplicaciones_de(cur, cuit) if aplicaciones is None else aplicaciones:
         if a["id_liquidacion"] != p["id_liquidacion"] or a["muerta"]:
             continue
         f = a["fecha_cobro"]
@@ -516,7 +526,7 @@ def detalle_periodo(cur, p: dict, cuit: str, fecha_calculo: datetime.date, con_p
     tramos, error_tramos = [], None
     if _d(p["saldo"]) > 0:
         try:
-            tramos = FI.tramos(FI.tasas(cur), venc, fecha_calculo)
+            tramos = FI.tramos(FI.tasas(cur) if tasas is None else tasas, venc, fecha_calculo)
         except ValueError as e:
             error_tramos = str(e)
         for t in tramos:
@@ -733,10 +743,86 @@ def acta_pdf(id_acta):
     if a["estado"] == "anulada":
         flash("!El acta está anulada: no se imprime.")
         return redirect(url_for("fisca_acta.acta", id_acta=id_acta))
-    return _pdf_acta(a, tasas)
+    from pagos_pdf import respuesta
+    return respuesta(_pdf_acta(a, tasas), f"Acta {a['nro_acta']} CUIT {a['cuit']}.pdf")
 
 
-def _pdf_acta(a: dict, tasas: list):
+def _planillas(cur, a: dict, periodos: list[dict], tasas: list[dict], afuera: list[dict] = ()) -> list[tuple[str, bytes]]:
+    """Las planillas del acta `a` (guardada, o la vista sin guardar) sobre esos períodos."""
+    aplicaciones = fa.aplicaciones_de(cur, a["cuit"])
+    detalles = [detalle_periodo(cur, p, a["cuit"], a["fecha_calculo"], bool(a["con_pagos_tarde"]), aplicaciones, tasas)
+                for p in periodos]
+    return FP.archivos(a, FP.reunir(detalles, tasas, a["fecha_calculo"]), afuera)
+
+
+def _zip(lista: list[tuple[str, bytes]], nombre: str):
+    return send_file(FP.comprimir(lista), mimetype="application/zip", as_attachment=True, download_name=nombre)
+
+
+@fisca_acta_bp.route("/actas/<int:id_acta>/descargar")
+def acta_descargar(id_acta):
+    """El acta con sus planillas o, con ?solo=planillas, las planillas solas."""
+    salida = _guardia(URL_ACTAS)
+    if salida:
+        return salida
+    solo = request.args.get("solo") == "planillas"
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            a = leer_acta(cur, id_acta)
+            if not a:
+                flash("!No existe esa acta.")
+                return redirect(url_for("fisca_acta.actas"))
+            if a["estado"] == "anulada" or not a["periodos"]:
+                flash("!El acta está anulada: no se imprime." if a["estado"] == "anulada" else "!El acta no tiene períodos.")
+                return redirect(url_for("fisca_acta.acta", id_acta=id_acta))
+            tasas = FI.tasas(cur)
+            lista = _planillas(cur, a, a["periodos"], tasas)
+    if not solo:
+        lista.insert(0, (f"acta_{a['nro_acta']}.pdf",
+                         _pdf_acta(a, tasas, con_anexos=True).getvalue()))
+    return _zip(lista, f"{'Planillas' if solo else 'Acta'} {a['nro_acta']} CUIT {a['cuit']}.zip")
+
+
+@fisca_acta_bp.route("/actas/planillas")
+def planillas_descargar():
+    """
+    Las planillas sin acta, con los datos de la pantalla del acta nueva. No
+    graba nada: no numera, no crea el acta ni marca los períodos. Reclaman lo
+    mismo que reclamaría el acta: si después se labra con los mismos datos,
+    salen iguales salvo el número.
+    """
+    salida = _guardia(URL_ACTAS)
+    if salida:
+        return salida
+    cuit = _cuit(request.args.get("cuit"))
+    if not cuit:
+        flash("!Indicá el CUIT del empleador (11 dígitos).")
+        return redirect(url_for("fisca_acta.actas"))
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            if falta_esquema(cur):
+                _aviso_esquema()
+                return redirect(url_for("fisca_acta.actas"))
+            a = dict(_vista_nueva(cur, cuit, request.args), nro_acta=None)
+            volver = url_for("fisca_acta.acta_nueva", cuit=cuit, fecha_calculo=a["fecha_calculo"].isoformat(),
+                             desde=a["periodo_desde"], hasta=a["periodo_hasta"], con_pagos_tarde=a["con_pagos_tarde"])
+            try:
+                calc = calcular(cur, cuit, a["fecha_calculo"], a["periodo_desde"], a["periodo_hasta"],
+                                bool(a["con_pagos_tarde"]))
+            except ValueError as e:
+                flash("!" + str(e))
+                return redirect(volver)
+            if not calc["periodos"]:
+                flash("!No hay nada que reclamar con esos datos: no se emiten planillas."
+                      + (" Los períodos con deuda están en un acta cerrada: sus planillas se bajan desde esa acta."
+                         if calc["afuera"] else ""))
+                return redirect(volver)
+            lista = _planillas(cur, a, calc["periodos"], FI.tasas(cur), calc["afuera"])
+    return _zip(lista, f"Planillas CUIT {cuit} al {a['fecha_calculo']:%Y-%m-%d}.zip")
+
+
+def _pdf_acta(a: dict, tasas: list, con_anexos: bool = False):
+    """El PDF del acta. `con_anexos`: va con sus planillas y lo dice."""
     import pagos_pdf as P
     from reportlab.lib.units import cm
     from reportlab.platypus import Spacer, Table, TableStyle
@@ -782,6 +868,8 @@ def _pdf_acta(a: dict, tasas: list):
     lugar = f", en {escape(a['lugar_pago'])}" if a["lugar_pago"] else ""
     doc.story.append(doc.P("5. INTIMACIÓN", fontSize=8, textColor=doc.MUTED, fontName="Helvetica-Bold", spaceAfter=3))
     doc.story.append(doc.P(escape(TEXTO_INTIMACION).format(hasta=hasta, lugar=lugar), fontSize=8.5, leading=11.5, spaceAfter=6))
+    if con_anexos:
+        doc.story.append(doc.P(escape(TEXTO_ANEXOS), fontSize=8.5, leading=11.5, spaceAfter=6))
     if a["observaciones"]:
         doc.datos("OBSERVACIONES", [("", escape(a["observaciones"]))])
     doc.story.append(Spacer(1, 2.2 * cm))
@@ -789,7 +877,7 @@ def _pdf_acta(a: dict, tasas: list):
               colWidths=[6.5 * cm, 3 * cm, 6.5 * cm], rowHeights=[1.2 * cm, None])
     f.setStyle(TableStyle([("LINEABOVE", (0, 1), (0, 1), 0.6, doc.MUTED), ("LINEABOVE", (2, 1), (2, 1), 0.6, doc.MUTED)]))
     doc.story.append(f)
-    return P.respuesta(doc.pdf(f"Acta {a['nro_acta']}"), f"Acta {a['nro_acta']} CUIT {a['cuit']}.pdf")
+    return doc.pdf(f"Acta {a['nro_acta']}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

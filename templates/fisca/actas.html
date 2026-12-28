@@ -27,6 +27,8 @@
   <form method="get" action="{{ url_for('fisca_acta.acta_nueva') }}" class="filter-bar">
     {% call ui.filtro('Empleador') %}{{ emp.buscar(id='acta-emp', enviar=False) }}{% endcall %}
     {{ ui.boton('Calcular', submit=True, chico=True) }}
+    <button type="submit" class="btn btn-secondary btn-sm" formaction="{{ url_for('fisca_acta.planillas_descargar') }}"
+            title="Baja las planillas de la deuda a hoy, sin acta">{{ ui.icono('planilla') }}Planillas sin acta</button>
   </form>
 </div>
 
@@ -64,7 +66,8 @@
         <tr class="{{ 'fila-baja' if a.estado == 'anulada' }}">
           <td><div class="acciones">
             {{ ui.accion('ver', href=url_for('fisca_acta.acta', id_acta=a.id), titulo='Ver el acta') }}
-            {% if a.estado != 'anulada' %}{{ ui.accion('pdf', href=url_for('fisca_acta.acta_pdf', id_acta=a.id), titulo='PDF del acta') }}{% endif %}
+            {% if a.estado != 'anulada' %}{{ ui.accion('pdf', href=url_for('fisca_acta.acta_pdf', id_acta=a.id), titulo='PDF del acta') }}
+            {{ ui.accion('descargar', href=url_for('fisca_acta.acta_descargar', id_acta=a.id), titulo='Acta y planillas (ZIP)') }}{% endif %}
           </div></td>
           <td class="td-mono">{{ a.nro_acta }}</td>
           <td class="td-center" data-num="{{ a.fecha_acta.toordinal() }}">{{ a.fecha_acta.strftime('%d/%m/%Y') }}</td>

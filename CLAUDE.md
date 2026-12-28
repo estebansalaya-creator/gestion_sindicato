@@ -46,6 +46,7 @@ gestion_sindicato/
   fisca_envio.py          el enlace de cuota sindical por correo a todas las empresas: uno por empresa, en segundo plano
   fisca_recibos.py        emisión de recibos de cuota sindical desde las acreditaciones del extracto bancario
   fisca_actas.py          actas de fiscalización (deuda + intereses resarcitorios ARCA), acuerdos de pago y fiscalizadores
+  fisca_planillas.py      las planillas del acta (anexos A, B y nominativo, nómina, detalle), con o sin acta
   fisca_recibo_acta.py    el recibo de fiscalización: a un acta, a las cuotas de su acuerdo (capital e interés)
   recibos_talonario.py    el talonario y el número de cada recibo («X 0001-00000123»)
   fisca_intereses.py      vencimiento del F.931 por terminación de CUIT e interés resarcitorio de ARCA por tramos
@@ -215,6 +216,7 @@ repetiría en la URL lo que dice el dominio.
                              &fecha_calculo=&con_pagos_tarde=: el detalle de un período, HTML para el diálogo);
                              /guardar POST; /<id> ficha; /<id>/cerrar,
                              /<id>/anular POST; /<id>/pdf; /<id>/acuerdo (?id=), /<id>/acuerdo/guardar POST
+                             /<id>/descargar ZIP con las planillas (?solo=planillas); /planillas?cuit= sin acta
 /fiscalizacion/acuerdos      acuerdos: ?estado; /<id>/estado POST (anular, cancelar, judicializar); /<id>/pdf;
                              /<id>/cobrar GET/POST (el recibo de fiscalización con cuenta y fecha)
 /fiscalizacion/fiscalizadores  ABM, ?edit=ID, ?nuevo=1; POST accion=guardar|borrar|baja|reactivar
@@ -821,8 +823,15 @@ corriente de acá.
 - **Cobros del acuerdo** (14/11/2026): con los recibos de fiscalización (ver «Recibos: talonarios y fiscalización»).
   El acuerdo muestra lo pagado y el saldo de cada cuota y sus recibos; sin saldo pasa solo a «cancelado»; con
   recibos no se modifica. La lista de acuerdos tiene Cobrado y Falta.
-- **Pendiente**: multas, el anexo por afiliado en el PDF del acta (en pantalla ya está, en el detalle del período) y
-  el envío por mail.
+- **Planillas** (`fisca_planillas.py`, pedido del 28/12/2026: las mismas que emite la fiscalización de gestion_adm; test:
+  `python tests/test_fisca_planillas.py`, sin base): Anexo A (formato del gremio, xlsx), Anexo nominativo (PDF; allá
+  Word), Anexo B (una solapa por período, xlsx), nómina (xlsx) y detalle por período (xlsx), en un ZIP. Con el acta,
+  `/fiscalizacion/actas/<id>/descargar` (`?solo=planillas` sin el PDF del acta); **sin acta**,
+  `/fiscalizacion/actas/planillas?cuit=` con los datos del acta nueva: no guarda, no numera ni marca períodos. Todas
+  salen de una sola lista (`reunir`, sobre `detalle_periodo`) y suman el total del acta. Una columna «cuota» donde
+  gestion_adm tiene aportes y contribuciones; en el Anexo A, Ayp_pago y Ult_pago llevan lo cobrado. El PDF del acta
+  menciona los anexos (`TEXTO_ANEXOS`) solo cuando sale con ellos.
+- **Pendiente**: multas y el envío por mail.
 
 ## Presentación del Libro de Sueldos Digital (cuota sindical)
 

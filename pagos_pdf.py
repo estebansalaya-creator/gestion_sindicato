@@ -151,20 +151,22 @@ class _Doc:
         self.story.append(t)
         self.story.append(Spacer(1, 10))
 
-    def pdf(self, titulo: str) -> io.BytesIO:
-        from reportlab.lib.pagesizes import A4
+    def pdf(self, titulo: str, apaisado: bool = False) -> io.BytesIO:
+        from reportlab.lib.pagesizes import A4, landscape
         from reportlab.lib.units import cm
         from reportlab.platypus import SimpleDocTemplate
+
+        hoja = landscape(A4) if apaisado else A4
 
         def pie(canvas, doc):
             canvas.saveState()
             canvas.setFont("Helvetica", 7)
             canvas.setFillColor(self.MUTED)
-            canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"{titulo} · página {doc.page}")
+            canvas.drawRightString(hoja[0] - 2 * cm, 1.2 * cm, f"{titulo} · página {doc.page}")
             canvas.restoreState()
 
         buf = io.BytesIO()
-        SimpleDocTemplate(buf, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
+        SimpleDocTemplate(buf, pagesize=hoja, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
                           bottomMargin=1.8 * cm, title=titulo).build(self.story, onFirstPage=pie, onLaterPages=pie)
         return buf
 
