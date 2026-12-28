@@ -297,12 +297,15 @@ code, kbd { font-family: var(--mono); font-size: .9em; }
    Título y bajada a la izquierda; a la derecha, la acción principal de la
    pantalla (Nuevo, Importar…), siempre en el mismo lugar.                 */
 .page-header {
-  display: flex; align-items: flex-start; justify-content: space-between;
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
   gap: 16px; margin-bottom: 22px;
 }
+/* El título conserva al menos 320px: si los botones no entran al lado, bajan
+   a un renglón propio, y si tampoco entran ahí, siguen en el de abajo. */
+.page-header > :first-child { flex: 1 1 320px; min-width: 0; }
 .page-header h1 { font-size: 1.45rem; font-weight: 700; color: var(--navy); }
 .page-header p  { color: var(--text-muted); font-size: .85rem; margin-top: 3px; }
-.page-header-acciones { display: flex; gap: 8px; flex-shrink: 0; }
+.page-header-acciones { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 
 
 /* ── 5. Tarjeta ──────────────────────────────────────────────────────────── */
