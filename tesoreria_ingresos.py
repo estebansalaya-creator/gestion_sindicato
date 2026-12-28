@@ -30,6 +30,13 @@ PERCIBIDO (SQL_COBROS): cada orden se parte en cobros, con su fecha
     cartera mientras no se deposite: cuenta una sola vez, en una o en la otra;
   · lo que entró a la cartera sin un cheque cargado que lo explique: la fecha
     del recibo (la orden AEDA-RC-18056, por ejemplo).
+
+CRÉDITOS DE GASTOS
+Un motivo cuya cuenta contable es de egresos (clase 5) es la devolución de un
+gasto —el ajuste del impuesto Ley 25413, por ejemplo—, no un ingreso: no entra en
+el panel (pedido de Esteban, 28/12/2026). Se mira la cuenta del motivo, así uno
+nuevo queda afuera solo.
+
 El mes en curso incluye los cheques que vencen de acá a fin de mes; el
 indicador «Este mes, hasta hoy» no.
 
@@ -111,6 +118,11 @@ SQL_DESDE = f"""{SQL_COBROS} k
       JOIN ingreso_ordenes o ON o.id = k.id_orden AND o.importe_total <> 0
       JOIN {SQL_MOTIVOS} d ON d.id_orden = k.id_orden"""
 
+#: Los motivos que son crédito de un gasto: su cuenta contable es de egresos (ver el docstring).
+SQL_CREDITO_DE_GASTO = """(SELECT mg.id FROM c_motivos_de_ingreso mg
+                             JOIN c_plan_de_cuentas pg ON pg.id_cuenta = mg.c_plan_de_cuentasId
+                            WHERE LEFT(pg.codigo, 1) = '5')"""
+
 #: Las series del gráfico: con más de tres colores apilados no se distinguen y
 #: lo que no es cuota ni fiscalización es una franja fina. La tabla los abre.
 SERIES = [("cuota", "Cuota sindical"), ("fisca", "Fiscalización"), ("otros", "Otros ingresos")]
@@ -183,7 +195,7 @@ def _rango3(desde: date, hasta: date) -> list:
 
 
 def _where(f: dict) -> tuple[str, list]:
-    cond, params = ["1 = 1"], []
+    cond, params = [f"(d.id_motivo IS NULL OR d.id_motivo NOT IN {SQL_CREDITO_DE_GASTO})"], []
     if f["motivo"]:
         cond.append("d.id_motivo = %s"); params.append(f["motivo"])
     if f["cuenta"]:
@@ -324,8 +336,9 @@ def _hoy(cur) -> date:
 
 
 def _catalogos(cur) -> dict:
-    cur.execute("""SELECT id, descripcion FROM c_motivos_de_ingreso m
+    cur.execute(f"""SELECT id, descripcion FROM c_motivos_de_ingreso m
                     WHERE EXISTS (SELECT 1 FROM ingreso_ordenes_detalle d WHERE d.id_motivo_ingreso = m.id)
+                      AND m.id NOT IN {SQL_CREDITO_DE_GASTO}
                     ORDER BY descripcion""")
     motivos = [{"id": m["id"], "nombre": nombre_motivo(m["descripcion"])} for m in cur.fetchall()]
     cur.execute("""SELECT id, nombre FROM c_cuentas_de_fondos cf

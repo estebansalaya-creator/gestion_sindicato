@@ -60,6 +60,8 @@ SECCIONES = [
       "<b>vencimiento</b>: un recibo con cuatro cheques puede repartirse en cuatro meses. Un cheque "
       "rechazado o anulado no cuenta. En <b>Por cuenta</b>, el depositado figura en el banco donde se depositó, y "
       "el que sigue sin depositar, en la cartera."),
+     ("Créditos de gastos", "No se cuentan: un motivo de ingreso con cuenta contable de egresos (el ajuste del impuesto "
+      "a los débitos y créditos, por ejemplo) es la devolución de un gasto."),
      ("Este mes, hasta hoy", "Lo percibido del 1 a hoy, comparado con los mismos días del mes anterior y del año "
       "anterior. No incluye los cheques que vencen más adelante; el total del período sí."),
      ("Promedio por mes", "De los meses terminados del período."),

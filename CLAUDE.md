@@ -2129,6 +2129,8 @@ La tabla por mes lleva un concepto por fila y los meses en columnas (pedido del 
   `fecha_vencimiento` (sin ninguna, la del recibo). Rechazados y anulados no cuentan.
 - **Cuenta de un cheque** (pedido de Esteban, 28/12/2026): depositado, el banco del depósito (`_BANCO_DEL_DEPOSITO`);
   sin depositar, la cartera. Así la cuenta se compara con el extracto del banco.
+- **Créditos de gastos** (pedido de Esteban, 28/12/2026): un motivo con cuenta contable de egresos (`5-…`, como AJ. IMP
+  DEB CT) no es ingreso y no entra (`SQL_CREDITO_DE_GASTO`). El panel no suma lo mismo que las órdenes confirmadas.
 - En los cheques de AEDA el vencimiento suele ser 30 días posterior a la fecha de pago: 28 de 52 depositados al
   23/12/2026 se depositaron en otro mes que el de su vencimiento ($ 5.044.663,28).
 - **Cheques repetidos** en dos recibos vigentes: se avisan, no se descuentan (hay que anular el recibo que sobra).
