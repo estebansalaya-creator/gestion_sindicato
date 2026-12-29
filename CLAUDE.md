@@ -2131,6 +2131,13 @@ La tabla por mes lleva un concepto por fila y los meses en columnas (pedido del 
   sin depositar, la cartera. Así la cuenta se compara con el extracto del banco.
 - **Créditos de gastos** (pedido de Esteban, 28/12/2026): un motivo con cuenta contable de egresos (`5-…`, como AJ. IMP
   DEB CT) no es ingreso y no entra (`SQL_CREDITO_DE_GASTO`). El panel no suma lo mismo que las órdenes confirmadas.
+- **Créditos sin comprobante** (pedido de Esteban, 29/12/2026): solo en `MES_SIN_COMPROBANTE` (2026-12), los créditos
+  del extracto sin vincular y sin un renglón del libro pendiente que los explique salen como un concepto propio
+  (`sin_comprobante`), para que cada cuenta bancaria coincida con su extracto. En ICBC además hay pases, capital de
+  plazos fijos y rechazos de cheques, que no son ingresos: el cuadro `contra_extracto` los muestra aparte (solo con ese mes
+  elegido y sin filtro de concepto).
+- **Depósitos de valores de terceros** (pedido de Esteban, 29/12/2026): detalle cheque por cheque, con su MOV y el día
+  de la acreditación según la conciliación (`depositos_de_valores`), en cualquier período.
 - En los cheques de AEDA el vencimiento suele ser 30 días posterior a la fecha de pago: 28 de 52 depositados al
   23/12/2026 se depositaron en otro mes que el de su vencimiento ($ 5.044.663,28).
 - **Cheques repetidos** en dos recibos vigentes: se avisan, no se descuentan (hay que anular el recibo que sobra).

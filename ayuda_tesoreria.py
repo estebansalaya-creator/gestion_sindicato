@@ -62,6 +62,11 @@ SECCIONES = [
       "el que sigue sin depositar, en la cartera."),
      ("Créditos de gastos", "No se cuentan: un motivo de ingreso con cuenta contable de egresos (el ajuste del impuesto "
       "a los débitos y créditos, por ejemplo) es la devolución de un gasto."),
+     ("Créditos sin comprobante", "Solo en diciembre de 2026, cuando arrancó la conciliación: lo que el banco acreditó y "
+      "todavía no tiene recibo ni orden de ingreso. Al registrarlo pasa solo a su concepto. Con ese mes elegido, un cuadro compara cada cuenta bancaria con "
+      "los créditos de su extracto."),
+     ("Depósitos de valores de terceros", "Los cheques depositados en el período, uno por uno: el depósito, el banco, el "
+      "día en que se acreditó, de quién es y su recibo. Ya están sumados en los ingresos."),
      ("Este mes, hasta hoy", "Lo percibido del 1 a hoy, comparado con los mismos días del mes anterior y del año "
       "anterior. No incluye los cheques que vencen más adelante; el total del período sí."),
      ("Promedio por mes", "De los meses terminados del período."),

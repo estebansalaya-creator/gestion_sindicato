@@ -63,12 +63,13 @@
         {% for r in filas %}
         <tr>
           <td><div class="acciones">
-            {% if r.id_talonario and puede_ficha %}{{ ui.accion('ver', href=url_for('fisca_rec.recibo', id_orden=r.id_orden), titulo='Ver el recibo') }}
+            {% if not r.id_orden %}{% if puede_extracto %}{{ ui.accion('ver', href=url_for('extractos.index', cuenta=r.id_cuenta, desde=r.fecha.isoformat(), hasta=r.fecha.isoformat()), titulo='Ver en el extracto') }}{% endif %}
+            {% elif r.id_talonario and puede_ficha %}{{ ui.accion('ver', href=url_for('fisca_rec.recibo', id_orden=r.id_orden), titulo='Ver el recibo') }}
             {% elif not r.id_talonario and puede_ingreso %}{{ ui.accion('ver', href=url_for('tes_mov.ingreso', id_orden=r.id_orden), titulo='Ver la orden de ingreso') }}{% endif %}
           </div></td>
           <td data-valor="{{ r.fecha.isoformat() }}">{{ r.fecha.strftime('%d/%m/%Y') }}{% if r.fecha > hoy %} {{ ui.estado('Por vencer', 'info') }}{% endif %}</td>
-          <td class="td-mono">{{ r.recibo or r.nro_orden }}</td>
-          <td data-valor="{{ r.fecha_recibo.isoformat() }}">{{ r.fecha_recibo.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono">{{ r.recibo or r.nro_orden or 'Sin comprobante' }}</td>
+          <td data-valor="{{ r.fecha_recibo.isoformat() if r.fecha_recibo else '' }}">{{ r.fecha_recibo.strftime('%d/%m/%Y') if r.fecha_recibo else '—' }}</td>
           <td class="td-mono">{{ r.cuit or '—' }}</td>
           <td class="td-fuerte">{{ r.razon_social or '—' }}</td>
           <td>{{ r.concepto }}</td>

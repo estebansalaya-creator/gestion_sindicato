@@ -159,6 +159,59 @@
   <div class="card-body">{{ reparto(p.cuentas, p.total) }}</div>
 </div>
 
+{% if bancos %}
+<div class="card">
+  {{ ui.card_head('Cada cuenta bancaria contra su extracto', nota='Los créditos del banco tienen que ser los ingresos de la cuenta más lo que no es ingreso.') }}
+  <div class="data-table-wrap">
+    <table class="data-table compacta">
+      <thead><tr><th>Diciembre de 2026</th>{% for b in bancos %}<th class="th-right">{{ b.cuenta }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for rot, k, fuerte in [('Recibos y órdenes de ingreso', 'recibos', False), ('Depósitos de valores de terceros', 'depositos', False),
+                                  ('Créditos sin comprobante', 'sin_comprobante', False), ('Total de ingresos', 'ingresos', True),
+                                  ('Pases entre cuentas propias y capital de plazos fijos', 'pase', False),
+                                  ('Rechazos y otras excepciones de la conciliación', 'excepcion', False), ('Créditos de gastos', 'gasto', False),
+                                  ('Créditos del extracto', 'extracto', True), ('Diferencia', 'diferencia', True)] %}
+        <tr><td{% if fuerte %} class="td-fuerte"{% endif %}>{{ rot }}</td>
+          {% for b in bancos %}<td class="td-right nowrap{{ ' td-fuerte' if fuerte }}">{{ (b[k] | miles) if b[k] or fuerte else '—' }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if bancos | selectattr('diferencia') | list %}<div class="card-body td-muted">Una diferencia negativa es un ingreso que el extracto cargado todavía no trae; una positiva, un crédito del banco que falta vincular en la conciliación.</div>{% endif %}
+</div>
+{% endif %}
+
+{% if depositos %}
+<div class="card">
+  {{ ui.card_head('Depósitos de valores de terceros', nota='Los cheques depositados en el período, ya incluidos en los ingresos: $ ' ~ (total_depositos | miles) ~ '.') }}
+  {% call ui.barra_filtros('Filtrar por cheque, empleador, recibo o banco…') %}{% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-depositos" data-exportar="Depósitos de valores de terceros">
+      <thead><tr>
+        <th data-orden="asc">Depósito</th><th>Movimiento</th><th>Banco</th><th>Acreditado</th><th>Cheque</th><th>De quién</th>
+        <th>Recibo u orden</th><th>Concepto</th><th class="th-right">Importe</th>
+      </tr></thead>
+      <tbody>
+        {% for r in depositos %}
+        <tr>
+          <td data-valor="{{ r.fecha.isoformat() }}">{{ r.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono">{% if r.id_movimiento and puede_mov %}<a href="{{ url_for('tes_mov.movimiento', id_movimiento=r.id_movimiento) }}" title="Ver el depósito">MOV-{{ r.id_movimiento }}</a>{% elif r.id_movimiento %}MOV-{{ r.id_movimiento }}{% else %}—{% endif %}</td>
+          <td>{{ r.cuenta }}</td>
+          <td data-valor="{{ r.acreditado.isoformat() if r.acreditado else '' }}">{{ r.acreditado.strftime('%d/%m/%Y') if r.acreditado else 'Sin conciliar' }}</td>
+          <td class="td-mono">{% if puede_valores %}<a href="{{ url_for('valores.ficha', id_valor=r.id_valor) }}" title="Ver el cheque">{{ r.nro_cheque }}</a>{% else %}{{ r.nro_cheque }}{% endif %}</td>
+          <td class="td-fuerte">{{ r.razon_social or '—' }}</td>
+          <td class="td-mono">{{ r.recibo or r.nro_orden }}</td>
+          <td>{{ r.concepto }}</td>
+          <td class="td-right td-fuerte nowrap" data-num="{{ r.importe }}">{{ r.importe | miles }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion() }}
+</div>
+{% endif %}
+
 <div class="card">
   {{ ui.card_head('Por empleador', nota='Cuota sindical y fiscalización de los cobros con CUIT. El % es sobre el total de esta lista.') }}
   {% call ui.barra_filtros('Filtrar por razón social o CUIT…') %}{% endcall %}
@@ -194,6 +247,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   gestion_admTable('tbl-meses', { pageSize: 50 });
+  if (document.getElementById('tbl-depositos')) gestion_admTable('tbl-depositos', { pageSize: 20 });
   gestion_admTable('tbl-empleadores', { pageSize: 20 });
 });
 </script>
