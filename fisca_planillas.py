@@ -20,6 +20,9 @@ DE DÓNDE SALEN LOS NÚMEROS
   De los períodos del acta (los grabados o los que calcula `fisca_actas.calcular`)
   y de `fisca_actas.detalle_periodo`, lo mismo que muestra la pantalla: todas las
   planillas se arman sobre una sola lista (`reunir`) y suman el total del acta.
+  Si el acta tiene el capital o los intereses cargados a mano (`ajustada`), las
+  planillas siguen con lo calculado, como en gestion_adm, y el detalle y el anexo
+  nominativo dicen además lo que determina el acta.
 
 QUÉ CAMBIA CON RESPECTO A GESTION_ADM
   Allá se reclaman aportes y contribuciones de la obra social; acá un solo
@@ -359,6 +362,10 @@ def detalle(a: dict, periodos: list[dict], afuera: list[dict] = ()) -> bytes:
                     "interes_pagos", "total")) + 1
     resumen = [("Períodos", len(periodos)), ("Afiliados", _personas(periodos)), ("Deuda", _suma(periodos, "saldo")),
                ("Intereses", _suma(periodos, "interes")), ("Total", _suma(periodos, "total"))]
+    if a.get("ajustada"):
+        resumen += [("Deuda de capital determinada en el acta", _d(a["deuda"])),
+                    ("Intereses determinados en el acta", _d(a["interes_saldo"]) + _d(a["interes_pagos"])),
+                    ("Total determinado en el acta", _d(a["total"]))]
     if afuera:
         resumen.append(("No incluye", ", ".join(f"{_per(x['periodo'])} (acta {x['nro_acta']})" for x in afuera)))
     _resumen(ws, fila, resumen)
@@ -410,6 +417,9 @@ def anexo_nominativo(a: dict, periodos: list[dict]) -> bytes:
             "afiliados en proporción a su cuota; el interés es el resarcitorio de ARCA (art. 37 de la Ley 11.683). ")
     nota += (f"El presente anexo forma parte integrante del acta {escape(nro)}." if nro
              else "Planilla informativa: se emite sin acta de fiscalización.")
+    if a.get("ajustada"):
+        nota += (f" El acta determina una deuda de capital de {P._pesos(a['deuda'])} e intereses por "
+                 f"{P._pesos(_d(a['interes_saldo']) + _d(a['interes_pagos']))}: total {P._pesos(a['total'])}.")
     doc.story.append(doc.P(nota, fontSize=7, leading=9, textColor=doc.MUTED))
     if nro:
         doc.story.append(Spacer(1, 1.2 * cm))

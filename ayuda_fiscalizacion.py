@@ -394,7 +394,9 @@ SECCIONES = [
      "Revisá la <b>Deuda por período</b>. El botón del ojo de cada período abre su detalle: los "
      "afiliados, los cobros aplicados y el interés por tramo de tasa.",
      "Completá el fiscalizador, quién atiende por el empleador, el lugar y la fecha, y "
-     "<b>Guardar acta</b>. Queda <b>abierta</b>: se puede corregir con <b>Guardar y recalcular</b>.",
+     "<b>Guardar acta</b>. Queda <b>abierta</b>: se puede corregir y <b>Guardar</b>.",
+     "Si hace falta, escribí la <b>Deuda de capital</b> y los <b>Intereses</b> en «Importes del acta»: el total es la "
+     "suma y debajo de cada uno queda el importe <b>calculado</b>.",
      "<b>Cerrar acta</b>: la deuda queda firme y se puede hacer el acuerdo de pago. El <b>PDF</b> es "
      "el acta para firmar.",
      "<b>Acta y planillas</b> baja un ZIP con el PDF del acta y sus planillas; <b>Solo planillas</b>, sin el acta.",
@@ -417,6 +419,11 @@ SECCIONES = [
     "cálculo y que no estén en otra acta cerrada. Por período: lo pagado en término y tarde (lo "
     "cobrado después de la fecha de cálculo no cuenta), el saldo con su interés y el interés de cada "
     "pago tardío. El acta guarda lo calculado ese día: no cambia si después entran pagos."},
+   {"tipo": "criterio", "html":
+    "<b>Importes a mano</b>: el acta reclama lo escrito (lo que sale en el PDF y pasa al acuerdo de pago) y lo calculado "
+    "queda guardado aparte. <b>Guardar</b> conserva lo escrito. <b>Recalcular deuda</b>, o cambiar la fecha, los "
+    "períodos o los pagos fuera de término, vuelve a calcular y lo reemplaza. La grilla por período y las planillas "
+    "siguen con lo calculado, y la cuenta corriente del empleador no cambia."},
    {"tipo": "campos", "items": [
      ("Abierta", "Una por empleador. Se corrige y se recalcula."),
      ("Cerrada", "La deuda queda firme. Habilita el acuerdo de pago."),

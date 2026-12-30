@@ -3,7 +3,7 @@ fisca_actas.py — Actas de fiscalización y acuerdos de pago de cuota sindical.
 
     /fiscalizacion/actas                     lista (menú 14): ?q, ?estado
     /fiscalizacion/actas/nueva?cuit=         el acta nueva del CUIT (o la abierta que ya tiene)
-    /fiscalizacion/actas/guardar             POST: alta, o guardar y recalcular una abierta
+    /fiscalizacion/actas/guardar             POST: alta, o guardar una abierta (accion=recalcular: rehacer la deuda)
     /fiscalizacion/actas/<id>                ficha (editable mientras está abierta)
     /fiscalizacion/actas/periodo             el detalle de un período (el modal de «Deuda por período»), HTML:
                                              ?id_acta=&periodo= (lo grabado) o ?cuit=&periodo=&fecha_calculo=
@@ -36,6 +36,15 @@ QUÉ RECLAMA EL ACTA (`calcular`)
   de la liquidación: el del F.931 del CUIT (fisca_intereses.py). El interés es
   simple, con la tasa de arca_intereses vigente cada día.
 
+IMPORTES A MANO (pedido del 30/12/2026, como en OSEDA; sql/fisca_acta_importes_20261230.sql)
+  El capital y los intereses del acta se pueden escribir; el total es la suma.
+  `deuda`, `interes_saldo`, `interes_pagos` y `total` son lo que el acta reclama
+  (lo que toman el PDF y el acuerdo) y `*_calculado` lo que dio el cálculo, que
+  no se edita. El interés escrito se parte entre saldo y pagos tarde en la
+  proporción del calculado (`con_importes`). Los períodos no se tocan: son el
+  cálculo. Guardar conserva lo escrito; cambiar el rango, la fecha o los pagos
+  tarde, o «Recalcular deuda», rehace el cálculo y reemplaza lo escrito.
+
 FISCALIZADORES (`fisca_fiscalizador`, sql/fisca_fiscalizadores_20261114.sql)
   El acta se labra con uno del catálogo (activo). Guarda el id y, además, el
   nombre y el DNI como quedaron impresos (`inspector`, `inspector_dni`): corregir
@@ -43,7 +52,7 @@ FISCALIZADORES (`fisca_fiscalizador`, sql/fisca_fiscalizadores_20261114.sql)
   elimina: se desactiva.
 
 ESTADOS
-  abierta   se edita y se recalcula (un acta abierta por CUIT, como gestion_adm)
+  abierta   se edita y se puede recalcular (un acta abierta por CUIT, como gestion_adm)
   cerrada   la deuda queda firme: no se recalcula; admite el acuerdo de pago
   anulada   con motivo; no si tiene un acuerdo vigente. Sus períodos vuelven a
             poder reclamarse.
@@ -93,6 +102,7 @@ URL_FISCALIZADORES = "/fiscalizacion/fiscalizadores"
 URL_RECIBOS = "/fiscalizacion/recibos"
 SQL_ESQUEMA = "sql/fisca_actas_20261114.sql"
 SQL_FISCALIZADORES = "sql/fisca_fiscalizadores_20261114.sql"
+SQL_IMPORTES = "sql/fisca_acta_importes_20261230.sql"
 CENT = Decimal("0.01")
 ESTADOS_ACTA = {"abierta": ("Abierta", "warn"), "cerrada": ("Cerrada", "ok"), "anulada": ("Anulada", "danger")}
 ESTADOS_ACUERDO = {"vigente": ("Vigente", "ok"), "anulado": ("Anulado", "danger"), "cancelado": ("Cancelado", "info"),
@@ -173,6 +183,13 @@ def falta_esquema(cur) -> bool:
     cur.execute("""SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE()
                     AND table_name = 'fisca_acta' AND column_name = 'id_fiscalizador'""")
     return not cur.fetchone()["n"]
+
+
+def hay_importes(cur) -> bool:
+    """¿Están las columnas de lo calculado? Sin ellas el acta sigue como antes: sin importes a mano."""
+    cur.execute("""SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE()
+                    AND table_name = 'fisca_acta' AND column_name = 'total_calculado'""")
+    return bool((cur.fetchone() or {}).get("n"))
 
 
 def _aviso_esquema():
@@ -281,7 +298,51 @@ def calcular(cur, cuit: str, fecha_calculo: datetime.date, desde: str | None = N
     return {"periodos": out, "totales": tot, "afuera": afuera, "tasa_hoy": tasa}
 
 
+def con_importes(calculado: dict, deuda: Decimal | None = None, interes: Decimal | None = None) -> dict:
+    """Los totales del acta con el capital y el interés escritos a mano (None: el
+    calculado). El interés se parte en saldo y pagos tarde como el calculado."""
+    s, p = _d(calculado["interes_saldo"]), _d(calculado["interes_pagos"])
+    saldo = _d(calculado["saldo"]) if deuda is None else deuda
+    if interes is not None and interes != s + p:
+        p = (interes * p / (s + p)).quantize(CENT) if s + p > 0 else Decimal("0")
+        s = interes - p
+    return {"saldo": saldo, "interes_saldo": s, "interes_pagos": p, "total": saldo + s + p}
+
+
+def calculado_de(a: dict) -> dict | None:
+    """Los totales que dio el cálculo de un acta grabada. None sin las columnas."""
+    if a.get("total_calculado") is None:
+        return None
+    return {"saldo": _d(a["deuda_calculada"]), "interes_saldo": _d(a["interes_saldo_calculado"]),
+            "interes_pagos": _d(a["interes_pagos_calculado"]), "total": _d(a["total_calculado"])}
+
+
+def es_ajustada(a: dict) -> bool:
+    """¿El acta reclama un capital o un interés distinto del calculado?"""
+    c = calculado_de(a)
+    return bool(c) and (_d(a["deuda"]) != c["saldo"]
+                        or _d(a["interes_saldo"]) + _d(a["interes_pagos"]) != c["interes_saldo"] + c["interes_pagos"])
+
+
+def leer_importe_acta(form, campo: str, rotulo: str) -> Decimal | None:
+    """El importe escrito. Vacío o sin el campo: None (el calculado)."""
+    texto = (form.get(campo) or "").strip()
+    if not texto:
+        return None
+    v = leer_importe(texto)
+    v = Decimal(str(v)) if v is not None else None
+    if v is None or not v.is_finite() or v < 0 or v >= Decimal("1e13"):
+        raise ErrorActa(f"{rotulo}: «{texto[:30]}» no es un importe válido.")
+    return v.quantize(CENT)
+
+
+def _grabar_totales(cur, id_acta: int, t: dict) -> None:
+    cur.execute("""UPDATE fisca_acta SET deuda = %s, interes_saldo = %s, interes_pagos = %s, total = %s
+                    WHERE id = %s""", (t["saldo"], t["interes_saldo"], t["interes_pagos"], t["total"], id_acta))
+
+
 def _grabar_detalle(cur, id_acta: int, calc: dict) -> None:
+    """Los períodos y, si están las columnas, los totales calculados."""
     cur.execute("DELETE FROM fisca_acta_periodo WHERE id_acta = %s", (id_acta,))
     for p in calc["periodos"]:
         cur.execute("""INSERT INTO fisca_acta_periodo (id_acta, id_liquidacion, periodo, vencimiento, liquidado,
@@ -297,9 +358,11 @@ def _grabar_detalle(cur, id_acta: int, calc: dict) -> None:
                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                             [(id_per, x["id_detalle"], x["id_orden"], x["nro_orden"], x["fecha_cobro"], x["importe"],
                               x["dias"], x["interes"]) for x in p["pagos"]])
-    t = calc["totales"]
-    cur.execute("""UPDATE fisca_acta SET deuda = %s, interes_saldo = %s, interes_pagos = %s, total = %s
-                    WHERE id = %s""", (t["saldo"], t["interes_saldo"], t["interes_pagos"], t["total"], id_acta))
+    if hay_importes(cur):
+        t = calc["totales"]
+        cur.execute("""UPDATE fisca_acta SET deuda_calculada = %s, interes_saldo_calculado = %s,
+                              interes_pagos_calculado = %s, total_calculado = %s WHERE id = %s""",
+                    (t["saldo"], t["interes_saldo"], t["interes_pagos"], t["total"], id_acta))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -408,10 +471,15 @@ def fiscalizadores_para(cur, actual: int | None = None) -> list[dict]:
 
 
 def _render_acta(cur, a: dict, calc: dict | None, error: str | None = None):
+    importes = hay_importes(cur)
+    if not importes and a["estado"] == "abierta":
+        flash(f"!Para cargar a mano el capital y los intereses falta correr en la base {SQL_IMPORTES} (DBeaver, como root).")
     return render_template("fisca/acta.html", a=a, calc=calc, error=error, estados=ESTADOS_ACTA,
                            estados_acuerdo=ESTADOS_ACUERDO, fiscalizadores=fiscalizadores_para(cur, a.get("id_fiscalizador")),
                            puede_fiscalizadores=puede(URL_FISCALIZADORES),
                            editable=a["estado"] == "abierta", puede_acuerdo=puede(URL_ACUERDOS),
+                           importes=importes, ajustada=es_ajustada(a),
+                           calculado=calculado_de(a) or (calc["totales"] if calc and not a["id"] else None),
                            puede_cc=puede("/empleadores/cc"))
 
 
@@ -457,7 +525,7 @@ def acta(id_acta):
             if not a:
                 flash("!No existe esa acta.")
                 return redirect(url_for("fisca_acta.actas"))
-            # Lo grabado es lo que dice el acta; abierta, se muestra además lo que daría recalcular hoy con sus datos.
+            # Lo grabado es lo que dice el acta: los totales pueden estar escritos a mano; los períodos son el cálculo.
             calc = {"periodos": a["periodos"], "afuera": [],
                     "totales": {"saldo": a["deuda"], "interes_saldo": a["interes_saldo"],
                                 "interes_pagos": a["interes_pagos"], "total": a["total"]},
@@ -601,6 +669,7 @@ def acta_guardar():
     f = request.form
     id_acta = f.get("id", type=int)
     cuit = _cuit(f.get("cuit"))
+    a = None
     datos = _datos_form(f)
     fecha_calc = _fecha(f.get("fecha_calculo"))
     desde, hasta = periodo_de(f.get("periodo_desde")), periodo_de(f.get("periodo_hasta"))
@@ -618,6 +687,12 @@ def acta_guardar():
         errores.append("El período desde es posterior al período hasta.")
     if not datos["id_fiscalizador"]:
         errores.append("Elegí el fiscalizador.")
+    deuda = interes = None
+    try:
+        deuda = leer_importe_acta(f, "deuda", "Deuda de capital")
+        interes = leer_importe_acta(f, "interes", "Intereses")
+    except ErrorActa as e:
+        errores.append(str(e))
     volver = (url_for("fisca_acta.acta", id_acta=id_acta) if id_acta
               else url_for("fisca_acta.acta_nueva", cuit=cuit, fecha_calculo=f.get("fecha_calculo"),
                            desde=desde, hasta=hasta, con_pagos_tarde="1" if con_pagos else "0"))
@@ -627,6 +702,7 @@ def acta_guardar():
         return redirect(volver)
     with get_connection() as conn:
         try:
+            conn.begin()                                     # la conexión es autocommit: el acta se graba entera o nada
             with conn.cursor() as cur:
                 if id_acta:
                     a = leer_acta(cur, id_acta, bloquear=True)
@@ -646,10 +722,34 @@ def acta_guardar():
                     ya = cur.fetchone()
                     if ya:                                   # el mismo formulario mandado dos veces
                         id_acta = ya["id"]
-                calc = calcular(cur, cuit, fecha_calc, desde, hasta, con_pagos, excluir_acta=id_acta)
+                importes = hay_importes(cur)
+                criterio = (fecha_calc, desde, hasta, con_pagos)
+                if a:                                        # lo que ya dice el acta, y con qué se calculó
+                    antes = (a["fecha_calculo"], a["periodo_desde"], a["periodo_hasta"], bool(a["con_pagos_tarde"]))
+                    vista = (_d(a["deuda"]), _d(a["interes_saldo"]) + _d(a["interes_pagos"]))
+                else:                                        # lo que mostraba la pantalla del acta nueva
+                    antes = (_fecha(f.get("calc_fecha")), periodo_de(f.get("calc_desde")), periodo_de(f.get("calc_hasta")),
+                             f.get("calc_pagos") == "1")
+                    vista = (leer_importe_acta(f, "calc_deuda", "Deuda"), leer_importe_acta(f, "calc_interes", "Intereses"))
+                escrito = importes and ((deuda is not None and deuda != vista[0])
+                                        or (interes is not None and interes != vista[1]))
+                # Lo escrito es sobre el cálculo que se estaba viendo: si cambia el cálculo, no vale (como en OSEDA).
+                rehacer = f.get("accion") == "recalcular" or criterio != antes
+                reemplaza = rehacer and (escrito or bool(a and es_ajustada(a)))
+                if rehacer or not importes:
+                    deuda = interes = None
+                elif not a:                                  # lo que no se tocó es lo calculado, aunque haya cambiado recién
+                    deuda = deuda if deuda != vista[0] else None
+                    interes = interes if interes != vista[1] else None
+                conservar = bool(a and calculado_de(a)) and not rehacer
+                calc = ({"periodos": a["periodos"], "totales": calculado_de(a)} if conservar
+                        else calcular(cur, cuit, fecha_calc, desde, hasta, con_pagos, excluir_acta=id_acta))
                 if not calc["periodos"]:
                     raise ErrorActa("Con esos datos no hay nada que reclamar: ningún período vencido con saldo"
                                     + (" ni pagado fuera de término" if con_pagos else "") + ".")
+                final = con_importes(calc["totales"], deuda, interes)
+                if final["total"] <= 0:
+                    raise ErrorActa("El total del acta tiene que ser mayor que cero.")
                 campos = {**datos, "fecha_calculo": fecha_calc, "periodo_desde": desde, "periodo_hasta": hasta,
                           "con_pagos_tarde": 1 if con_pagos else 0}
                 if id_acta:
@@ -663,9 +763,14 @@ def acta_guardar():
                     cur.execute(f"INSERT INTO fisca_acta ({', '.join(campos)}) VALUES ({', '.join(['%s'] * len(campos))})",
                                 list(campos.values()))
                     id_acta = cur.lastrowid
-                _grabar_detalle(cur, id_acta, calc)
+                if not conservar:
+                    _grabar_detalle(cur, id_acta, calc)
+                _grabar_totales(cur, id_acta, final)
             conn.commit()
-            flash(f"Acta guardada: {len(calc['periodos'])} período(s), total {_pesos(calc['totales']['total'])}.")
+            flash(f"Acta guardada: {len(calc['periodos'])} período(s), total {_pesos(final['total'])}"
+                  + (f" (calculado: {_pesos(calc['totales']['total'])})." if final != calc["totales"] else "."))
+            if reemplaza:
+                flash("!La deuda se recalculó y reemplazó los importes cargados a mano. Si corresponde, volvé a cargarlos.")
             return redirect(url_for("fisca_acta.acta", id_acta=id_acta))
         except (ErrorActa, ValueError) as e:
             conn.rollback()
@@ -752,7 +857,7 @@ def _planillas(cur, a: dict, periodos: list[dict], tasas: list[dict], afuera: li
     aplicaciones = fa.aplicaciones_de(cur, a["cuit"])
     detalles = [detalle_periodo(cur, p, a["cuit"], a["fecha_calculo"], bool(a["con_pagos_tarde"]), aplicaciones, tasas)
                 for p in periodos]
-    return FP.archivos(a, FP.reunir(detalles, tasas, a["fecha_calculo"]), afuera)
+    return FP.archivos(dict(a, ajustada=es_ajustada(a)), FP.reunir(detalles, tasas, a["fecha_calculo"]), afuera)
 
 
 def _zip(lista: list[tuple[str, bytes]], nombre: str):
@@ -838,23 +943,26 @@ def _pdf_acta(a: dict, tasas: list, con_anexos: bool = False):
     doc.story.append(doc.P("3. DETERMINACIÓN DE LA DEUDA", fontSize=8, textColor=doc.MUTED, fontName="Helvetica-Bold", spaceAfter=3))
     doc.story.append(doc.P(escape(TEXTO_DETERMINACION), fontSize=8.5, leading=11.5, spaceAfter=6))
     per = lambda p: f"{p[4:]}/{p[:4]}"                                     # noqa: E731
+    ajustada = es_ajustada(a)                  # con importes a mano, los períodos no suman el total determinado
     doc.tabla("DEUDA POR PERÍODO (intereses al " + P._fecha(a["fecha_calculo"]) + ")",
               ["Período", "Vence", "Liquidado", "Pagado", "Saldo", "Días", "Int. saldo", "Int. pagos tarde", "Total"],
               [[per(p["periodo"]), P._fecha(p["vencimiento"]), P._pesos(p["liquidado"]),
                 P._pesos(_d(p["pagado_termino"]) + _d(p["pagado_tarde"])), P._pesos(p["saldo"]), str(p["dias_mora"]),
                 P._pesos(p["interes_saldo"]), P._pesos(p["interes_pagos"]), P._pesos(p["total"])] for p in a["periodos"]],
               [1.5, 1.9, 2.0, 2.0, 2.0, 1.0, 1.9, 1.9, 2.3], derecha=(2, 3, 4, 5, 6, 7, 8),
-              total=("Total", P._pesos(a["total"])))
-    doc.datos("TOTALES", [("Deuda (saldo de las cuotas)", P._pesos(a["deuda"])),
-                          ("Intereses resarcitorios del saldo", P._pesos(a["interes_saldo"])),
-                          ("Intereses de pagos fuera de término", P._pesos(a["interes_pagos"]) if a["interes_pagos"] else ""),
-                          ("TOTAL DETERMINADO", f"{P._pesos(a['total'])}")])
+              total=("Suma" if ajustada else "Total",
+                     P._pesos(sum((_d(p["total"]) for p in a["periodos"]), Decimal("0")))))
+    intereses = ([("Intereses resarcitorios", P._pesos(_d(a["interes_saldo"]) + _d(a["interes_pagos"])))] if ajustada else
+                 [("Intereses resarcitorios del saldo", P._pesos(a["interes_saldo"])),
+                  ("Intereses de pagos fuera de término", P._pesos(a["interes_pagos"]) if a["interes_pagos"] else "")])
+    doc.datos("TOTALES", [("Deuda de capital" if ajustada else "Deuda (saldo de las cuotas)", P._pesos(a["deuda"])),
+                          *intereses, ("TOTAL DETERMINADO", f"{P._pesos(a['total'])}")])
     if a["pagos"]:
         doc.tabla("4. PAGOS FUERA DE TÉRMINO",
                   ["Período", "Cobro", "Fecha", "Importe", "Días", "Interés"],
                   [[per(g["periodo"]), escape(g["nro_orden"] or str(g["id_orden"])), P._fecha(g["fecha_cobro"]),
                     P._pesos(g["importe"]), str(g["dias"]), P._pesos(g["interes"])] for g in a["pagos"]],
-                  [2.0, 4.0, 2.2, 3.0, 1.3, 2.5], derecha=(3, 4, 5), total=("Total", P._pesos(a["interes_pagos"])))
+                  [2.0, 4.0, 2.2, 3.0, 1.3, 2.5], derecha=(3, 4, 5), total=("Total", P._pesos(sum((_d(g["interes"]) for g in a["pagos"]), Decimal("0")))))
     usadas = [t for t in tasas if a["periodos"] and t["vigencia_desde"] <= a["fecha_calculo"]
               and (t["vigencia_hasta"] is None or t["vigencia_hasta"] >= min(p["vencimiento"] for p in a["periodos"]))]
     if usadas:

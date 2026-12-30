@@ -793,7 +793,13 @@ corriente de acá.
   del cobro; lo cobrado después de la fecha de cálculo no cuenta), saldo con su interés hasta la fecha de cálculo y,
   con «pagos fuera de término» (por defecto sí, decidido el 14/11/2026), el interés de cada cobro tardío del
   vencimiento a su fecha (`fisca_acta_pago`). Se graba el detalle: el acta dice lo que se calculó ese día.
-- **Estados**: abierta (una por CUIT; se corrige y «Guardar y recalcular» la rehace), cerrada (la deuda queda firme;
+- **Importes a mano** (pedido del 30/12/2026, como en OSEDA; `sql/fisca_acta_importes_20261230.sql`; test:
+  `python tests/test_fisca_acta_importes.py`): en el acta abierta se escriben la deuda de capital y los intereses; el
+  total es la suma. `deuda`/`interes_*`/`total` son lo que el acta reclama (PDF, acuerdo) y `*_calculado` lo que dio el
+  cálculo. «Guardar» no recalcula; «Recalcular deuda», u otra fecha, rango o pagos tarde, rehace el cálculo y pisa lo
+  escrito. Los períodos, las planillas y la cuenta corriente siguen con lo calculado; los recibos del acuerdo se siguen
+  partiendo con el saldo de hoy de las cuotas (`fisca_recibo_acta.partir`), no con el capital escrito.
+- **Estados**: abierta (una por CUIT; se corrige y «Recalcular deuda» la rehace), cerrada (la deuda queda firme;
   habilita el acuerdo), anulada (con motivo; no con un acuerdo vigente; sus períodos se pueden volver a reclamar).
   Número `ACTA-AAAA-NNNNNN` y `AP-AAAA-NNNNNN` (`c_numeradores`).
 - **Menú como en OSEDA** (`sql/menu_fiscalizacion_20261115.sql`, pedido del 15/11/2026): Fiscalización de Cuotas ›

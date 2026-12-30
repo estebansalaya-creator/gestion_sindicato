@@ -6,8 +6,9 @@
   Acta de fiscalización (fisca_acta.acta_nueva / fisca_acta.acta): la deuda de
   cuota sindical del empleador con los intereses resarcitorios de ARCA.
   Nueva: lo calculado con los datos del formulario («Recalcular» vuelve a
-  pedirlo, sin guardar). Abierta: lo grabado; «Guardar y recalcular» lo rehace
-  con los datos de hoy. Cerrada o anulada: solo lectura. Ver fisca_actas.py.
+  pedirlo, sin guardar). Abierta: lo grabado; «Recalcular deuda» lo rehace con
+  los datos de hoy. El capital y los intereses se pueden escribir a mano y lo
+  calculado queda guardado aparte (pedido del 30/12/2026, como en OSEDA). Cerrada o anulada: solo lectura. Ver fisca_actas.py.
   El ojo de cada período abre su detalle en un diálogo (fisca_acta.acta_periodo,
   _acta_periodo.html): afiliados con su parte, cobros aplicados e interés por
   tramo. Pedido del 15/11/2026.
@@ -24,6 +25,7 @@
 {%- endmacro %}
 
 {% block content %}
+{% set con_campos = importes and calc and calc.periodos %}
 {% set est = estados[a.estado] %}
 <div class="page-header">
   <div>
@@ -76,6 +78,34 @@
           <input type="hidden" name="con_pagos_tarde" value="0"></div>
       </div>
     </div>
+
+    {% if con_campos %}
+    {% set t = calc.totales %}
+    <div class="bloque">
+      <div class="bloque-titulo">Importes del acta</div>
+      <p class="campo-ayuda">Se pueden modificar: el importe calculado queda guardado igual. Vacío: el calculado. Si cambiás los datos del cálculo, la deuda se recalcula y reemplaza lo cargado a mano.</p>
+      {% if not a.id %}
+      {# Con qué se calculó lo que se está viendo: si al guardar es otra cosa, se recalcula. #}
+      <input type="hidden" name="calc_fecha" value="{{ a.fecha_calculo.isoformat() }}">
+      <input type="hidden" name="calc_desde" value="{{ a.periodo_desde or '' }}">
+      <input type="hidden" name="calc_hasta" value="{{ a.periodo_hasta or '' }}">
+      <input type="hidden" name="calc_pagos" value="{{ 1 if a.con_pagos_tarde else 0 }}">
+      <input type="hidden" name="calc_deuda" value="{{ t.saldo | miles }}">
+      <input type="hidden" name="calc_interes" value="{{ (t.interes_saldo + t.interes_pagos) | miles }}">
+      {% endif %}
+      <div class="campos">
+        <div class="campo" style="--span:3;"><label for="deuda">Deuda de capital</label>
+          <input type="text" class="importe imp-acta" name="deuda" id="deuda" inputmode="decimal" autocomplete="off" value="{{ t.saldo | miles }}" data-calculado="{{ calculado.saldo }}">
+          <small class="campo-ayuda">Calculado: {{ calculado.saldo | miles }}</small></div>
+        <div class="campo" style="--span:3;"><label for="interes">Intereses</label>
+          <input type="text" class="importe imp-acta" name="interes" id="interes" inputmode="decimal" autocomplete="off" value="{{ (t.interes_saldo + t.interes_pagos) | miles }}" data-calculado="{{ calculado.interes_saldo + calculado.interes_pagos }}">
+          <small class="campo-ayuda">Calculado: {{ (calculado.interes_saldo + calculado.interes_pagos) | miles }}</small></div>
+        <div class="campo" style="--span:3;"><label for="total-acta">Total del acta</label>
+          <input type="text" class="importe" id="total-acta" value="{{ t.total | miles }}" readonly tabindex="-1">
+          <small class="campo-ayuda">Calculado: {{ calculado.total | miles }}</small></div>
+      </div>
+    </div>
+    {% endif %}
 
     <div class="bloque">
       <div class="bloque-titulo">Acta</div>
@@ -140,7 +170,14 @@
               formnovalidate title="Baja las planillas con estos datos. No guarda ni numera un acta">{{ ui.icono('planilla') }}Planillas sin acta</button>
       {{ ui.boton('Guardar acta', submit=True) }}
     {% else %}
+      {% if importes %}
+      {# Guardar va primero: es el que dispara Enter. #}
+      {{ ui.boton('Guardar', submit=True) }}
+      <button type="submit" name="accion" value="recalcular" class="btn btn-secondary"
+              onclick="return confirm('Se recalcula la deuda con los datos y los cobros de hoy, y se reemplazan los importes, también los cargados a mano. ¿Continuar?');">{{ ui.icono('historial') }}Recalcular deuda</button>
+      {% else %}
       {{ ui.boton('Guardar y recalcular', submit=True) }}
+      {% endif %}
     {% endif %}
   </div>
   {% endif %}
@@ -149,11 +186,18 @@
 {% if calc %}
 {% set t = calc.totales %}
 <div class="kpi-row">
+  {% if ajustada %}
+  {{ kpi('dinero', 'danger', 'Deuda de capital', t.saldo | miles, 'importe-danger', 'Calculado: ' ~ (calculado.saldo | miles)) }}
+  {{ kpi('reloj', 'warn', 'Intereses', (t.interes_saldo + t.interes_pagos) | miles, 'importe-pendiente',
+         'Calculado: ' ~ ((calculado.interes_saldo + calculado.interes_pagos) | miles)) }}
+  {{ kpi('planilla', 'danger', 'Total del acta', t.total | miles, 'importe-danger', 'Calculado: ' ~ (calculado.total | miles)) }}
+  {% else %}
   {{ kpi('dinero', 'danger', 'Deuda', t.saldo | miles, 'importe-danger', (calc.periodos | length) ~ ' período(s)') }}
   {{ kpi('reloj', 'warn', 'Interés del saldo', t.interes_saldo | miles, 'importe-pendiente',
          ('Tasa al ' ~ a.fecha_calculo.strftime('%d/%m/%Y') ~ ': ' ~ ('%.2f'|format(calc.tasa_hoy.resarcitorio|float)).replace('.', ',') ~ ' % mensual') if calc.tasa_hoy else '') }}
   {{ kpi('reloj', 'warn', 'Interés de pagos tarde', t.interes_pagos | miles, 'importe-pendiente', 'Lo cobrado después del vencimiento') }}
   {{ kpi('planilla', 'danger', 'Total del acta', t.total | miles, 'importe-danger') }}
+  {% endif %}
 </div>
 
 <div class="card">
@@ -271,7 +315,7 @@
     <div class="form-acciones">
       {% if a.estado == 'abierta' %}
       <form method="post" action="{{ url_for('fisca_acta.acta_cerrar', id_acta=a.id) }}" class="form-en-linea"
-            onsubmit="return confirm('¿Cerrar el acta? La deuda queda firme y ya no se recalcula.');">
+            onsubmit="return cerrarActa();">
         {{ ui.boton('Cerrar acta', submit=True) }}
       </form>
       {% endif %}
@@ -297,6 +341,35 @@
 {% endif %}
 
 <script>
+// Los importes a mano: el total es la suma. Vacío: el calculado.
+// Se leen como en el servidor (leer_importe): sin coma, el punto es de miles si le siguen tres dígitos.
+function numActa(t) {
+  t = (t || '').replace(/[\s$]/g, '');
+  if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d+(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return /^\d*\.?\d+$|^\d+\.$/.test(t) ? parseFloat(t) : NaN;
+}
+function totalActa() {
+  var total = 0;
+  document.querySelectorAll('.imp-acta').forEach(function (i) {
+    var calculado = parseFloat(i.dataset.calculado), v = i.value.trim() ? numActa(i.value) : calculado;
+    total += v;
+    i.classList.toggle('excedido', isNaN(v));
+  });
+  document.getElementById('total-acta').value = isNaN(total) ? '' :
+    total.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+document.querySelectorAll('.imp-acta').forEach(function (i) {
+  i.addEventListener('input', totalActa);
+  // Enter no manda el formulario: en el acta nueva dispararía «Recalcular» y se perdería lo escrito.
+  i.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+});
+function cerrarActa() {
+  var sinGuardar = Array.from(document.querySelectorAll('.imp-acta')).some(function (i) { return i.value !== i.defaultValue; });
+  return confirm((sinGuardar ? 'Hay importes modificados sin guardar: se cierra con los guardados. ' : '')
+                 + '¿Cerrar el acta? La deuda queda firme y ya no se recalcula.');
+}
+
 // El detalle de un período: el HTML lo arma el servidor (Jinja escapa los
 // datos); acá se mete en el diálogo y se le dan las grillas. Un error (sin
 // sesión, sin permiso) llega como texto y se muestra como texto.
