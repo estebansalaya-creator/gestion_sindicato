@@ -2135,7 +2135,8 @@ La tabla por mes lleva un concepto por fila y los meses en columnas (pedido del 
   del extracto sin vincular y sin un renglón del libro pendiente que los explique salen como un concepto propio
   (`sin_comprobante`), para que cada cuenta bancaria coincida con su extracto. En ICBC además hay pases, capital de
   plazos fijos y rechazos de cheques, que no son ingresos: el cuadro `contra_extracto` los muestra aparte (solo con ese mes
-  elegido y sin filtro de concepto).
+  elegido y sin filtro de concepto). Un cheque de terceros acreditado y después rechazado va en la fila de rechazos
+  (`SQL_RECHAZADOS`, pedido del 30/12/2026).
 - **Depósitos de valores de terceros** (pedido de Esteban, 29/12/2026): detalle cheque por cheque, con su MOV y el día
   de la acreditación según la conciliación (`depositos_de_valores`), en cualquier período.
 - En los cheques de AEDA el vencimiento suele ser 30 días posterior a la fecha de pago: 28 de 52 depositados al

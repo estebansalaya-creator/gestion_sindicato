@@ -193,6 +193,22 @@ SQL_EXTRACTO = f"""
              WHERE e.fecham BETWEEN %s AND %s AND e.credito > 0) t
      GROUP BY t.id_cuenta, t.cuenta, t.tipo"""
 
+#: Los cheques de terceros que el banco acreditó y después rechazó: el crédito está en el extracto, pero no
+#: es un ingreso. Va por cheque y no por renglón: un depósito puede traer varios y rebotar uno.
+SQL_RECHAZADOS = """
+    SELECT x.id_cuenta, SUM(x.importe) AS importe
+      FROM (SELECT DISTINCT v.id, v.importe, e.c_cuentas_de_fondos_id AS id_cuenta
+              FROM c_valores_de_terceros v
+              JOIN c_valores_de_terceros_movimientos vm ON vm.id_valor = v.id AND vm.estado_nuevo = 'depositado'
+              JOIN c_movimientos_de_fondos m ON m.c_movimiento_entre_cuentasId = vm.id_movimiento_cuentas
+                                            AND m.importe_debe > 0 AND m.fecha_anulacion IS NULL
+              JOIN c_debitos_creditos_bancarios b ON b.c_movimientos_de_fondosId = m.id
+              JOIN conciliacion_comprobantes cc ON cc.id_debito_credito = b.id
+              JOIN conciliacion_items ci ON ci.id_grupo = cc.id_grupo
+              JOIN c_extractos_bancarios e ON e.id = ci.id_extracto AND e.credito > 0
+             WHERE v.estado = 'rechazado' AND e.fecham BETWEEN %s AND %s) x
+     GROUP BY x.id_cuenta"""
+
 #: Las series del gráfico: con más de tres colores apilados no se distinguen y
 #: lo que no es cuota ni fiscalización es una franja fina. La tabla los abre.
 SERIES = [("cuota", "Cuota sindical"), ("fisca", "Fiscalización"), ("otros", "Otros ingresos")]
@@ -382,11 +398,13 @@ def contra_extracto(cur, f: dict, filas: list[dict], depositos: list[dict]) -> l
         return []
     ini, fin = primer_dia(MES_SIN_COMPROBANTE), ultimo_dia(MES_SIN_COMPROBANTE)
     cur.execute(SQL_EXTRACTO, (ini, fin))
-    return comparar_extracto([r for r in filas if ini <= r["fecha"] <= fin], depositos,
-                             [r for r in cur.fetchall() if f["cuenta"] in (None, r["id_cuenta"])])
+    extracto = [r for r in cur.fetchall() if f["cuenta"] in (None, r["id_cuenta"])]
+    cur.execute(SQL_RECHAZADOS, (ini, fin))
+    return comparar_extracto([r for r in filas if ini <= r["fecha"] <= fin], depositos, extracto, cur.fetchall())
 
 
-def comparar_extracto(filas: list[dict], depositos: list[dict], extracto: list[dict]) -> list[dict]:
+def comparar_extracto(filas: list[dict], depositos: list[dict], extracto: list[dict],
+                      rechazados: list[dict] = ()) -> list[dict]:
     """Las cuentas de `contra_extracto`. La diferencia es lo que el banco tiene de más (+) o de menos (−)."""
     cero = Decimal(0)
     cuentas = {}
@@ -397,6 +415,9 @@ def comparar_extracto(filas: list[dict], depositos: list[dict], extracto: list[d
         c["extracto"] += Decimal(r["importe"])
         if r["tipo"] != "ingreso":
             c[r["tipo"]] += Decimal(r["importe"])
+    for r in rechazados:
+        if r["id_cuenta"] in cuentas:
+            cuentas[r["id_cuenta"]]["excepcion"] += Decimal(r["importe"])
     for r in filas:
         if r["id_cuenta"] in cuentas:
             c = cuentas[r["id_cuenta"]]

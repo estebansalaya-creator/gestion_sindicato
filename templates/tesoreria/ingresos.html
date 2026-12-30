@@ -169,7 +169,7 @@
         {% for rot, k, fuerte in [('Recibos y órdenes de ingreso', 'recibos', False), ('Depósitos de valores de terceros', 'depositos', False),
                                   ('Créditos sin comprobante', 'sin_comprobante', False), ('Total de ingresos', 'ingresos', True),
                                   ('Pases entre cuentas propias y capital de plazos fijos', 'pase', False),
-                                  ('Rechazos y otras excepciones de la conciliación', 'excepcion', False), ('Créditos de gastos', 'gasto', False),
+                                  ('Cheques rechazados y otras excepciones', 'excepcion', False), ('Créditos de gastos', 'gasto', False),
                                   ('Créditos del extracto', 'extracto', True), ('Diferencia', 'diferencia', True)] %}
         <tr><td{% if fuerte %} class="td-fuerte"{% endif %}>{{ rot }}</td>
           {% for b in bancos %}<td class="td-right nowrap{{ ' td-fuerte' if fuerte }}">{{ (b[k] | miles) if b[k] or fuerte else '—' }}</td>{% endfor %}</tr>

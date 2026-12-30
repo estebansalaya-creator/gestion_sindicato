@@ -83,6 +83,9 @@ ok(len(b) == 1 and (b[0]["recibos"], b[0]["depositos"], b[0]["sin_comprobante"])
 ok(b[0]["extracto"] == 670 and b[0]["diferencia"] == 0, "extracto = ingresos + lo que no es ingreso")
 ok(TI.comparar_extracto(ing[:2], [DEP], [{"id_cuenta": 3, "cuenta": "B", "tipo": "ingreso", "importe": D(160)}])[0]["diferencia"]
    == 20, "un crédito sin explicar queda como diferencia")
+b2 = TI.comparar_extracto(ing[:1], [], [{"id_cuenta": 3, "cuenta": "B", "tipo": "ingreso", "importe": D(130)}],
+                          [{"id_cuenta": 3, "importe": D(30)}, {"id_cuenta": 9, "importe": D(5)}])
+ok(b2[0]["excepcion"] == 30 and b2[0]["diferencia"] == 0, "un cheque acreditado y rechazado va en rechazos")
 ok(TI.sin_comprobante(None, {"motivo": None, "cuenta": None}, F(2026, 11, 1), F(2026, 11, 30)) == [], "solo en su mes")
 
 print("Pantallas")
