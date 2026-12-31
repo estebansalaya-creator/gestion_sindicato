@@ -272,13 +272,23 @@ def mailto(empresa: dict, emails: list[str], enlace: str, inst: dict | None = No
     return (f"mailto:{','.join(emails)}?subject={quote(asunto)}&body={quote(cuerpo)}")
 
 
+#: Área de los contactos (c_areas_contacto) a la que van el enlace y las planillas.
+AREA_CUOTA = "Cuota Sindical"
+
+
 def emails_empresa(cur, empresa: dict) -> list[str]:
-    """Los mails del empleador: el de la ficha y los de sus contactos activos."""
+    """A qué mails del empleador van el enlace y las planillas: los de sus
+    contactos activos del área «Cuota Sindical» (pedido del 31/12/2026). Si no
+    tiene ninguno con mail, el de la ficha y los de todos sus contactos activos."""
     vistos, salida = set(), []
-    textos = [empresa.get("email") or ""]
-    cur.execute("""SELECT email FROM s_contactos WHERE entidad_tipo = 'empresa' AND entidad_id = %s
-                      AND activo = 1 AND email IS NOT NULL ORDER BY principal DESC, id""", (empresa["id"],))
-    textos += [f["email"] for f in cur.fetchall()]
+    cur.execute("""SELECT c.email, a.nombre AS area FROM s_contactos c
+                     LEFT JOIN c_areas_contacto a ON a.id = c.id_area_contacto
+                    WHERE c.entidad_tipo = 'empresa' AND c.entidad_id = %s
+                      AND c.activo = 1 AND c.email IS NOT NULL ORDER BY c.principal DESC, c.id""", (empresa["id"],))
+    contactos = cur.fetchall()
+    textos = [f["email"] for f in contactos if f["area"] == AREA_CUOTA and "@" in f["email"]]
+    if not textos:
+        textos = [empresa.get("email") or ""] + [f["email"] for f in contactos]
     for t in textos:
         for m in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", t or ""):
             if m.lower() not in vistos:

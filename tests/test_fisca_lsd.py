@@ -181,6 +181,32 @@ r, e = L.leer_cuotas(Form({"cuota_" + A: "1.234.567,89", "cuota_" + C: "", "cuot
 ok(r == {A: Decimal("1234567.89"), E: Decimal("1500.50")}, "importes en formato argentino o con punto decimal; vacío no va")
 ok(len(e) == 1 and F in e[0], "un negativo es un error, con su CUIL")
 
+print("\nA qué correos va")
+
+
+class CurContactos:
+    def __init__(self, filas):
+        self.filas = filas
+
+    def execute(self, sql, args=None):
+        pass
+
+    def fetchall(self):
+        return self.filas
+
+
+def van(*filas, ficha=None):
+    return L.emails_empresa(CurContactos([{"email": m, "area": a} for m, a in filas]), {"id": 1, "email": ficha})
+
+
+ok(van(("pagos@x.com", "Cobranzas"), ("cuota@x.com", L.AREA_CUOTA), ficha="ficha@x.com") == ["cuota@x.com"],
+   "con contactos de Cuota Sindical, solo a esos")
+ok(van(("a@x.com", L.AREA_CUOTA), ("A@x.com", L.AREA_CUOTA), ("b@x.com", L.AREA_CUOTA)) == ["a@x.com", "b@x.com"],
+   "a todos los del área, sin repetir")
+ok(van(("pagos@x.com", "Cobranzas"), ("otro@x.com", None), ficha="ficha@x.com")
+   == ["ficha@x.com", "pagos@x.com", "otro@x.com"], "sin nadie en el área, a todos los cargados")
+ok(van(("", L.AREA_CUOTA), ("pagos@x.com", None)) == ["pagos@x.com"], "un contacto del área sin correo no cuenta")
+
 print("\nEl mail del enlace")
 m = L.mailto({"razon_social": "EMPRESA SA"}, ["a@b.com"], "https://x/empresas/t", {"sigla": "AEDA"})
 ok(m.startswith("mailto:a@b.com?subject=") and "Ley%2025.326" in m, "lleva el texto de confidencialidad")

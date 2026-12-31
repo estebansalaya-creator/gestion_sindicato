@@ -247,6 +247,8 @@ SECCIONES = [
      "<b>Enviar a las empresas tildadas</b>: salen de a una, en segundo plano. Se puede pausar y seguir.",
    ]},
    {"tipo": "campos", "items": [
+     ("Correos", "Los contactos de la empresa con el área <b>Cuota Sindical</b>. Si no tiene ninguno, todos "
+      "los que tenga cargados. El área se elige en la ficha del empleador, en Contactos."),
      ("Sin correo", "No tiene correo en la ficha ni en los contactos. Se carga en Empleadores y después "
       "se le manda desde acá."),
      ("Enlace", "«Tiene»: ya hay uno vigente. Si no se puede volver a leer, se genera otro y el "

@@ -99,7 +99,8 @@ SECCIONES = [
    {"tipo": "pasos", "items": [
      "En la solapa <b>Cuota sindical</b>, <b>Generar un enlace nuevo</b>.",
      "El enlace se ve <b>una sola vez</b>: <b>Copiar</b> o <b>Enviar por mail</b>, que abre el correo "
-     "de quien lo manda dirigido a los correos de la ficha y de los contactos, con el texto de "
+     "de quien lo manda dirigido a los contactos del área <b>Cuota Sindical</b> (si no hay, a todos los "
+     "correos cargados), con el texto de "
      "confidencialidad.",
      "La empresa entra con ese enlace, sin usuario ni clave, sube su archivo y lo presenta.",
    ]},
