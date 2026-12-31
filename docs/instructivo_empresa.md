@@ -16,7 +16,7 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 
 | Bloque | Para qué sirve |
 | --- | --- |
-| Cuota sindical del mes | La cuota de cada afiliado del mes que están pagando: cargar la que falta e informar una baja. |
+| Cuota sindical del mes | La cuota de cada afiliado del mes que están pagando: cargar la que falta, informar una baja y confirmar la planilla. |
 | Pago de la cuota y consultas | La cuenta donde se paga la cuota y a quién consultar. |
 | Subir el comprobante de la transferencia | Avisar que pagaron, con el comprobante del banco. Es opcional. |
 | Informar un alta | Agregar a un afiliado que no figura en la grilla, con su ficha de afiliación. |
@@ -27,13 +27,12 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 La cuota es la del mes anterior, el que están pagando. Arriba de la grilla figuran el vencimiento, la cuota del mes, lo pagado, lo que falta pagar y si la planilla ya está confirmada. La grilla tiene un renglón por afiliado, con su cuota. No se muestran las remuneraciones.
 
 - **Los que están en su DDJJ** (el F.931 que presentan a ARCA y recibe la obra social OSEDA): la cuota se calcula sola, su Remuneración imponible 5 por la alícuota del sindicato (hoy {alicuota}), y no se cambia. Aparece unos días después de presentar la DDJJ.
-- **Los que no están en su DDJJ** (por ejemplo, porque tienen otra obra social) y **las altas que informaron**: tienen una casilla para cargar la cuota. Ver «Cargar las cuotas que faltan».
+- **Los que no están en su DDJJ** (por ejemplo, porque tienen otra obra social) y **las altas que informaron**: tienen una casilla vacía, sin ningún importe, para que carguen la cuota. Mientras esté vacía no se suma en el total ni en lo que figura a pagar. Ver «Cargar las cuotas que faltan».
 - **Cada mes confirmen la planilla** (ver «Confirmar la planilla»): es la presentación de la cuota del mes. Si todos están en su DDJJ, no hay nada que cargar: confirmen y paguen.
+- **«Falta cargar»**, en el estado, quiere decir que todavía no hay ninguna cuota informada en el mes.
 - Un pago aparece cuando el sindicato emite el recibo.
 
 ## Cargar las cuotas que faltan
-
-A mano:
 
 1. En la casilla de cada afiliado que no está en su DDJJ, escriban su cuota del mes: la que le retienen en el recibo de sueldo con el concepto «Cuota Sindical» (la alícuota sobre su remuneración sujeta a aportes). Usen coma para los centavos: `31.250,50`. Con **Enter** o las flechas **↑ ↓** pasan de una casilla a otra.
 2. Si alguien ya no trabaja en la empresa, informen su baja (ver «Cómo informar una baja»): solo así su casilla puede quedar vacía o en `0`.
@@ -47,6 +46,8 @@ Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 4. Revisen la grilla y confirmen la planilla: hasta que la confirmen, lo del archivo no cuenta.
 
 - **Una casilla vacía o en `0`** no deja confirmar la planilla, salvo que hayan informado la baja de ese afiliado con fecha hasta el último día del mes.
+- **Un alta que informaron** también necesita su cuota para confirmar. Si la informaron por error, retírenla en **Altas y bajas informadas**.
+- **Si alguien figura en su DDJJ con cuota 0**, la planilla tampoco se confirma: informen su baja o comuníquense con el sindicato.
 - **Pueden corregir cuando quieran:** cambian la casilla y vuelven a confirmar. Lo último que confirman es lo que vale.
 - **Si después llega la DDJJ con ese afiliado**, su cuota sale de la DDJJ.
 - **Si el archivo da error**, la página dice qué falla y en qué renglón: otro CUIT, otro mes o un formato que no es el de ARCA. No se guarda nada.
@@ -60,6 +61,8 @@ Confirmar la planilla es presentar la cuota sindical del mes.
 3. Arriba de la grilla queda «Confirmada el …», con la fecha y la hora.
 4. Toquen **Descargar la planilla (PDF)**: es el comprobante de lo presentado, con la empresa, el mes, cada afiliado con su cuota, el total, el vencimiento y dónde se paga.
 
+Junto al botón figuran, si el sindicato los tiene cargados, el nombre y el correo del **Contacto de la empresa** para la cuota sindical: es a quien le mandamos este enlace. Si ya no es esa persona o el correo está mal, avisen al sindicato: desde la página no se cambia.
+
 - Si después corrigen algo, confirmen de nuevo: la nueva reemplaza a la anterior.
 - Si después llega una DDJJ rectificativa y la cuota cambia, la página lo avisa: revisen y confirmen otra vez.
 
@@ -69,13 +72,25 @@ La cuota se paga por transferencia o depósito en la cuenta del sindicato. El im
 
 [[pago]]
 
-Si quieren, suban el comprobante para que el sindicato identifique el pago:
+## Subir el comprobante de la transferencia
 
-1. En el bloque **Subir el comprobante de la transferencia**, pongan el mes de la cuota, la fecha y el importe transferido.
-2. Elijan el archivo del comprobante, en PDF o foto, de hasta 10 MB.
-3. Toquen **Subir el comprobante**. Mientras figure como «Recibido» se puede **Retirar**; «Visto» indica que el sindicato ya lo revisó.
+Es opcional: ayuda al sindicato a identificar el pago.
 
-El comprobante no registra el pago: el pago figura en la página cuando el sindicato emite el recibo.
+1. En el bloque **Subir el comprobante de la transferencia**, elijan el **mes de la cuota** que pagaron. Viene puesto el mes de la grilla; pueden cambiarlo por otro anterior o por el mes en curso.
+2. Pongan la **fecha de la transferencia** y el **importe transferido**. Usen coma para los centavos: `31.250,50`.
+3. Elijan el archivo del **comprobante** del banco: un PDF o una imagen (JPG, PNG, WEBP o TIF), de hasta 10 MB.
+4. **Observaciones**, si hace falta aclarar algo; por ejemplo, que la transferencia paga más de un mes.
+5. Toquen **Subir el comprobante**.
+
+Debajo queda la lista de los que subieron, con su estado:
+
+| Estado | Qué significa |
+| --- | --- |
+| Recibido | El sindicato todavía no lo revisó. Si se equivocaron, toquen **Retirar** y suban otro. |
+| Visto | El sindicato ya lo revisó. No se puede retirar. |
+| Retirado | Lo retiró la empresa. |
+
+**El comprobante no registra el pago.** El pago figura en la página, y baja lo que queda a pagar, cuando el sindicato emite el recibo.
 
 ## Cómo informar una baja
 
@@ -85,7 +100,11 @@ Si alguien de la grilla ya no trabaja en la empresa:
 2. Pongan la fecha de baja y, si quieren, el motivo.
 3. Toquen **Informar**. El renglón queda como «Baja informada … en revisión».
 
-Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si la baja es de ese mes o anterior, su casilla puede quedar vacía o en `0` (es lo mismo: cuota cero) y la planilla se confirma igual, sin esperar la aprobación. Si la baja es posterior al mes, carguen su cuota: ese mes trabajó.
+Lo que ya escribieron en las otras casillas no se pierde. El afiliado sigue en la grilla hasta que el sindicato apruebe la baja, pero no hace falta esperar para confirmar la planilla:
+
+- **Si la baja es de ese mes o anterior**, su casilla puede quedar vacía o en `0`. Es lo mismo: su cuota es cero. Si le corresponde cuota por los días que trabajó, cárguenla.
+- **Si la baja es posterior al mes**, carguen su cuota: ese mes trabajó.
+- **Si después retiran la baja, o el sindicato la rechaza**, y habían confirmado con esa casilla vacía o en `0`, carguen su cuota y confirmen de nuevo.
 
 ## Cómo informar un alta
 
@@ -106,14 +125,18 @@ Cada alta o baja informada aparece en **Altas y bajas informadas** con su estado
 
 | Estado | Qué significa | Efecto en la cuota |
 | --- | --- | --- |
-| En revisión | El sindicato todavía no la revisó. Se puede **Retirar**. | El alta ya cuenta desde su fecha; la baja todavía no. |
-| Aprobada | Quedó en el padrón del sindicato. | El alta sigue en la grilla; la baja sale desde su fecha. |
-| Rechazada | El sindicato no la aceptó; debajo figura el motivo. | No cambia nada. |
-| Retirada | La retiró la empresa antes de la revisión. | No cambia nada. |
+| En revisión | El sindicato todavía no la revisó. Se puede **Retirar**. | El alta ya cuenta desde su fecha. Con la baja de ese mes o anterior, la casilla puede quedar vacía o en 0. |
+| Aprobada | Quedó en el padrón del sindicato. | El alta sigue en la grilla; con la baja, sale de la grilla desde el mes siguiente. |
+| Rechazada | El sindicato no la aceptó; debajo figura el motivo. | El alta sale de la grilla. Si era una baja, carguen su cuota y confirmen de nuevo. |
+| Retirada | La retiró la empresa antes de la revisión. | Lo mismo que si la rechazan. |
 
 ## Preguntas frecuentes
 
 **Cargué mal una cuota.** Corríjanla en su casilla y vuelvan a tocar **Confirmar la planilla**: lo último que confirman es lo que vale.
+
+**La página no me deja confirmar.** Hay algún afiliado sin cuota; el mensaje dice quién. Carguen su cuota o, si ya no trabaja en la empresa, informen su baja.
+
+**Subí el comprobante y sigue figurando a pagar.** Es así hasta que el sindicato emite el recibo.
 
 **Necesito el comprobante de lo que presenté.** Con la planilla confirmada, **Descargar la planilla (PDF)**.
 
