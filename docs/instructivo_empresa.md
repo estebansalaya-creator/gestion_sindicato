@@ -36,17 +36,17 @@ La cuota es la del mes anterior, el que están pagando. Arriba de la grilla figu
 A mano:
 
 1. En la casilla de cada afiliado que no está en su DDJJ, escriban su cuota del mes: la que le retienen en el recibo de sueldo con el concepto «Cuota Sindical» (la alícuota sobre su remuneración sujeta a aportes). Usen coma para los centavos: `31.250,50`. Con **Enter** o las flechas **↑ ↓** pasan de una casilla a otra.
-2. Si alguien no cobró en el mes, pongan `0`.
+2. Si alguien ya no trabaja en la empresa, informen su baja (ver «Cómo informar una baja»): solo así su casilla puede quedar vacía o en `0`.
 3. El total se calcula mientras escriben. Después confirmen la planilla.
 
 Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 
 1. En su sistema de sueldos, generen el archivo de liquidación del mes para ARCA: el `.txt` de «Liquidación de SyJ – DJ F931». Si en el mes hicieron más de una liquidación (por ejemplo el SAC aparte), usen la última, que trae las bases acumuladas.
 2. Debajo de la grilla, en **Completar con el archivo del Libro de Sueldos Digital**, elijan ese archivo y toquen **Completar con el archivo**.
-3. El sistema completa las casillas de los que no están en su DDJJ con su Remuneración imponible 5 del archivo. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano.
+3. El sistema completa las casillas de los que no están en su DDJJ con su Remuneración imponible 5 del archivo. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano o informen su baja.
 4. Revisen la grilla y confirmen la planilla: hasta que la confirmen, lo del archivo no cuenta.
 
-- **Una casilla vacía** queda sin informar: esa cuota no está sumada en el total ni en lo que figura a pagar. Carguen la de cada afiliado, o `0` si no cobró en el mes.
+- **Una casilla vacía o en `0`** no deja confirmar la planilla, salvo que hayan informado la baja de ese afiliado con fecha hasta el último día del mes.
 - **Pueden corregir cuando quieran:** cambian la casilla y vuelven a confirmar. Lo último que confirman es lo que vale.
 - **Si después llega la DDJJ con ese afiliado**, su cuota sale de la DDJJ.
 - **Si el archivo da error**, la página dice qué falla y en qué renglón: otro CUIT, otro mes o un formato que no es el de ARCA. No se guarda nada.
@@ -55,7 +55,7 @@ Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 
 Confirmar la planilla es presentar la cuota sindical del mes.
 
-1. Revisen la grilla: los que están en su DDJJ y lo que cargaron.
+1. Revisen la grilla: los que están en su DDJJ y lo que cargaron. Cada afiliado tiene que tener su cuota o su baja informada; si falta alguno, la página dice quién y no confirma.
 2. Toquen **Confirmar la planilla**. La página pide confirmarlo con el total.
 3. Arriba de la grilla queda «Confirmada el …», con la fecha y la hora.
 4. Toquen **Descargar la planilla (PDF)**: es el comprobante de lo presentado, con la empresa, el mes, cada afiliado con su cuota, el total, el vencimiento y dónde se paga.
@@ -85,7 +85,7 @@ Si alguien de la grilla ya no trabaja en la empresa:
 2. Pongan la fecha de baja y, si quieren, el motivo.
 3. Toquen **Informar**. El renglón queda como «Baja informada … en revisión».
 
-Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si ese mes no cobró y no está en su DDJJ, pongan `0` en su casilla.
+Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si la baja es de ese mes o anterior, su casilla puede quedar vacía o en `0` y la planilla se confirma igual, sin esperar la aprobación. Si la baja es posterior al mes, carguen su cuota: ese mes trabajó.
 
 ## Cómo informar un alta
 

@@ -77,8 +77,8 @@ CÓMO SE COMPLETA
 
 1. Presenten el F.931 como todos los meses. Con esa declaración jurada, el sistema calcula la cuota de los afiliados incluidos en la DDJJ que recibe OSEDA. El cálculo aparece en el link unos días después de la presentación.
 2. Ingresen al link y revisen la planilla del mes. Si la DDJJ todavía no figura, pueden cargar ustedes la cuota de cada afiliado, sin esperar.
-3. Completen la cuota de los afiliados que no figuren en esa DDJJ, por ejemplo, los que tienen otra obra social. Pueden cargarla a mano o subir el archivo del Libro de Sueldos Digital. Si un casillero queda vacío, se toma la cuota según la escala del convenio; si el afiliado no cobró ese mes, coloquen 0.
-4. Si hubo altas o bajas de afiliados, infórmenlas desde la misma página.
+3. Completen la cuota de los afiliados que no figuren en esa DDJJ, por ejemplo, los que tienen otra obra social. Pueden cargarla a mano o subir el archivo del Libro de Sueldos Digital. Cada afiliado debe tener su cuota: un casillero puede quedar vacío o en 0 solo si informaron la baja de ese afiliado.
+4. Si hubo altas o bajas de afiliados, infórmenlas desde la misma página, antes de confirmar.
 5. Presionen «Confirmar la planilla». Con ese paso queda hecha la presentación del mes y pueden descargar el comprobante en PDF.
 
 VENCIMIENTO Y PAGO

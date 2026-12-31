@@ -214,6 +214,19 @@ ok(pb[B]["valor"] == D("31000") and pb[NUEVA]["valor"] == D("15000") and pb[A]["
 g = L.renglones_grilla(lineas, cargadas_c, altas, nomina, "202611", solo_lectura=True)
 ok(not any(r["editable"] for r in g), "presentada con el archivo entero: nada se carga")
 
+print("\nEn cero, solo con la baja informada")
+g = L.renglones_grilla(lineas, cargadas_c, altas, nomina, "202611")
+cu = lambda cuotas: [r["cuil"] for r in L.sin_cuota(g, cuotas)]
+ok(cu({}) == [B, C, NUEVA], "vacías sin baja: no se confirma (ni el alta sin cuota)")
+ok(cu({B: D("0"), C: D("1"), NUEVA: D("1")}) == [B], "un 0 escrito sin baja tampoco vale")
+ok(cu({B: D("5"), C: D("1"), NUEVA: D("1")}) == [], "todas cargadas: se confirma; el que empezó después no cuenta")
+e = L.error_sin_cuota(L.sin_cuota(g, {C: D("1"), NUEVA: D("1")}), "202611").lista()
+ok(len(e) == 2 and "BETA" in e[1] and "30/11/2026" in e[1], f"nombra al que falta: {e[1]}")
+next(r for r in g if r["cuil"] == B)["baja_vale"] = F("2026-11-30")
+ok(cu({C: D("1"), NUEVA: D("1")}) == [] and cu({B: D("0"), C: D("1"), NUEVA: D("1")}) == [], "con la baja: vacía o en 0")
+g = L.renglones_grilla([dict(lineas[0], cuota=D("0"))], {}, {}, [], "202611")
+ok([r["cuil"] for r in L.sin_cuota(g, {A: D("9")})] == [A], "en su DDJJ con cuota cero: también traba, y no se arregla a mano")
+
 print("\nCompletar con el archivo")
 lectura = {"trabajadores": [{"cuil": B, "f931": {"base_imponible_5": D("1234567.89")}},
                             {"cuil": A, "f931": {"base_imponible_5": D("999999")}},

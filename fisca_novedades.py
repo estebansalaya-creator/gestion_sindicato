@@ -164,6 +164,32 @@ def altas_pendientes(cur, cuit: str) -> dict:
     return {f["cuil"]: f for f in cur.fetchall()}
 
 
+def bajas_informadas(cur, cuit: str, desde: datetime.date, hasta: datetime.date) -> dict:
+    """
+    {cuil: fecha} de las bajas de la empresa que valen para el mes `desde`-`hasta`:
+    con ellas la planilla del enlace se confirma con ese afiliado sin cuota
+    (pedido del 31/12/2026). Cuenta la que informó la empresa y sigue pendiente
+    —sin esperar la aprobación— con fecha hasta el último día del mes, y la ya
+    asentada en el padrón (la aprobada, que cierra la relación laboral con esa
+    fecha) con egreso dentro del mes, si no volvió a entrar. Una rechazada o
+    retirada no cuenta, ni una fecha posterior al mes: ese mes trabajó.
+    """
+    cur.execute("""SELECT r.cuil, MAX(r.fecha_fin) AS fecha FROM p_relaciones_laborales r
+                    WHERE r.cuit_empleador = %s AND r.fecha_fin BETWEEN %s AND %s
+                      AND NOT EXISTS (SELECT 1 FROM p_relaciones_laborales o
+                                       WHERE o.cuil = r.cuil AND o.cuit_empleador = r.cuit_empleador
+                                         AND (o.fecha_inicio IS NULL OR o.fecha_inicio <= %s)
+                                         AND (o.fecha_fin > %s OR (o.fecha_fin IS NULL AND o.estado = 'activa')))
+                    GROUP BY r.cuil""", (cuit, desde, hasta, hasta, hasta))
+    salida = {f["cuil"]: f["fecha"] for f in cur.fetchall()}
+    if not falta_esquema(cur):
+        cur.execute("""SELECT cuil, MAX(fecha) AS fecha FROM fisca_novedad_empresa
+                        WHERE cuit = %s AND tipo = 'baja' AND estado = 'pendiente' AND fecha <= %s
+                        GROUP BY cuil""", (cuit, hasta))
+        salida.update({f["cuil"]: f["fecha"] for f in cur.fetchall()})
+    return salida
+
+
 def una(cur, id_nov: int, cuit: str | None = None, bloquear: bool = False) -> dict | None:
     cur.execute(f"""SELECT * FROM fisca_novedad_empresa WHERE id = %s {'AND cuit = %s' if cuit else ''}
                     {'FOR UPDATE' if bloquear else ''}""", (id_nov, cuit) if cuit else (id_nov,))

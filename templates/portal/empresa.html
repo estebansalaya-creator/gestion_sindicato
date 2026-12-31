@@ -87,11 +87,11 @@
         {% for r in g.filas %}
         {% set fu = fuentes_cuota.get(r.fuente, (r.fuente, 'neutro')) %}
         {% set texto = textos.get(r.cuil) if r.cuil in textos else (((r.valor | miles) if r.valor is not none else '')) %}
-        <tr{% if r.baja_pendiente %} class="fila-apagada"{% endif %}>
+        <tr{% if r.baja_pendiente %} class="fila-apagada"{% endif %}{% if r.fuente != 'nuevo' and not r.baja_vale %} data-exige="{{ r.nombre or r.cuil }}"{% endif %}>
           <td class="td-mono">{{ r.cuil }}</td>
           <td class="td-fuerte">{{ r.nombre or '(alta informada)' }}</td>
           <td>{{ ui.estado(fu[0], fu[1]) }}
-            {% if r.fuente in ('escala', 'sin_ddjj') and r.editable %}<div class="chico muted">Carguen su cuota</div>
+            {% if r.fuente in ('escala', 'sin_ddjj') and r.editable %}<div class="chico muted">{% if r.baja_vale %}Con baja al {{ r.baja_vale.strftime('%d/%m/%Y') }}: puede quedar sin cuota{% else %}Carguen su cuota{% endif %}</div>
             {% elif r.fuente == 'alta' %}<div class="chico muted">Desde el {{ r.fecha_alta.strftime('%d/%m/%Y') if r.fecha_alta else '—' }} · en revisión</div>
             {% elif r.fuente == 'nuevo' %}<div class="chico muted">Desde el {{ r.desde.strftime('%d/%m/%Y') if r.desde else '—' }}: su cuota va desde el mes que viene</div>
             {% elif r.fuente == 'ddjj' and not r.activo %}<div class="chico muted">No figura en su nómina del sindicato: informen el alta</div>{% endif %}</td>
@@ -176,8 +176,8 @@
       </div>
     </form>
     {% endif %}
-    <p class="muted chico">Una casilla vacía queda sin informar: esa cuota no está sumada en el total ni en lo que
-      figura a pagar. Si alguien no cobró en el mes, pongan 0. Un pago aparece cuando el sindicato
+    <p class="muted chico">Para confirmar, cada afiliado tiene que tener su cuota. Una casilla puede quedar vacía o
+      en 0 solo si informaron la baja de ese afiliado, con fecha hasta el último día del mes. Un pago aparece cuando el sindicato
       emite el recibo{% if g.pagos %}: {% for a in g.pagos %}{{ a.fecha_cobro.strftime('%d/%m/%Y') if a.fecha_cobro else '' }} recibo {{ a.nro_recibo or a.nro_orden or '—' }} por $ {{ (a.importe or 0) | miles }}{{ '; ' if not loop.last else '' }}{% endfor %}{% endif %}.</p>
   </div>
 </div>
@@ -388,12 +388,38 @@
     if (destino) { destino.focus(); if (destino.select) destino.select(); }
   });
   recalcular();
-  // Confirmar: con el total que muestra la grilla y cuántas casillas quedan vacías.
+  // Informar una baja o un alta, o subir el archivo, vuelve a cargar la página: lo que
+  // ya escribieron en las casillas se guarda en la pestaña y se repone (sin pisar lo
+  // que completó el archivo).
+  var CLAVE = 'cuotas:' + document.getElementById('frm-cuotas').getAttribute('action') + ':' + document.getElementById('frm-cuotas').dataset.mes;
+  document.addEventListener('submit', function (e) {
+    if (e.target.id === 'frm-cuotas') return;
+    var v = {};
+    celdas().forEach(function (i) { if (i.value !== i.defaultValue || {{ 'true' if textos else 'false' }}) v[i.name] = i.value; });
+    try { sessionStorage.setItem(CLAVE, JSON.stringify({ archivo: !!e.target.querySelector('input[name="archivo"][accept^=".txt"]'), v: v })); } catch (x) {}
+  });
+  try {
+    var g = JSON.parse(sessionStorage.getItem(CLAVE) || 'null');
+    sessionStorage.removeItem(CLAVE);
+    if (g) celdas().forEach(function (i) { if (i.name in g.v && !(g.archivo && i.value)) i.value = g.v[i.name]; });
+    recalcular();
+  } catch (x) {}
+  // Confirmar: con el total que muestra la grilla. Vacío o en 0, solo con la baja informada
+  // (lo mismo que controla el servidor, fisca_lsd.sin_cuota).
   window.confirmarPlanilla = function () {
     var f = document.getElementById('frm-cuotas'), t = document.getElementById('tot-cuota');
-    var vacias = celdas().filter(function (i) { return !i.value.trim(); }).length;
-    return confirm((vacias ? 'Hay ' + vacias + ' casilla(s) vacía(s): esas cuotas quedan sin informar y no están en el total. ' +
-                             'Si alguien no cobró, pongan 0.\n\n' : '') + '¿Confirmar la planilla de ' + f.dataset.mes + (t ? ' por $ ' + t.textContent : '') +
+    var faltan = [];
+    document.querySelectorAll('#tbl-cuota tr[data-exige]').forEach(function (r) {
+      var i = r.querySelector('input.importe-celda'), fija = r.querySelector('.cuota-fija');
+      var v = i ? leer(i.value) : (fija ? parseFloat(fija.dataset.cuota) : null);
+      if (v === null || v === 0) faltan.push(r.dataset.exige);          // un importe mal escrito lo dice el servidor
+    });
+    if (faltan.length) {
+      alert('Falta la cuota de:\n\n' + faltan.join('\n') + '\n\nCarguen la cuota de cada uno o informen su baja. ' +
+            'Vacío o en 0 solo se confirma con la baja informada, con fecha hasta el último día del mes.');
+      return false;
+    }
+    return confirm('¿Confirmar la planilla de ' + f.dataset.mes + (t ? ' por $ ' + t.textContent : '') +
                    '? Queda presentada la cuota sindical del mes.');
   };
 })();

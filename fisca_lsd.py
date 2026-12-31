@@ -73,9 +73,9 @@ mes: una presentación «manual» presentada (la anterior queda reemplazada) con
 lo cargado, que la liquidación toma (fisca_liquidacion.cuotas_cargadas; la DDJJ
 manda sobre lo cargado). Se confirma aunque todo salga de la DDJJ. Confirmada,
 la empresa la descarga en PDF (`planilla_pdf`, sin la remuneración). Una
-casilla vacía queda sin informar: no muestra ni suma nada (pedido del
-31/12/2026), aunque adentro ese renglón se liquide por la escala del convenio
-(`cuota_informada`). Sin Railway se muestra lo ya
+casilla vacía no muestra ni suma nada (pedido del 31/12/2026), aunque adentro ese
+renglón se liquide por la escala del convenio (`cuota_informada`), y solo se
+confirma con un afiliado vacío o en cero si informaron su baja (`sin_cuota`). Sin Railway se muestra lo ya
 liquidado, con un aviso, y no se confirma nada. Lo de abajo (el archivo entero
 como liquidación) queda para lo que sube el sindicato adentro.
 
@@ -145,7 +145,7 @@ class ErrorPresentacion(ValueError):
         self.detalle = detalle or []
 
     def lista(self) -> list[str]:
-        return [str(self)] + self.detalle
+        return [super().__str__()] + self.detalle
 
     def __str__(self) -> str:
         base = super().__str__()
@@ -914,6 +914,43 @@ def estado_cuota(c: dict, hoy: datetime.date | None = None) -> tuple[str, str]:
     return ("Vencida", "danger") if vencida else ("A pagar", "info")
 
 
+def sin_cuota(filas: list[dict], cuotas: dict) -> list[dict]:
+    """Los renglones que no dejan confirmar la planilla (pedido del 31/12/2026:
+    «dejar confirmar en cero solo si se informa baja»): vacíos o en cero, sin una
+    baja que valga para el mes (`baja_vale`, NOV.bajas_informadas). Lo que vale
+    es lo que se confirma (`cuotas`) en las casillas y, en lo demás, la cuota de
+    su DDJJ. Sin base de datos."""
+    salida = []
+    for f in filas:
+        if f["fuente"] == "nuevo" or f.get("baja_vale"):
+            continue                        # empezó después del mes, o se fue
+        v = cuotas.get(f["cuil"]) if f["fuente"] in FUENTES_EDITABLES else f["cuota"]
+        if not v or Decimal(str(v)) <= 0:
+            salida.append(f)
+    return salida
+
+
+def error_sin_cuota(faltan: list[dict], periodo: str) -> ErrorPresentacion:
+    """El mensaje para la empresa, con cada afiliado y qué hacer."""
+    detalle = []
+    for f in faltan:
+        quien = f"{f['nombre'] or '(alta informada)'} (CUIL {f['cuil']})"
+        baja = f.get("baja_pendiente")
+        if f["fuente"] == "alta":
+            que = "carguen su cuota o retiren el alta que informaron."
+        elif baja:
+            que = (f"la baja que informaron es del {baja['fecha']:%d/%m/%Y}, posterior al mes: carguen su cuota "
+                   "del mes.")
+        elif f["fuente"] in FUENTES_EDITABLES:
+            que = "carguen su cuota o informen su baja."
+        else:
+            que = "en su DDJJ figura sin remuneración: informen su baja o comuníquense con el sindicato."
+        detalle.append(f"{quien}: {que}")
+    return ErrorPresentacion(
+        f"No se confirmó la planilla de {periodo[:4]}-{periodo[4:]}: hay {len(faltan)} afiliado(s) sin cuota. Un "
+        "afiliado puede quedar vacío o en 0 solo si informaron su baja, con fecha hasta el último día del mes.", detalle)
+
+
 def renglones_grilla(lineas: list[dict], valores: dict, altas: dict, nomina: list[dict], periodo: str,
                      solo_lectura: bool = False) -> list[dict]:
     """
@@ -994,6 +1031,9 @@ def grilla_empresa(cur, cuit: str, periodo: str) -> dict:
     sin_novedades = NOV.falta_esquema(cur)
     altas = {} if sin_novedades else NOV.altas_pendientes(cur, cuit)
     filas = renglones_grilla(lineas, valores, altas, NOV.nomina(cur, cuit), periodo, solo_lectura)
+    bajas = NOV.bajas_informadas(cur, cuit, *FL.limites(periodo))
+    for f in filas:
+        f["baja_vale"] = bajas.get(f["cuil"])
     total = (cuota_informada(liq["importe"], lineas) if liq
              else sum((f["cuota"] for f in filas if f["cuota"] is not None), Decimal("0")))
     a_pagar = Decimal("0")
@@ -1042,8 +1082,10 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
     archivo, es ése, con su archivo; la presentada anterior del mes queda
     «reemplazada») y liquida el mes con su DDJJ y esas cuotas
     (FL.liquidar_cuit). Se confirma aunque todo salga de la DDJJ. Sin Railway
-    no se guarda nada. Una casilla vacía no se guarda como cuota de la empresa:
-    adentro ese renglón se liquida por la escala, y la presentación lleva el
+    no se guarda nada. Con un afiliado vacío o en cero y sin su baja informada no
+    se confirma (`sin_cuota`; se mira con la DDJJ recién leída, y quien llama
+    deshace todo). La casilla vacía de una baja no se guarda como cuota de la
+    empresa: adentro ese renglón se liquida por la escala, y la presentación lleva el
     importe, los afiliados y la remuneración sin él.
     """
     g = grilla_empresa(cur, cuit, periodo)
@@ -1087,6 +1129,9 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
     except FL.ErrorLiquidacion as e:
         raise ErrorPresentacion("En este momento no pudimos consultar su DDJJ de OSEDA: no se confirmó nada. "
                                 "Prueben de nuevo en un rato.") from e
+    faltan = sin_cuota(grilla_empresa(cur, cuit, periodo)["filas"], cuotas)
+    if faltan:
+        raise error_sin_cuota(faltan, periodo)
     cur.execute("""SELECT id, importe, afiliados, afiliados_activos, remuneracion, vencimiento
                      FROM fisca_liquidacion WHERE cuit = %s AND periodo = %s AND estado = 'vigente'""",
                 (cuit, periodo))
@@ -1107,7 +1152,7 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
                      informada, id_pres))
     return {"id_presentacion": id_pres, "cargadas": len(cuotas), "liquidacion": liq, "periodo": periodo,
             "id_liquidacion": liq and liq["id"], "importe": liq["importe"] if liq else Decimal("0"),
-            "informada": informada, "sin_informar": len(editables - set(cuotas)),
+            "informada": informada,
             "afiliados": liq["afiliados"] if liq else 0, "reemplazadas": reemplazadas,
             "vencimiento": liq["vencimiento"] if liq else FI.vencimiento_931(cur, cuit, periodo)}
 
@@ -1350,9 +1395,7 @@ def confirmar(token):
     finally:
         conn.close()
     flash(f"Planilla confirmada: la cuota de {r['periodo'][:4]}-{r['periodo'][4:]} es $ {_pesos(r['informada'])} y vence "
-          f"el {r['vencimiento']:%d/%m/%Y}. La pueden descargar en PDF."
-          + (f" Quedaron {r['sin_informar']} casilla(s) vacía(s), sin informar: no están en ese importe."
-             if r["sin_informar"] else ""))
+          f"el {r['vencimiento']:%d/%m/%Y}. La pueden descargar en PDF.")
     return redirect(url_for("portal.empresa", token=token) + "#cuota")
 
 
@@ -1398,7 +1441,8 @@ def completar(token):
     texto = (f"Con el archivo se completaron {r['del_archivo']} cuota(s). Revisen la planilla y confírmenla: "
              "hasta entonces no cuenta.")
     if r["faltan"]:
-        texto += f" {r['faltan']} afiliado(s) no están en el archivo: carguen su cuota a mano."
+        texto += (f" {r['faltan']} afiliado(s) no están en el archivo: carguen su cuota a mano o, si ya no trabajan "
+                  "en la empresa, informen su baja.")
     flash("!" + texto)
     return redirect(url_for("portal.empresa", token=token) + "#cuota")
 

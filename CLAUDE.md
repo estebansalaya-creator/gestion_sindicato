@@ -865,7 +865,7 @@ el empleador completaba a mano («no era nada seguro»).
   «Nómina» ni «Presentaciones» en el portal). La grilla (`grilla_empresa` + `renglones_grilla`): arriba vencimiento,
   cuota del mes, pagado, a pagar y estado (`estado_cuota`); un renglón por afiliado, **sin la remuneración**, con de
   dónde sale (`FUENTES_PORTAL`): los de su DDJJ, fijos; los demás (`FUENTES_EDITABLES`: escala, sin DDJJ, cargada,
-  alta pendiente del mes) con una casilla (vacía = sin informar, ver abajo; «0» = no cobró); los de su nómina de hoy
+  alta pendiente del mes) con una casilla (vacía o «0» solo se confirma con la baja informada, ver abajo); los de su nómina de hoy
   que empezaron después del mes, sin cuota. En cada renglón de su nómina, **Informar baja** (o «Baja informada · en
   revisión»). Primero los que se cargan. Las casillas son del `<form id="frm-cuotas">` (atributo `form`) para que las
   bajas vayan en el renglón sin anidar formularios; total en vivo, Enter y flechas ↑ ↓. Sin liquidación todavía
@@ -875,9 +875,17 @@ el empleador completaba a mano («no era nada seguro»).
   vacía y no suma en el total, la cuota del mes, a pagar ni el estado (`cuota_informada`: la liquidación menos los
   renglones «escala»; sin nada informado, «Falta cargar»). **Adentro no cambia**: ese renglón se sigue liquidando por
   la escala, también al confirmar, así que la liquidación y la cuenta corriente pueden dar más que lo que ve la
-  empresa. Al confirmar con vacías se avisa cuántas son; no van a `fisca_lsd_manual` y la presentación guarda importe,
+  empresa. Las vacías no van a `fisca_lsd_manual` y la presentación guarda importe,
   afiliados y remuneración sin la escala (las de antes la incluían: `cambio_la_cuota` acepta las dos). El PDF dice
   «Sin informar». La ficha interna de la presentación muestra los totales de la liquidación.
+- **En cero, solo con la baja informada** (pedido del 31/12/2026: «dejar confirmar en cero solo si se informa baja»):
+  `confirmar_planilla` no confirma si un renglón queda vacío o en 0 —también el que su DDJJ trae en cero— sin una baja
+  que valga para el mes (`sin_cuota`, en el servidor y con la DDJJ recién leída; el JS avisa antes). Vale
+  (`fisca_novedades.bajas_informadas`) la baja **pendiente** con fecha hasta el último día del mes, y la asentada en el
+  padrón (la aprobada) con egreso dentro del mes; no una rechazada, retirada o posterior al mes. Un alta informada sin
+  cuota también traba (cargarla o retirar el alta). «Presentar» adentro una planilla del enlace pasa por lo mismo; el
+  archivo entero que sube el sindicato, no. **Adentro**: baja y «0» = se liquida en cero (fuente «manual»); baja y
+  casilla vacía = sigue por la escala. Lo escrito en las casillas se conserva al informar una baja (sessionStorage).
 - **Confirmar la planilla = la presentación** (pedido del 04/12/2026: «falta un botón para confirmar planilla y que
   se genere la presentación»): `/empresas/<token>/confirmar` (`confirmar_planilla`) guarda solo lo de las casillas
   que se pueden cargar en una presentación `carga = 'manual'` **presentada** («Planilla del enlace»; si había un
