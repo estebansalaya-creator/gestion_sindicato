@@ -140,6 +140,14 @@
   </div>
 
   <div class="card-body">
+    {# Quién presenta: los contactos del área «Cuota Sindical», los que reciben el enlace (fisca_lsd.contactos_cuota). #}
+    {% if contactos %}
+    <div class="datos">
+      {% for c in contactos %}
+      <div class="dato"><div class="dato-lbl">Contacto de la empresa</div><div class="dato-val">{% if c.nombre %}{{ c.nombre }}<br>{% endif %}<span class="chico muted">{{ c.email }}</span></div></div>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% if g.filas and not g.solo_lectura %}
     <div class="form-acciones">
       {% if g.confirmada and g.confirmada.id_liquidacion %}{{ ui.boton('Descargar la planilla (PDF)', 'pdf', href=url_for('portal.planilla_pdf_portal', token=token, id_pres=g.confirmada.id), icono_='pdf') }}{% endif %}

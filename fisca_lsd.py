@@ -297,6 +297,25 @@ def emails_empresa(cur, empresa: dict) -> list[str]:
     return salida
 
 
+def contactos_cuota(cur, id_empresa: int | None) -> list[dict]:
+    """Nombre y correo de los contactos del área «Cuota Sindical», para mostrarle a
+    la empresa quién recibe el enlace (pedido del 31/12/2026). Solo los del área:
+    los demás contactos cargados no se muestran en el portal."""
+    if not id_empresa:
+        return []
+    cur.execute("""SELECT c.nombre, c.email FROM s_contactos c
+                     JOIN c_areas_contacto a ON a.id = c.id_area_contacto
+                    WHERE c.entidad_tipo = 'empresa' AND c.entidad_id = %s AND a.nombre = %s
+                      AND c.activo = 1 AND c.email IS NOT NULL ORDER BY c.principal DESC, c.id""", (id_empresa, AREA_CUOTA))
+    vistos, salida = set(), []
+    for f in cur.fetchall():
+        m = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", f["email"] or "")
+        if m and m[0].lower() not in vistos:
+            vistos.add(m[0].lower())
+            salida.append({"nombre": (f["nombre"] or "").strip(), "email": m[0]})
+    return salida
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # La planilla
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1228,6 +1247,7 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
                         (enlace["id"],))
             sin_carga = falta_esquema_manual(cur)
             grilla = grilla_empresa(cur, enlace["cuit"], periodo)
+            contactos = contactos_cuota(cur, enlace.get("id_empresa"))
             novedades = [] if grilla["sin_novedades"] else NOV.novedades(cur, cuit=enlace["cuit"], limite=60)
     if sin_carga:
         for f in grilla["filas"]:
@@ -1236,6 +1256,7 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
     # Lo que escribieron, si la página vuelve con un error al guardar.
     textos = {k[6:]: v for k, v in (form or {}).items() if k.startswith("cuota_")} if error_en == "cuotas" else {}
     return render_template("portal/empresa.html", enlace=enlace, token=token, g=grilla, ddjj=ddjj, textos=textos,
+                           contactos=contactos,
                            origenes_cuota=ORIGENES_CUOTA, fuentes_cuota=FUENTES_PORTAL,
                            confidencialidad=CONFIDENCIALIDAD, novedades=novedades,
                            sin_novedades=grilla["sin_novedades"], estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS,

@@ -964,7 +964,8 @@ el empleador completaba a mano («no era nada seguro»).
   se repite; «Sin confirmar» es un envío que se cortó en el momento de entregar.
 - **A qué correos** (`fisca_lsd.emails_empresa`, pedido del 31/12/2026; la usan el envío, la solapa del empleador y la
   ficha de la liquidación): los contactos activos del área **Cuota Sindical** (`c_areas_contacto`, `AREA_CUOTA`); si la
-  empresa no tiene ninguno con correo, el de la ficha y todos sus contactos.
+  empresa no tiene ninguno con correo, el de la ficha y todos sus contactos. El portal muestra junto a «Confirmar la planilla»
+  el nombre y el correo de los del área (`contactos_cuota`); si no hay ninguno, nada.
 - **Pendiente**: el botón «Enviar por mail» de una sola empresa sigue abriendo el cliente de correo, y falta avisarle a
   la empresa los meses que no presentó.
 

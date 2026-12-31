@@ -207,6 +207,12 @@ ok(van(("pagos@x.com", "Cobranzas"), ("otro@x.com", None), ficha="ficha@x.com")
    == ["ficha@x.com", "pagos@x.com", "otro@x.com"], "sin nadie en el área, a todos los cargados")
 ok(van(("", L.AREA_CUOTA), ("pagos@x.com", None)) == ["pagos@x.com"], "un contacto del área sin correo no cuenta")
 
+cs = L.contactos_cuota(CurContactos([{"nombre": " Ana Paz ", "email": "\x02ana@x.com"}, {"nombre": "Otra", "email": "ANA@x.com"},
+                                     {"nombre": "Sin correo", "email": ""}, {"nombre": None, "email": "info@x.com"}]), 1)
+ok(cs == [{"nombre": "Ana Paz", "email": "ana@x.com"}, {"nombre": "", "email": "info@x.com"}],
+   "en el portal, nombre y correo de los contactos, sin repetir ni vacíos")
+ok(L.contactos_cuota(CurContactos([{"nombre": "A", "email": "a@x.com"}]), None) == [], "un enlace sin empresa no muestra contactos")
+
 print("\nEl mail del enlace")
 m = L.mailto({"razon_social": "EMPRESA SA"}, ["a@b.com"], "https://x/empresas/t", {"sigla": "AEDA"})
 ok(m.startswith("mailto:a@b.com?subject=") and "Ley%2025.326" in m, "lleva el texto de confidencialidad")
