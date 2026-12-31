@@ -1084,9 +1084,8 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
     (FL.liquidar_cuit). Se confirma aunque todo salga de la DDJJ. Sin Railway
     no se guarda nada. Con un afiliado vacío o en cero y sin su baja informada no
     se confirma (`sin_cuota`; se mira con la DDJJ recién leída, y quien llama
-    deshace todo). La casilla vacía de una baja no se guarda como cuota de la
-    empresa: adentro ese renglón se liquida por la escala, y la presentación lleva el
-    importe, los afiliados y la remuneración sin él.
+    deshace todo). La casilla vacía de una baja que vale se guarda como 0, igual
+    que si lo hubieran escrito: adentro se liquida en cero y no por la escala.
     """
     g = grilla_empresa(cur, cuit, periodo)
     if g["solo_lectura"]:
@@ -1097,6 +1096,9 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
                                 "alguien, informen el alta.")
     editables = {f["cuil"] for f in g["filas"] if f["editable"]}
     cuotas = {c: Decimal(str(v)).quantize(CENT, rounding=ROUND_HALF_UP) for c, v in cuotas.items() if c in editables}
+    for f in g["filas"]:
+        if f["editable"] and f["baja_vale"]:
+            cuotas.setdefault(f["cuil"], Decimal("0.00"))
     ip = (ip or "")[:45] or None
     borrador = g["borrador"]
     if borrador:

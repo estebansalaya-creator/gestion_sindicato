@@ -85,7 +85,7 @@ Si alguien de la grilla ya no trabaja en la empresa:
 2. Pongan la fecha de baja y, si quieren, el motivo.
 3. Toquen **Informar**. El renglón queda como «Baja informada … en revisión».
 
-Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si la baja es de ese mes o anterior, su casilla puede quedar vacía o en `0` y la planilla se confirma igual, sin esperar la aprobación. Si la baja es posterior al mes, carguen su cuota: ese mes trabajó.
+Hasta que el sindicato apruebe la baja, la cuota del mes lo sigue incluyendo. Si la baja es de ese mes o anterior, su casilla puede quedar vacía o en `0` (es lo mismo: cuota cero) y la planilla se confirma igual, sin esperar la aprobación. Si la baja es posterior al mes, carguen su cuota: ese mes trabajó.
 
 ## Cómo informar un alta
 

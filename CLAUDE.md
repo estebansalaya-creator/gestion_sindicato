@@ -875,7 +875,7 @@ el empleador completaba a mano («no era nada seguro»).
   vacía y no suma en el total, la cuota del mes, a pagar ni el estado (`cuota_informada`: la liquidación menos los
   renglones «escala»; sin nada informado, «Falta cargar»). **Adentro no cambia**: ese renglón se sigue liquidando por
   la escala, también al confirmar, así que la liquidación y la cuenta corriente pueden dar más que lo que ve la
-  empresa. Las vacías no van a `fisca_lsd_manual` y la presentación guarda importe,
+  empresa. La presentación guarda importe,
   afiliados y remuneración sin la escala (las de antes la incluían: `cambio_la_cuota` acepta las dos). El PDF dice
   «Sin informar». La ficha interna de la presentación muestra los totales de la liquidación.
 - **En cero, solo con la baja informada** (pedido del 31/12/2026: «dejar confirmar en cero solo si se informa baja»):
@@ -884,8 +884,10 @@ el empleador completaba a mano («no era nada seguro»).
   (`fisca_novedades.bajas_informadas`) la baja **pendiente** con fecha hasta el último día del mes, y la asentada en el
   padrón (la aprobada) con egreso dentro del mes; no una rechazada, retirada o posterior al mes. Un alta informada sin
   cuota también traba (cargarla o retirar el alta). «Presentar» adentro una planilla del enlace pasa por lo mismo; el
-  archivo entero que sube el sindicato, no. **Adentro**: baja y «0» = se liquida en cero (fuente «manual»); baja y
-  casilla vacía = sigue por la escala. Lo escrito en las casillas se conserva al informar una baja (sessionStorage).
+  archivo entero que sube el sindicato, no. **Adentro**: con la baja,
+  vacía o «0» es lo mismo: al confirmar se guarda 0 en `fisca_lsd_manual` y se liquida en cero (fuente «manual»); lo
+  confirmado antes con la vacía sigue por la escala. Si después la baja se rechaza o se retira, el 0 confirmado queda
+  hasta que la empresa vuelva a confirmar (ahí sí la regla traba) o se anule la presentación; nada lo avisa. Lo escrito en las casillas se conserva al informar una baja (sessionStorage).
 - **Confirmar la planilla = la presentación** (pedido del 04/12/2026: «falta un botón para confirmar planilla y que
   se genere la presentación»): `/empresas/<token>/confirmar` (`confirmar_planilla`) guarda solo lo de las casillas
   que se pueden cargar en una presentación `carga = 'manual'` **presentada** («Planilla del enlace»; si había un
