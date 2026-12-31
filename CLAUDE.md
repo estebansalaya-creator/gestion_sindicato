@@ -66,6 +66,7 @@ gestion_sindicato/
   fisca_aplicaciones.py   qué cobro cancela qué cuota (fisca_aplicacion): aplicar, desaplicar, aplicación automática
   aplicar_cobros.py       la aplicación automática por consola; simula por defecto, --aplicar graba
   ajustar_saldos_favor.py deja en cero el saldo a favor de empleadores sin afiliados activos; simula por defecto
+  ajustar_liquidacion.py  corrige el importe de una liquidación para dejar la cuenta en cero hasta un período; simula
   afiliados.py            ABM del padrón (p_afiliados): grupo familiar, empleadores, documentación, baja lógica, auditoría
   afiliado_aportes.py     solapa «Aportes OSEDA» de la ficha: DDJJ contra lo transferido por ARCA (de gestion_adm)
   afiliados_dni.py        Carga de DNI: lee las fotos, busca al afiliado, guarda frente/dorso y la foto de la ficha
@@ -1032,6 +1033,18 @@ el resto (origen «manual», que la automática no recorta).
 - Saltea al que tiene titulares activos o no tiene saldo a favor. Quedaron afuera a propósito, para analizar:
   **ARGENTINA CARGO** (30709721670; sus afiliados pasaron a ARGENTINA GLOBAL TRADE, 30719337569), la **OBRA SOCIAL DE
   DESPACHANTES** (30519651145) y **CIS GLOBAL** (30709325201), que tienen cobros de 2025 y ninguna cuota liquidada.
+
+## Ajuste de una liquidación existente
+
+`ajustar_liquidacion.py` (pedido del 31/12/2026, CAMPAMAR SA): cambia el importe de UNA `fisca_liquidacion` para que la
+cuenta quede en cero hasta un período y aplica los cobros como `aplicar_cobros.py --todo`, todo en una transacción.
+Sirve con afiliados activos. `--cuit --periodo --hasta --importe --aplicado` (los dos últimos, lo esperado: si no
+coincide, no graba); `--produccion` y `--aplicar` como los demás.
+
+- La liquidación pasa a origen `ajuste` (no se reliquida), con el importe y el origen anteriores en observaciones. El
+  detalle por afiliado queda como estaba y suma el importe original.
+- Presentar el Libro de Sueldos Digital de ese período sí la pisa (`fisca_lsd.presentar` no mira `NO_RELIQUIDA`).
+- Deshacer: desaplicar en Aplicación de Cobros lo aplicado y devolverle importe, origen y observaciones.
 
 ## Emisión de recibos de cuota sindical
 
