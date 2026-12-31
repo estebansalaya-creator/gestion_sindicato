@@ -171,8 +171,9 @@ SECCIONES = [
      "Para confirmar, cada afiliado tiene que tener su cuota: vacío o en 0 se confirma <b>solo si la empresa "
      "informó su baja</b>, con fecha hasta el último día del mes (alcanza con que esté pendiente; una rechazada "
      "o retirada no cuenta). Con la baja, vacío o en 0 es lo mismo: se liquida en cero. "
-     "Si después rechazás esa baja, la cuota confirmada <b>queda en cero</b>: pedile a la empresa que cargue la "
-     "cuota y vuelva a confirmar, o anulá la presentación para que ese afiliado vuelva a la escala.",
+     "Si después rechazás esa baja, la cuota confirmada <b>queda en cero</b> y un cartel te dice de quién y en qué "
+     "meses: pedile a la empresa que cargue la cuota y vuelva a confirmar (su enlace muestra solo el mes anterior), o "
+     "anulá la presentación para que ese afiliado vuelva a la escala. Si la baja la retira la empresa, no hay cartel.",
      "Toca <b>Confirmar la planilla</b>: es la <b>presentación</b> del mes, aunque todo salga de la DDJJ. "
      "Lo cargado entra a la liquidación en el acto, y la empresa descarga la planilla en <b>PDF</b> "
      "(sin las remuneraciones) como comprobante.",
@@ -226,7 +227,8 @@ SECCIONES = [
       "fecha de alta); se abre la relación laboral con el empleador, y la ficha adjunta pasa a la "
       "documentación del afiliado. Un afiliado dado de baja no se reactiva solo: se avisa."),
      ("Aprobar una baja", "Se cierra la relación laboral con esa fecha. La afiliación no se toca."),
-     ("Rechazar", "Con un motivo, que la empresa ve en su enlace."),
+     ("Rechazar", "Con un motivo, que la empresa ve en su enlace. Si una cuota quedó confirmada en cero por esa "
+      "baja, avisa en qué meses y cómo corregirla."),
      ("Ficha", "El ojo abre la ficha de afiliación que adjuntó la empresa."),
    ]},
    {"tipo": "criterio", "html":

@@ -436,3 +436,31 @@ def rechazar(cur, id_nov: int, motivo: str, id_usuario: int | None) -> None:
                           id_usuario = %s WHERE id = %s AND estado = 'pendiente'""", (motivo[:300], id_usuario, id_nov))
     if not cur.rowcount:
         raise ErrorNovedad("Esa novedad ya no está pendiente.")
+
+
+def ceros_sin_respaldo(cur, id_nov: int) -> list[str]:
+    """
+    Los meses («AAAAMM») que quedaron confirmados en cero apoyados en una baja que
+    ya no vale, para avisar al rechazarla (pedido del 31/12/2026). La planilla del
+    enlace presentada de ese CUIT, confirmada después de informada la baja, con un
+    0 de ese CUIL que sigue en la liquidación vigente (si su DDJJ le puso cuota,
+    no), en un mes que la baja respaldaba y que ninguna otra respalda
+    (`bajas_informadas`). Solo lee: no cambia importes.
+    """
+    nov = una(cur, id_nov)
+    if not nov or nov["tipo"] != "baja" or nov["estado"] in ("pendiente", "aprobada"):
+        return []
+    cur.execute("""SELECT DISTINCT p.periodo FROM fisca_lsd_presentacion p
+                     JOIN fisca_lsd_manual m ON m.id_presentacion = p.id AND m.cuil = %s AND m.cuota = 0
+                     JOIN fisca_liquidacion l ON l.id = p.id_liquidacion AND l.estado = 'vigente'
+                     JOIN fisca_liquidacion_detalle d ON d.id_liquidacion = l.id AND d.cuil = m.cuil
+                                                     AND d.fuente = 'manual' AND d.cuota = 0
+                    WHERE p.cuit = %s AND p.carga = 'manual' AND p.estado = 'presentada' AND p.presentado >= %s
+                    ORDER BY p.periodo""", (nov["cuil"], nov["cuit"], nov["creado"]))
+    salida = []
+    for per in [str(f["periodo"]) for f in cur.fetchall()]:
+        desde = datetime.date(int(per[:4]), int(per[4:]), 1)
+        hasta = (desde + datetime.timedelta(days=31)).replace(day=1) - datetime.timedelta(days=1)
+        if nov["fecha"] <= hasta and nov["cuil"] not in bajas_informadas(cur, nov["cuit"], desde, hasta):
+            salida.append(per)
+    return salida

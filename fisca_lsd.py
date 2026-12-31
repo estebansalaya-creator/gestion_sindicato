@@ -1850,6 +1850,30 @@ def aprobar_novedad(id_nov):
     return redirect(_volver_novedades())
 
 
+def _aviso_ceros(cur, id_nov: int) -> str | None:
+    """El cartel al rechazar una baja que respaldaba una cuota confirmada en cero
+    (NOV.ceros_sin_respaldo). Si no se puede averiguar, el rechazo sigue igual."""
+    try:
+        periodos = NOV.ceros_sin_respaldo(cur, id_nov)
+        if not periodos:
+            return None
+        nov = NOV.una(cur, id_nov)
+        cur.execute("""SELECT (SELECT MIN(razon_social) FROM p_empresas WHERE CUIT = %s) AS empresa,
+                              (SELECT MIN(apellido_nombres) FROM p_afiliados WHERE cuil = %s) AS nombre""",
+                    (int(nov["cuit"]), nov["cuil"]))
+        n = cur.fetchone()
+    except Exception:            # noqa: BLE001 — es solo un aviso
+        import logging
+        logging.getLogger(__name__).exception("Novedad %s: no se pudo ver si quedó una cuota en cero", id_nov)
+        return None
+    meses = ", ".join(f"{p[:4]}-{p[4:]}" for p in periodos)
+    return (f"{n['nombre'] or nov['apellido_nombres'] or 'El afiliado'} (CUIL {nov['cuil']}) quedó con la cuota "
+            f"confirmada en cero en {meses}, en la planilla de {n['empresa'] or 'la empresa'} (CUIT {nov['cuit']}), por "
+            "la baja que rechazaste. Rechazarla no cambia ese importe. Para corregirlo: la empresa carga la cuota en su "
+            "enlace y vuelve a confirmar (solo el mes que muestra su enlace, el anterior al actual), o anulá la "
+            "presentación en Presentaciones LSD y la cuota se vuelve a calcular.")
+
+
 @fisca_lsd_bp.route("/lsd/novedad/<int:id_nov>/rechazar", methods=["POST"])
 def rechazar_novedad(id_nov):
     salida = _guardia()
@@ -1859,7 +1883,10 @@ def rechazar_novedad(id_nov):
         with get_connection() as conn:
             with conn.cursor() as cur:
                 NOV.rechazar(cur, id_nov, request.form.get("motivo"), _id_usuario())
+                aviso = _aviso_ceros(cur, id_nov)
         flash("Novedad rechazada. La empresa ve el motivo en su enlace.")
+        if aviso:
+            flash("!" + aviso)
     except NOV.ErrorNovedad as e:
         flash("!" + str(e))
     return redirect(_volver_novedades())
