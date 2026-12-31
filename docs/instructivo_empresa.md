@@ -18,6 +18,7 @@ La página tiene estos bloques, uno debajo del otro, con el nombre y el CUIT de 
 | --- | --- |
 | Cuota sindical del mes | La cuota de cada afiliado del mes que están pagando: cargar la que falta e informar una baja. |
 | Pago de la cuota y consultas | La cuenta donde se paga la cuota y a quién consultar. |
+| Subir el comprobante de la transferencia | Avisar que pagaron, con el comprobante del banco. Es opcional. |
 | Informar un alta | Agregar a un afiliado que no figura en la grilla, con su ficha de afiliación. |
 | Altas y bajas informadas | Seguir el estado de lo que informaron: en revisión, aprobada o rechazada. |
 
@@ -67,6 +68,14 @@ Confirmar la planilla es presentar la cuota sindical del mes.
 La cuota se paga por transferencia o depósito en la cuenta del sindicato. El importe y el vencimiento del mes figuran arriba de la grilla, en el bloque **Cuota sindical**: la cuota vence el mismo día que el F.931 de la empresa, según la terminación de su CUIT.
 
 [[pago]]
+
+Si quieren, suban el comprobante para que el sindicato identifique el pago:
+
+1. En el bloque **Subir el comprobante de la transferencia**, pongan el mes de la cuota, la fecha y el importe transferido.
+2. Elijan el archivo del comprobante, en PDF o foto, de hasta 10 MB.
+3. Toquen **Subir el comprobante**. Mientras figure como «Recibido» se puede **Retirar**; «Visto» indica que el sindicato ya lo revisó.
+
+El comprobante no registra el pago: el pago figura en la página cuando el sindicato emite el recibo.
 
 ## Cómo informar una baja
 

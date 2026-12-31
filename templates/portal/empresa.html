@@ -187,8 +187,84 @@
 <!-- ── 2. Pago de la cuota y consultas ───────────────────────────────────── -->
 {{ pago_ui.bloque(pago_cuota_portal(), token, 'La cuota del mes se paga en esta cuenta hasta su vencimiento, el mismo día que el F.931. El instructivo explica todo el enlace.') }}
 
+{% if not sin_comprobantes %}
+<!-- ── 3. Comprobante de la transferencia ─────────────────────────────────── -->
+{% set con_error = error_en == 'comprobante' %}
+<div class="card" id="comprobantes">
+  {{ ui.card_head('Subir el comprobante de la transferencia', nota='Opcional: ayuda al sindicato a identificar el pago. El pago figura cuando el sindicato emite el recibo.') }}
+  <div class="card-body">
+    {% if con_error %}{{ ui.mensajes(errores_bloque) }}{% endif %}
+    <form method="post" action="{{ url_for('portal.comprobante', token=token) }}#comprobantes" enctype="multipart/form-data">
+      <div class="campos">
+        <div class="campo" style="--span:4">
+          <label for="comp-periodo">Mes de la cuota <span class="req">*</span></label>
+          <input type="month" name="periodo" id="comp-periodo" required min="2020-01" max="{{ hoy.strftime('%Y-%m') }}"
+                 value="{{ f.get('periodo', '') if con_error else g.periodo[:4] ~ '-' ~ g.periodo[4:] }}">
+        </div>
+        <div class="campo" style="--span:4">
+          <label for="comp-fecha">Fecha de la transferencia <span class="req">*</span></label>
+          <input type="date" name="fecha" id="comp-fecha" required value="{{ f.get('fecha', '') if con_error }}">
+        </div>
+        <div class="campo" style="--span:4">
+          <label for="comp-importe">Importe transferido <span class="req">*</span></label>
+          <input type="text" name="importe" id="comp-importe" class="mono" inputmode="decimal" maxlength="20" required
+                 placeholder="31.250,50" value="{{ f.get('importe', '') if con_error }}">
+        </div>
+        <div class="campo" style="--span:6">
+          <label>Comprobante <span class="req">*</span></label>
+          <label class="drop-zone chica">
+            {{ ui.icono('subir', 20) }}
+            <input type="file" name="archivo" required accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff,application/pdf,image/*">
+            <span>El comprobante del banco, en PDF o foto (hasta {{ ficha_mb }} MB).</span>
+          </label>
+        </div>
+        <div class="campo" style="--span:6">
+          <label for="comp-obs">Observaciones</label>
+          <input type="text" name="observaciones" id="comp-obs" maxlength="300"
+                 value="{{ f.get('observaciones', '') if con_error }}">
+          <small class="campo-ayuda">Por ejemplo, si la transferencia paga más de un mes.</small>
+        </div>
+      </div>
+      <div class="form-acciones">
+        {{ ui.boton('Subir el comprobante', 'primary', submit=True, icono_='subir') }}
+      </div>
+    </form>
+  </div>
+  {% if comprobantes %}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead><tr>
+        <th>Subido</th><th>Mes</th><th>Transferencia</th><th class="th-right">Importe</th><th>Archivo</th>
+        <th>Estado</th><th class="col-acciones">Acciones</th>
+      </tr></thead>
+      <tbody>
+        {% for c in comprobantes %}
+        <tr class="{{ 'fila-baja' if c.estado == 'retirado' }}">
+          <td class="td-mono">{{ c.creado.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono">{{ c.periodo | periodo }}</td>
+          <td class="td-mono">{{ c.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono td-right">{{ c.importe | miles }}</td>
+          <td>{{ c.archivo_nombre }}</td>
+          <td>{{ ui.estado('Recibido' if c.estado == 'pendiente' else estados_comp[c.estado][0], 'info' if c.estado == 'pendiente' else estados_comp[c.estado][1]) }}</td>
+          <td>
+            {% if c.estado == 'pendiente' %}
+            <form method="post" action="{{ url_for('portal.retirar_comprobante', token=token, id_comp=c.id) }}"
+                  onsubmit="return confirm('¿Retirar este comprobante?');">
+              {{ ui.boton('Retirar', 'secondary', submit=True, chico=True) }}
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if not sin_novedades %}
-<!-- ── 3. Informar un alta ────────────────────────────────────────────────── -->
+<!-- ── 4. Informar un alta ────────────────────────────────────────────────── -->
 <div class="card" id="alta">
   {{ ui.card_head('Informar un alta', nota='Un trabajador afiliado al que le corresponde cuota sindical y no está en la nómina.') }}
   <div class="card-body">
@@ -232,7 +308,7 @@
   </div>
 </div>
 
-<!-- ── 4. Altas y bajas informadas ────────────────────────────────────────── -->
+<!-- ── 5. Altas y bajas informadas ────────────────────────────────────────── -->
 <div class="card" id="novedades">
   {{ ui.card_head('Altas y bajas informadas', nota=novedades | length ~ ' novedad(es). Las revisa el sindicato; las pendientes se pueden retirar.') }}
   <div class="data-table-wrap">

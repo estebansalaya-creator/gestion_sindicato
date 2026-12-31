@@ -213,6 +213,50 @@ ok(cs == [{"nombre": "Ana Paz", "email": "ana@x.com"}, {"nombre": "", "email": "
    "en el portal, nombre y correo de los contactos, sin repetir ni vacíos")
 ok(L.contactos_cuota(CurContactos([{"nombre": "A", "email": "a@x.com"}]), None) == [], "un enlace sin empresa no muestra contactos")
 
+print("\nEl comprobante de la transferencia")
+import datetime as _dt                                             # noqa: E402
+import io as _io                                                   # noqa: E402
+import tempfile                                                    # noqa: E402
+from pathlib import Path                                           # noqa: E402
+from werkzeug.datastructures import FileStorage                    # noqa: E402
+import fisca_comprobantes as COMP                                  # noqa: E402
+
+HOY = _dt.date(2026, 12, 31)
+
+
+def comp(**k):
+    try:
+        return COMP.validar({"periodo": "2026-11", "fecha": "2026-12-10", "importe": "31.250,50", **k}, HOY)
+    except COMP.ErrorComprobante:
+        return None
+
+
+ok(comp() == {"periodo": "202611", "fecha": _dt.date(2026, 12, 10), "importe": Decimal("31250.50"), "observaciones": None},
+   "toma el mes, la fecha y el importe")
+ok(not any(comp(importe=i) for i in ("", "0", "-5", "abc", "nan", "inf")), "sin un importe válido no se recibe")
+ok(not comp(periodo="2027-01") and not comp(periodo=""), "ni con un mes futuro o vacío")
+ok(not comp(fecha="2027-02-01") and not comp(fecha=""), "ni con una fecha futura o vacía")
+
+respaldo, carpeta = COMP.almacenamiento.respaldar, COMP._carpeta
+with tempfile.TemporaryDirectory() as tmp:
+    COMP._carpeta = lambda: Path(tmp)
+    COMP.almacenamiento.respaldar = lambda *a, **k: True
+
+    def sube(nombre, datos=b"%PDF"):
+        try:
+            return COMP.guardar_archivo(FileStorage(_io.BytesIO(datos), filename=nombre))
+        except COMP.ErrorComprobante:
+            return None
+
+    g = sube("transferencia.PDF")
+    ok(g and g["nombre"] == "transferencia.PDF" and g["archivo"] != g["nombre"] and g["ruta"].is_file(),
+       "guarda el archivo con un nombre generado")
+    ok(not sube("x.html") and not sube("vacio.pdf", b"") and not sube(""), "solo PDF o imagen, y no vacío")
+    ok(not sube("grande.pdf", b"0" * (COMP.DOC.MAX_MB * 1024 * 1024 + 1)) and len(list(Path(tmp).iterdir())) == 1,
+       "uno muy pesado no se acepta ni queda guardado")
+COMP.almacenamiento.respaldar, COMP._carpeta = respaldo, carpeta
+ok(COMP.ruta_archivo({"archivo": "../secreto.pdf"}) is None, "no sale de su carpeta")
+
 print("\nEl mail del enlace")
 m = L.mailto({"razon_social": "EMPRESA SA"}, ["a@b.com"], "https://x/empresas/t", {"sigla": "AEDA"})
 ok(m.startswith("mailto:a@b.com?subject=") and "Ley%2025.326" in m, "lleva el texto de confidencialidad")

@@ -9,7 +9,8 @@
   que subió el sindicato por ellas. Cada uno presentado es la liquidación de
   la cuota sindical de su CUIT y período. Arriba, las altas y bajas de
   afiliados que informaron las empresas (fisca_novedades.py), para aprobar o
-  rechazar: aprobarlas cambia el padrón.
+  rechazar: aprobarlas cambia el padrón. Debajo, los comprobantes de
+  transferencia que subieron (fisca_comprobantes.py): no registran el pago.
 #}
 {% block content %}
 <div class="page-header">
@@ -39,6 +40,56 @@
     </select>{% endcall %}
   {% endcall %}
   {{ nov.tabla(novedades, estados_nov, tipos_nov, volver=url_for('fisca_lsd.lista', nov=nov_estado) ~ '#novedades') }}
+  {{ ui.paginacion() }}
+</div>
+{% endif %}
+
+{% if sin_comprobantes %}
+{{ ui.aviso('Falta correr ' ~ sql_comprobantes ~ ': hasta entonces las empresas no pueden subir el comprobante de la transferencia.', 'warning') }}
+{% else %}
+<div class="card" id="comprobantes">
+  {{ ui.card_head('Comprobantes de transferencia que subieron las empresas', nota='Son un aviso: no registran el pago ni cambian la cuenta corriente. El pago se registra con el recibo, desde el extracto del banco.') }}
+  {% call ui.barra_filtros('Buscar por CUIT, empresa u observaciones…', tam_pagina=20) %}
+    {% call ui.filtro('Estado') %}<select class="filtro-srv" onchange="location.href='?comp=' + this.value + '#comprobantes'">
+      <option value="pendiente" {{ 'selected' if comp_estado == 'pendiente' }}>Sin ver</option>
+      {% for k, (t, _) in estados_comp.items() if k != 'pendiente' %}<option value="{{ k }}" {{ 'selected' if comp_estado == k }}>{{ t }}s</option>{% endfor %}
+      <option value="todos" {{ 'selected' if comp_estado == 'todos' }}>Todos</option>
+    </select>{% endcall %}
+  {% endcall %}
+  <div class="data-table-wrap">
+    <table class="data-table" id="tbl-comprobantes" data-exportar="Comprobantes de las empresas">
+      <thead><tr>
+        <th class="col-acciones" data-no-sort>Acciones</th>
+        <th>Subido</th><th>Empresa</th><th>Mes</th><th>Transferencia</th><th class="th-right">Importe</th>
+        <th>Observaciones</th><th>Estado</th>
+      </tr></thead>
+      <tbody>
+        {% for c in comprobantes %}
+        <tr class="{{ 'fila-baja' if c.estado == 'retirado' }}">
+          <td><div class="acciones">
+            {{ ui.accion('ver', href=url_for('fisca_lsd.archivo_comprobante', id_comp=c.id), titulo='Ver el comprobante', blank=True) }}
+            {% if c.estado == 'pendiente' %}
+            <form method="post" action="{{ url_for('fisca_lsd.visto_comprobante', id_comp=c.id) }}">
+              <input type="hidden" name="comp" value="{{ comp_estado }}">
+              {{ ui.accion('auditar', titulo='Marcar como visto', submit=True) }}
+            </form>
+            {% endif %}
+          </div></td>
+          <td class="td-mono">{{ c.creado.strftime('%d/%m/%Y %H:%M') }}</td>
+          <td class="td-fuerte">{{ c.razon_social or c.cuit }}<div class="chico muted mono">{{ c.cuit }}</div></td>
+          <td class="td-mono">{{ c.periodo | periodo }}</td>
+          <td class="td-mono">{{ c.fecha.strftime('%d/%m/%Y') }}</td>
+          <td class="td-mono td-right">{{ c.importe | miles }}</td>
+          <td class="chico">{{ c.observaciones or '' }}</td>
+          <td>{{ ui.estado(estados_comp[c.estado][0], estados_comp[c.estado][1]) }}
+            {% if c.estado == 'visto' and c.resuelto %}<div class="chico muted">{{ c.resuelto.strftime('%d/%m/%Y') }}{{ ' · ' ~ c.usuario if c.usuario }}</div>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr class="no-data-row"><td colspan="8" class="no-data">No hay comprobantes.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {{ ui.paginacion() }}
 </div>
 {% endif %}

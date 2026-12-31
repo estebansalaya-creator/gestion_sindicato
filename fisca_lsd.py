@@ -101,6 +101,7 @@ from flask import (Blueprint, abort, flash, redirect, render_template, request, 
 import almacenamiento
 import contable_oseda
 import fisca_aplicaciones as FA
+import fisca_comprobantes as COMP
 import fisca_intereses as FI
 import fisca_liquidacion as FL
 import fisca_novedades as NOV
@@ -1234,7 +1235,7 @@ def periodo_anterior(hoy: datetime.date | None = None) -> str:
 def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 200, form=None,
                     error_en: str | None = None, actualizar: bool = False):
     """La página de la empresa. `error_en`: el bloque al que va el error (la
-    grilla de las cuotas, la baja de un renglón o el alta) para mostrarlo ahí y
+    grilla de las cuotas, la baja de un renglón, el comprobante o el alta) para mostrarlo ahí y
     no arriba de todo. `actualizar`: antes de mostrar la cuota, liquidarla con
     la DDJJ de OSEDA (al entrar, no al volver a mostrar la página con un error)."""
     with get_connection() as conn:
@@ -1249,6 +1250,8 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
             grilla = grilla_empresa(cur, enlace["cuit"], periodo)
             contactos = contactos_cuota(cur, enlace.get("id_empresa"))
             novedades = [] if grilla["sin_novedades"] else NOV.novedades(cur, cuit=enlace["cuit"], limite=60)
+            sin_comprobantes = COMP.falta_esquema(cur)
+            comprobantes = [] if sin_comprobantes else COMP.comprobantes(cur, cuit=enlace["cuit"], limite=24)
     if sin_carga:
         for f in grilla["filas"]:
             f["editable"] = False
@@ -1256,7 +1259,8 @@ def _pagina_empresa(token: str, errores: list[str] | None = None, estado: int = 
     # Lo que escribieron, si la página vuelve con un error al guardar.
     textos = {k[6:]: v for k, v in (form or {}).items() if k.startswith("cuota_")} if error_en == "cuotas" else {}
     return render_template("portal/empresa.html", enlace=enlace, token=token, g=grilla, ddjj=ddjj, textos=textos,
-                           contactos=contactos,
+                           contactos=contactos, comprobantes=comprobantes, sin_comprobantes=sin_comprobantes,
+                           estados_comp=COMP.ESTADOS,
                            origenes_cuota=ORIGENES_CUOTA, fuentes_cuota=FUENTES_PORTAL,
                            confidencialidad=CONFIDENCIALIDAD, novedades=novedades,
                            sin_novedades=grilla["sin_novedades"], estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS,
@@ -1383,6 +1387,47 @@ def alta(token):
     return redirect(url_for("portal.empresa", token=token) + "#novedades")
 
 
+@portal_bp.route("/<token>/comprobante", methods=["POST"])
+def comprobante(token):
+    """La empresa sube el comprobante de la transferencia. No registra el pago:
+    eso lo hace el recibo que se emite desde el extracto."""
+    archivo = None
+    conn = get_connection()
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            enlace = _enlace_o_404(cur, token)
+            if COMP.falta_esquema(cur):
+                raise COMP.ErrorComprobante("Por ahora no se pueden subir comprobantes por acá: avisen al sindicato.")
+            datos = COMP.validar(request.form)
+            COMP.controlar_tope(cur, enlace["cuit"])
+            archivo = COMP.guardar_archivo(request.files.get("archivo"))
+            COMP.informar(cur, enlace["cuit"], datos, archivo, enlace["id"], request.remote_addr)
+        conn.commit()
+    except COMP.ErrorComprobante as e:
+        conn.rollback()
+        return _pagina_empresa(token, [str(e)], 422, form=request.form, error_en="comprobante")
+    except Exception:
+        conn.rollback()
+        if archivo:
+            almacenamiento.borrar(archivo["ruta"])
+        raise
+    finally:
+        conn.close()
+    flash("Comprobante recibido. El pago va a figurar cuando el sindicato emita el recibo.")
+    return redirect(url_for("portal.empresa", token=token) + "#comprobantes")
+
+
+@portal_bp.route("/<token>/comprobante/<int:id_comp>/retirar", methods=["POST"])
+def retirar_comprobante(token, id_comp):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            enlace = _enlace_o_404(cur, token)
+            hecho = not COMP.falta_esquema(cur) and COMP.retirar(cur, id_comp, enlace["cuit"])
+    flash("Comprobante retirado." if hecho else "!Ese comprobante ya lo vio el sindicato: no se puede retirar.")
+    return redirect(url_for("portal.empresa", token=token) + "#comprobantes")
+
+
 @portal_bp.route("/<token>/baja", methods=["POST"])
 def baja(token):
     """La empresa informa la baja de un CUIL que el padrón tiene activo."""
@@ -1474,6 +1519,10 @@ def lista(errores: list[str] | None = None, estado_http: int = 200):
     nov_estado = request.args.get("nov", "pendiente")
     nov_estado = nov_estado if nov_estado in NOV.ESTADOS or nov_estado == "todas" else "pendiente"
     novedades, sin_novedades = [], True
+    # Comprobantes de transferencia: por defecto los que nadie vio.
+    comp_estado = request.args.get("comp", "pendiente")
+    comp_estado = comp_estado if comp_estado in COMP.ESTADOS or comp_estado == "todos" else "pendiente"
+    comprobantes, sin_comprobantes = [], True
     with get_connection() as conn:
         with conn.cursor() as cur:
             if falta_esquema(cur):
@@ -1484,10 +1533,15 @@ def lista(errores: list[str] | None = None, estado_http: int = 200):
                 sin_novedades = NOV.falta_esquema(cur)
                 if not sin_novedades:
                     novedades = NOV.novedades(cur, estado=None if nov_estado == "todas" else nov_estado)
+                sin_comprobantes = COMP.falta_esquema(cur)
+                if not sin_comprobantes:
+                    comprobantes = COMP.comprobantes(cur, estado=None if comp_estado == "todos" else comp_estado)
     return render_template("fisca/lsd.html", filas=filas, periodo=periodo, estado=estado, estados=ESTADOS,
                            origenes=ORIGENES, max_mb=MAX_BYTES // (1024 * 1024), errores=errores,
                            novedades=novedades, sin_novedades=sin_novedades, nov_estado=nov_estado,
                            estados_nov=NOV.ESTADOS, tipos_nov=NOV.TIPOS, sql_novedades=NOV.SQL_ESQUEMA,
+                           comprobantes=comprobantes, sin_comprobantes=sin_comprobantes, comp_estado=comp_estado,
+                           estados_comp=COMP.ESTADOS, sql_comprobantes=COMP.SQL_ESQUEMA,
                            puede_empleador=puede(url_for("empleadores.abm_empleadores"))), estado_http
 
 
@@ -1728,6 +1782,37 @@ def ficha_novedad(id_nov):
         abort(404)
     return send_file(ruta, download_name=nov["ficha_nombre"] or ruta.name,
                      mimetype=NOV.DOC.MIME.get(ruta.suffix.lower(), "application/octet-stream"))
+
+
+# ── Comprobantes de transferencia de las empresas (fisca_comprobantes.py) ───
+
+@fisca_lsd_bp.route("/lsd/comprobante/<int:id_comp>/archivo")
+def archivo_comprobante(id_comp):
+    salida = _guardia()
+    if salida:
+        return salida
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            comp = None if COMP.falta_esquema(cur) else COMP.uno(cur, id_comp)
+    ruta = COMP.ruta_archivo(comp)
+    if not ruta:
+        abort(404)
+    return send_file(ruta, download_name=comp["archivo_nombre"] or ruta.name,
+                     mimetype=COMP.DOC.MIME.get(ruta.suffix.lower(), "application/octet-stream"))
+
+
+@fisca_lsd_bp.route("/lsd/comprobante/<int:id_comp>/visto", methods=["POST"])
+def visto_comprobante(id_comp):
+    salida = _guardia()
+    if salida:
+        return salida
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            hecho = not COMP.falta_esquema(cur) and COMP.marcar_visto(cur, id_comp, _id_usuario())
+    flash("Comprobante marcado como visto." if hecho else "!Ese comprobante ya estaba visto o la empresa lo retiró.")
+    comp = request.form.get("comp")
+    comp = comp if comp in COMP.ESTADOS or comp == "todos" else "pendiente"
+    return redirect(url_for("fisca_lsd.lista", comp=comp) + "#comprobantes")
 
 
 @fisca_lsd_bp.route("/lsd/enlace/<int:id_empresa>", methods=["POST"])

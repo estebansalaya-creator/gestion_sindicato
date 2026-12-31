@@ -148,7 +148,7 @@ SECCIONES = [
  "id": "fis_lsd",
  "titulo": "Presentaciones LSD",
  "url": "/fiscalizacion/lsd",
- "endpoints": ["fisca_lsd.lista", "fisca_lsd.ficha", "fisca_lsd.ficha_novedad"],
+ "endpoints": ["fisca_lsd.lista", "fisca_lsd.ficha", "fisca_lsd.ficha_novedad", "fisca_lsd.archivo_comprobante"],
  "resumen": "La empresa ve la cuota del mes por su DDJJ, carga la que falta (a mano o con el Libro de Sueldos Digital) e informa altas y bajas.",
  "bloques": [
    {"tipo": "texto", "html":
@@ -180,6 +180,9 @@ SECCIONES = [
      ("Subir un archivo por una empresa", "Un usuario del sindicato puede subirlo en nombre de la "
       "empresa (por ejemplo, si lo mandó por correo): <b>Leer el archivo</b> y después presentarlo. "
       "Así el archivo entero es la liquidación del mes y en el enlace la empresa la ve sin poder cambiarla."),
+     ("Comprobantes de transferencia", "Los que suben las empresas por su enlace, con el mes, la fecha y el "
+      "importe. Se abren y se <b>marcan como vistos</b> (la empresa lo ve). No registran el pago: eso lo hace "
+      "el recibo que se emite desde el extracto del banco."),
      ("Estado", "Sin presentar (borrador), Presentada, Reemplazada (hubo una más nueva del mismo "
       "período) o Anulada."),
      ("Retenido", "Si el recibo trae el concepto «Cuota Sindical», se muestra lo que la empresa "

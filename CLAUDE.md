@@ -134,6 +134,7 @@ gestion_sindicato/
   arca_wscdc.py           constatación con ARCA (WSAA + WSCDC), certificado propio y opcional
   arca_padron.py          padrón de ARCA (ws_sr_padron_a13): CUIL de un documento y datos de la persona
   arca_constancia.py      constancia de inscripción (ws_sr_constancia_inscripcion): empleadores y proveedores
+  fisca_comprobantes.py   comprobantes de transferencia que sube la empresa por su enlace (no registran el pago)
   fisca_novedades.py      altas y bajas de afiliados que informa la empresa por su enlace, y su aprobación
   instructivo_empresa.py  el instructivo en PDF del enlace de las empresas (texto en docs/instructivo_empresa.md)
   empleadores_arca.py     «Actualizar desde ARCA»: constancia y domicilio fiscal de los empleadores que aportan
@@ -212,6 +213,8 @@ repetiría en la URL lo que dice el dominio.
                              /descartar, /anular POST; /<id>/planilla.xlsx, /<id>/archivo; /enlace/<id_empresa> POST;
                              ?nov=pendiente|aprobada|rechazada|retirada|todas (altas y bajas de las empresas);
                              /novedad/<id>/aprobar, /rechazar POST; /novedad/<id>/ficha;
+                             ?comp=pendiente|visto|retirado|todos (comprobantes de transferencia de las empresas);
+                             /comprobante/<id>/archivo; /comprobante/<id>/visto POST;
                              /instructivo.pdf (?id_empresa=): el instructivo de las empresas
 /fiscalizacion/actas         actas: ?q, ?estado; /nueva?cuit= (&fecha_calculo, &periodo_desde, &periodo_hasta,
                              &con_pagos_tarde: recalcula sin guardar); /periodo (?id_acta=&periodo= o ?cuit=&periodo=
@@ -246,7 +249,8 @@ repetiría en la URL lo que dice el dominio.
 /empresas/<token>            PORTAL de la empresa, sin sesión: la grilla de la cuota del mes anterior (al entrar
                              liquida con su DDJJ de OSEDA); /confirmar POST (la presentación del mes), /completar
                              POST (borrador con el archivo del LSD); /planilla/<id>.pdf (la confirmada); /alta,
-                             /baja POST; /novedad/<id>/retirar POST; /instructivo.pdf
+                             /baja POST; /novedad/<id>/retirar POST; /comprobante, /comprobante/<id>/retirar POST;
+                             /instructivo.pdf
 /login /logout /menu   /menu: el panel de inicio con los accesos directos (sin ninguno, al Panel de Fiscalización)
 /accesos-directos/alternar, /quitar, /ordenar   POST JSON: la chincheta del menú y las tarjetas del panel
 /empleadores         ABM, ?edit=ID, ?solapa=arca|cuota; /empleadores/arca ?cuit=&id=: la constancia de ARCA completa
@@ -929,6 +933,11 @@ el empleador completaba a mano («no era nada seguro»).
   esconden la columna en la carga a mano). Hasta el 04/12/2026 se guardaba como borrador y al presentarla la
   liquidación pasaba a origen «lsd»; ahora la grilla la guarda presentada y la liquidación sigue siendo la de DDJJ
   con esas cuotas (`FL.cuotas_cargadas`). Las cuotas, en `fisca_lsd_manual.cuota`.
+- **Comprobante de la transferencia** (`fisca_comprobantes.py`, `sql/fisca_comprobantes_empresa_20261231.sql`, pedido
+  del 31/12/2026): en su enlace la empresa sube el comprobante (PDF o imagen, `SIND_ADJUNTOS/comprobantes_empresa/`) con
+  mes, fecha e importe; el sindicato lo ve y lo marca como visto en Presentaciones LSD; la empresa puede retirar uno sin
+  ver. **No registra el pago ni toca la cuenta corriente**: eso sigue siendo el recibo desde el extracto. Sin la tabla,
+  el bloque no aparece en el portal.
 - **Nómina, altas y bajas de la empresa** (`fisca_novedades.py`, pedido del 15/11/2026): en su enlace la empresa ve
   su nómina (titulares con relación laboral vigente hoy con el CUIT; desde el 04/12/2026, dentro de la grilla) e informa el **alta** de un CUIL (fecha de alta,
   ficha de afiliación opcional en PDF o imagen, `SIND_ADJUNTOS/novedades_empresa/`; si no está en el padrón, con
