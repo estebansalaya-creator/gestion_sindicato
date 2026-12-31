@@ -108,8 +108,11 @@ DIA_VTO_DEFECTO = 20
 #: «lsd»: la presentó la empresa por su enlace, con su Libro de Sueldos Digital o
 #: cargada a mano (fisca_lsd.py; la carga a mano, desde el 15/11/2026).
 ORIGENES = {"ddjj": "DDJJ de OSEDA", "aeda": "AEDA", "nomina": "Nómina del empleador",
-            "lsd": "Presentada por la empresa"}
-ORIGEN_TIPO = {"ddjj": "info", "aeda": "neutro", "nomina": "ok", "lsd": "ok"}
+            "lsd": "Presentada por la empresa", "ajuste": "Ajuste de saldo"}
+ORIGEN_TIPO = {"ddjj": "info", "aeda": "neutro", "nomina": "ok", "lsd": "ok", "ajuste": "warn"}
+#: Lo que no se reliquida por DDJJ: lo presentado por la empresa y los ajustes que
+#: dejan en cero un saldo a favor (ajustar_saldos_favor.py, 30/12/2026).
+NO_RELIQUIDA = ("lsd", "ajuste")
 #: De dónde sale cada renglón del detalle.
 FUENTES = {"ddjj": "Con DDJJ", "sin_ddjj": "Sin DDJJ", "aeda": "AEDA", "nomina": "Nómina",
            "lsd": "En el archivo", "sin_lsd": "No está en el archivo",
@@ -556,9 +559,9 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
                      FROM fisca_liquidacion WHERE periodo = %s""" + (" AND cuit = %s" if solo_cuit else "")
                 + " FOR UPDATE", (periodo, solo_cuit) if solo_cuit else (periodo,))
     existentes = {f["cuit"]: f for f in cur.fetchall() if not solo_cuit or f["cuit"] == solo_cuit}
-    # Las presentadas con el Libro de Sueldos Digital quedan como están.
-    por_lsd = {c for c, f in existentes.items() if f["origen"] == "lsd" and f["estado"] == "vigente"}
-    r["por_lsd"] = len(por_lsd)
+    # Las presentadas con el Libro de Sueldos Digital y los ajustes de saldo quedan como están.
+    por_lsd = {c for c, f in existentes.items() if f["origen"] in NO_RELIQUIDA and f["estado"] == "vigente"}
+    r["por_lsd"] = sum(1 for c in por_lsd if existentes[c]["origen"] == "lsd")
 
     for cuit, e in sorted(calculo["empleadores"].items()):
         if cuit in por_lsd:
@@ -639,8 +642,9 @@ def generar(cur, periodo: str, id_usuario: int | None, calculo: dict | None = No
 def hay_que_liquidar(ya: dict | None, e: dict | None) -> bool:
     """¿La liquidación guardada (`ya`, None si no hay) no es la que da la DDJJ
     de hoy (`e`, lo que arma `armar` para ese CUIT; None si no hay nada que
-    liquidar)? Lo presentado por la empresa (origen «lsd» vigente) nunca."""
-    if ya and ya["estado"] == "vigente" and ya["origen"] == "lsd":
+    liquidar)? Lo presentado por la empresa (origen «lsd» vigente) y los ajustes
+    de saldo, nunca."""
+    if ya and ya["estado"] == "vigente" and ya["origen"] in NO_RELIQUIDA:
         return False
     if not ya or ya["estado"] != "vigente":
         return e is not None                              # nueva (o vuelve a estar vigente)
@@ -691,7 +695,7 @@ def liquidar_cuit(cur, cuit: str, periodos: list[str], id_usuario: int | None = 
     par = parametros(cur)
     for p in a_liquidar:
         ya = existentes.get(p)
-        if ya and ya["estado"] == "vigente" and ya["origen"] == "lsd":
+        if ya and ya["estado"] == "vigente" and ya["origen"] in NO_RELIQUIDA:
             r["por_lsd"].append(p)
             continue
         calculo = {"empleadores": armar(p, padron, por_periodo.get(p, []), par["alicuota"], escalas, mias[p]),

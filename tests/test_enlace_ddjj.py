@@ -106,6 +106,7 @@ ok(FL.hay_que_liquidar(dict(ya, estado="anulada"), e) and not FL.hay_que_liquida
    "anulada: sí si ahora hay base")
 ok(FL.hay_que_liquidar(ya, None), "vigente y sin base: sí (se anula)")
 ok(not FL.hay_que_liquidar(dict(ya, origen="lsd", importe=D("1")), e), "presentada con el archivo entero: nunca")
+ok(not FL.hay_que_liquidar(dict(ya, origen="ajuste", importe=D("1")), None), "ajuste de saldo: nunca, aunque no haya base")
 
 
 print("\nliquidar_cuit: qué meses liquida")

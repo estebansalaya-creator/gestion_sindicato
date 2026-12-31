@@ -65,6 +65,7 @@ gestion_sindicato/
   cc_empleadores.py       cuenta corriente de empleadores y aplicación de cobros a las cuotas (pantallas)
   fisca_aplicaciones.py   qué cobro cancela qué cuota (fisca_aplicacion): aplicar, desaplicar, aplicación automática
   aplicar_cobros.py       la aplicación automática por consola; simula por defecto, --aplicar graba
+  ajustar_saldos_favor.py deja en cero el saldo a favor de empleadores sin afiliados activos; simula por defecto
   afiliados.py            ABM del padrón (p_afiliados): grupo familiar, empleadores, documentación, baja lógica, auditoría
   afiliado_aportes.py     solapa «Aportes OSEDA» de la ficha: DDJJ contra lo transferido por ARCA (de gestion_adm)
   afiliados_dni.py        Carga de DNI: lee las fotos, busca al afiliado, guarda frente/dorso y la foto de la ficha
@@ -1014,6 +1015,20 @@ liquidación (`id_liquidacion`); uno por par (`uq_fisca_aplic`, aplicar otra vez
   `importar_aeda_fondos.py` (los cobros nuevos, y saca lo de los anulados). Desde el 14/11/2026 ese importador graba
   también el CUIT en el renglón (antes iba solo en la descripción; el script SQL completa los que faltaban).
 - `fisca_recibos.saldos_de` (lo que sugiere `distribuir`) usa lo aplicado, no lo cobrado por período.
+
+## Ajuste de saldos a favor de empleadores sin afiliados activos
+
+`ajustar_saldos_favor.py` (`sql/fisca_liquidacion_ajuste_20261230.sql`; pedido del 30/12/2026: «aplicar los cobros y
+generar una liquidación que deje la cuenta en cero»). Para los CUIT de su lista: aplica los cobros a las cuotas con
+saldo y, por lo que sobra, crea una `fisca_liquidacion` de origen **`ajuste`**, sin afiliados ni detalle, y le aplica
+el resto (origen «manual», que la automática no recorta).
+
+- Período: el siguiente al último liquidado; sin ninguno, el del último cobro. Vence el día en que se hace, para que
+  no figure pagada fuera de término en un acta.
+- `ajuste` no se reliquida ni se anula al liquidar (`fisca_liquidacion.NO_RELIQUIDA`).
+- Saltea al que tiene titulares activos o no tiene saldo a favor. Quedaron afuera a propósito, para analizar:
+  **ARGENTINA CARGO** (30709721670; sus afiliados pasaron a ARGENTINA GLOBAL TRADE, 30719337569), la **OBRA SOCIAL DE
+  DESPACHANTES** (30519651145) y **CIS GLOBAL** (30709325201), que tienen cobros de 2025 y ninguna cuota liquidada.
 
 ## Emisión de recibos de cuota sindical
 

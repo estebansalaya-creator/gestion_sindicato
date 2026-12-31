@@ -125,7 +125,8 @@ SECCIONES = [
       "días). La antigüedad se cuenta desde su fecha de antigüedad con ese empleador o, si no la hay, "
       "desde el ingreso; sin ninguna fecha, como «Inicial». Si el período no tiene escala cargada, queda "
       "en cero."),
-     ("Origen", "DDJJ de OSEDA, Libro de Sueldos Digital (lo presentó la empresa) o AEDA."),
+     ("Origen", "DDJJ de OSEDA, Libro de Sueldos Digital (lo presentó la empresa), AEDA o Ajuste de saldo "
+      "(deja en cero lo que una empresa sin afiliados activos pagó de más; no se reliquida)."),
      ("Liquidado AEDA", "Lo que había liquidado el sistema anterior para ese período, para comparar."),
      ("Vencimiento", "El mismo día que vence el F.931 del empleador (ver «Vencimientos e intereses»)."),
    ]},
