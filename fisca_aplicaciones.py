@@ -369,6 +369,25 @@ def aplicar_automatico(cur, cuits=None, deuda_vieja: bool = False, id_usuario=No
     return r
 
 
+def aplicar_resto(cur, cuit: str, id_usuario=None) -> dict:
+    """Lo que `aplicar_automatico` deja sin aplicar, a cualquier cuota del CUIT
+    con saldo, de la más vieja a la más nueva, también a las posteriores al cobro
+    (pedido del 30/12/2026, empresas sin afiliados activos que deben)."""
+    liqs = [l for l in liquidaciones_de(cur, cuit) if l["saldo"] > 0]
+    cobros = [c for c in cobros_de(cur, cuit) if c["sin_aplicar"] > 0]
+    r = {"n": 0, "importe": Decimal("0")}
+    for l in liqs:
+        for c in cobros:
+            imp = min(l["saldo"], c["sin_aplicar"])
+            if imp > 0:
+                aplicar(cur, c["id_detalle"], l["id"], imp, "deuda_vieja", id_usuario)
+                l["saldo"] -= imp
+                c["sin_aplicar"] -= imp
+                r["n"] += 1
+                r["importe"] += imp
+    return r
+
+
 def texto_resultado(r: dict) -> str:
     partes = []
     if r["a_periodo"]:

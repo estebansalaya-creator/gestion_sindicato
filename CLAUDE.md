@@ -1011,6 +1011,9 @@ liquidación (`id_liquidacion`); uno por par (`uq_fisca_aplic`, aplicar otra vez
   nuevos y solo a períodos ya empezados al cobrar; un cobro de un período todavía sin liquidar espera su liquidación.
 - **La primera vez**: después del script SQL, `python aplicar_cobros.py --aplicar` (o el botón). Hasta entonces ningún
   cobro cancela ninguna cuota y la cuenta corriente muestra todo impago.
+- **`aplicar_cobros.py --cuit … --todo`** (30/12/2026): además, lo que sobra a cualquier cuota con saldo, también a las
+  posteriores al cobro (`aplicar_resto`). Es para empresas que ya no tienen afiliados activos y deben. `--produccion`
+  usa `.env.railway`; sin eso, la base local del `.env`.
 - **Quién aplica solo**: la emisión de recibos (cada renglón a la cuota de su período, origen `recibo`) e
   `importar_aeda_fondos.py` (los cobros nuevos, y saca lo de los anulados). Desde el 14/11/2026 ese importador graba
   también el CUIT en el renglón (antes iba solo en la descripción; el script SQL completa los que faltaban).
