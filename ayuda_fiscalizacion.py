@@ -165,8 +165,9 @@ SECCIONES = [
      "en su DDJJ es fija; si con eso está bien, no tiene que hacer nada.",
      "La de los que no están en su DDJJ (tienen otra obra social) y la de las altas que informó la "
      "<b>carga en su casilla</b> o la <b>completa con el archivo del Libro de Sueldos Digital</b> (la Rem. 5 "
-     "de esos afiliados; queda sin confirmar, con el archivo). Una casilla vacía va por la escala del "
-     "convenio.",
+     "de esos afiliados; queda sin confirmar, con el archivo). Una casilla vacía queda sin informar: "
+     "la empresa no ve ni suma ningún importe, pero acá ese afiliado se liquida por la escala del convenio; "
+     "por eso la liquidación y la cuenta corriente pueden dar más que lo que muestra su enlace.",
      "Toca <b>Confirmar la planilla</b>: es la <b>presentación</b> del mes, aunque todo salga de la DDJJ. "
      "Lo cargado entra a la liquidación en el acto, y la empresa descarga la planilla en <b>PDF</b> "
      "(sin las remuneraciones) como comprobante.",

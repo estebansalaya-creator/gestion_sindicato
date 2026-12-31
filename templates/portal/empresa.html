@@ -63,7 +63,7 @@
       <div class="dato"><div class="dato-lbl">Cuota del mes</div><div class="dato-val">$ {{ (g.total or 0) | miles }}</div></div>
       {% if liq %}
       {% if liq.aplicado > 0 %}<div class="dato"><div class="dato-lbl">Pagado</div><div class="dato-val">$ {{ (liq.aplicado or 0) | miles }}</div></div>{% endif %}
-      <div class="dato"><div class="dato-lbl">A pagar</div><div class="dato-val">$ {{ (liq.saldo if liq.saldo > 0 else 0) | miles }}</div></div>
+      <div class="dato"><div class="dato-lbl">A pagar</div><div class="dato-val">$ {{ g.a_pagar | miles }}</div></div>
       <div class="dato"><div class="dato-lbl">Estado</div><div class="dato-val">{{ ui.estado(liq.estado_txt, liq.estado_tipo) }}</div></div>
       {% endif %}
       {% if not g.solo_lectura %}
@@ -91,16 +91,14 @@
           <td class="td-mono">{{ r.cuil }}</td>
           <td class="td-fuerte">{{ r.nombre or '(alta informada)' }}</td>
           <td>{{ ui.estado(fu[0], fu[1]) }}
-            {% if r.fuente == 'escala' %}<div class="chico muted">Vacía: {{ r.escala | miles }} por la escala del convenio ({{ r.antiguedad or 0 }} año(s))</div>
-            {% elif r.fuente == 'sin_ddjj' and r.editable %}<div class="chico muted">Carguen su cuota</div>
+            {% if r.fuente in ('escala', 'sin_ddjj') and r.editable %}<div class="chico muted">Carguen su cuota</div>
             {% elif r.fuente == 'alta' %}<div class="chico muted">Desde el {{ r.fecha_alta.strftime('%d/%m/%Y') if r.fecha_alta else '—' }} · en revisión</div>
             {% elif r.fuente == 'nuevo' %}<div class="chico muted">Desde el {{ r.desde.strftime('%d/%m/%Y') if r.desde else '—' }}: su cuota va desde el mes que viene</div>
             {% elif r.fuente == 'ddjj' and not r.activo %}<div class="chico muted">No figura en su nómina del sindicato: informen el alta</div>{% endif %}</td>
           <td class="td-right">
             {% if r.editable %}
             <input type="text" name="cuota_{{ r.cuil }}" form="frm-cuotas" class="importe-celda" inputmode="decimal"
-                   autocomplete="off" value="{{ texto }}" placeholder="{{ (r.escala | miles) if r.escala else '0,00' }}"
-                   data-vacia="{{ r.escala or 0 }}" aria-label="Cuota de {{ r.nombre or r.cuil }}">
+                   autocomplete="off" value="{{ texto }}" aria-label="Cuota de {{ r.nombre or r.cuil }}">
             {% elif r.cuota is none %}<span class="muted">—</span>
             {% else %}<span class="cuota-fija" data-cuota="{{ r.cuota }}">{{ (r.cuota or 0) | miles }}</span>{% endif %}
           </td>
@@ -178,8 +176,8 @@
       </div>
     </form>
     {% endif %}
-    <p class="muted chico">Una casilla vacía de alguien que no está en su DDJJ toma el sueldo de la escala del convenio según su
-      antigüedad (si no hay escala, va en cero). Si alguien no cobró en el mes, pongan 0. Un pago aparece cuando el sindicato
+    <p class="muted chico">Una casilla vacía queda sin informar: esa cuota no está sumada en el total ni en lo que
+      figura a pagar. Si alguien no cobró en el mes, pongan 0. Un pago aparece cuando el sindicato
       emite el recibo{% if g.pagos %}: {% for a in g.pagos %}{{ a.fecha_cobro.strftime('%d/%m/%Y') if a.fecha_cobro else '' }} recibo {{ a.nro_recibo or a.nro_orden or '—' }} por $ {{ (a.importe or 0) | miles }}{{ '; ' if not loop.last else '' }}{% endfor %}{% endif %}.</p>
   </div>
 </div>
@@ -348,8 +346,8 @@
 
 <script>
 // La grilla de la cuota: el total mientras se escribe (el mismo criterio que el
-// servidor, pagos_datos.leer_importe: con coma, el punto es de miles; vacía va
-// lo de la escala) y, como en una planilla, Enter y las flechas ↑ ↓ pasan de una
+// servidor, pagos_datos.leer_importe: con coma, el punto es de miles; vacía no
+// suma) y, como en una planilla, Enter y las flechas ↑ ↓ pasan de una
 // casilla a otra. Enter no envía: después de la última va a «Confirmar la planilla».
 (function () {
   function leer(t) {
@@ -369,7 +367,7 @@
       var v = leer(inp.value);
       inp.classList.toggle('invalido', v !== null && isNaN(v));
       if (v !== null && isNaN(v)) { mal = true; return; }
-      tc += v === null ? (parseFloat(inp.dataset.vacia) || 0) : Math.round(v * 100) / 100;
+      if (v !== null) tc += Math.round(v * 100) / 100;
     });
     var c = document.getElementById('tot-cuota');
     if (c && celdas().length) c.textContent = mal ? '¿?' : pesos(tc);
@@ -390,10 +388,12 @@
     if (destino) { destino.focus(); if (destino.select) destino.select(); }
   });
   recalcular();
-  // Confirmar: con el total que muestra la grilla.
+  // Confirmar: con el total que muestra la grilla y cuántas casillas quedan vacías.
   window.confirmarPlanilla = function () {
     var f = document.getElementById('frm-cuotas'), t = document.getElementById('tot-cuota');
-    return confirm('¿Confirmar la planilla de ' + f.dataset.mes + (t ? ' por $ ' + t.textContent : '') +
+    var vacias = celdas().filter(function (i) { return !i.value.trim(); }).length;
+    return confirm((vacias ? 'Hay ' + vacias + ' casilla(s) vacía(s): esas cuotas quedan sin informar y no están en el total. ' +
+                             'Si alguien no cobró, pongan 0.\n\n' : '') + '¿Confirmar la planilla de ' + f.dataset.mes + (t ? ' por $ ' + t.textContent : '') +
                    '? Queda presentada la cuota sindical del mes.');
   };
 })();

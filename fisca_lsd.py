@@ -73,7 +73,9 @@ mes: una presentación «manual» presentada (la anterior queda reemplazada) con
 lo cargado, que la liquidación toma (fisca_liquidacion.cuotas_cargadas; la DDJJ
 manda sobre lo cargado). Se confirma aunque todo salga de la DDJJ. Confirmada,
 la empresa la descarga en PDF (`planilla_pdf`, sin la remuneración). Una
-casilla vacía va por la escala del convenio. Sin Railway se muestra lo ya
+casilla vacía queda sin informar: no muestra ni suma nada (pedido del
+31/12/2026), aunque adentro ese renglón se liquide por la escala del convenio
+(`cuota_informada`). Sin Railway se muestra lo ya
 liquidado, con un aviso, y no se confirma nada. Lo de abajo (el archivo entero
 como liquidación) queda para lo que sube el sindicato adentro.
 
@@ -585,9 +587,16 @@ def planilla_de(cur, pres: dict) -> dict:
                         ORDER BY d.fuente = 'sin_lsd', nombre, d.cuil""", (pres["id_liquidacion"],))
         ret = {l["cuil"]: l["retenido"] for l in plan["lineas"]}
         plan["lineas"] = [dict(l, retenido=ret.get(l["cuil"])) for l in cur.fetchall()]
+        # En la planilla del enlace, pres["importe"] es lo que informó la empresa, sin
+        # la escala: acá van los totales de la liquidación, que es lo que se muestra.
+        tot = pres
+        if pres.get("carga") == "manual":
+            tot = {"afiliados": sum(1 for l in plan["lineas"] if l["cuota"] > 0),
+                   "remuneracion": sum((l["remuneracion"] for l in plan["lineas"]), Decimal("0")),
+                   "importe": sum((l["cuota"] for l in plan["lineas"]), Decimal("0"))}
         for k in ("afiliados", "remuneracion", "importe", "en_archivo", "fuera_nomina", "activos"):
-            plan[k] = {"afiliados": pres["afiliados"], "remuneracion": pres["remuneracion"],
-                       "importe": pres["importe"], "en_archivo": pres["activos_en_archivo"],
+            plan[k] = {"afiliados": tot["afiliados"], "remuneracion": tot["remuneracion"],
+                       "importe": tot["importe"], "en_archivo": pres["activos_en_archivo"],
                        "activos": pres["afiliados_activos"],
                        "fuera_nomina": sum(1 for l in plan["lineas"] if not l["activo"])}[k]
     plan["vencimiento"] = FI.vencimiento_931(cur, plan["cuit"], plan["periodo"])
@@ -845,7 +854,26 @@ FUENTES_PORTAL = {"ddjj": ("En su DDJJ", "ok"), "escala": ("No está en su DDJJ"
                   "nomina": ("Nómina", "neutro"), "nuevo": ("Ingresó después", "neutro")}
 #: Los renglones a los que la empresa les puede cargar la cuota: los que no salen de su DDJJ.
 FUENTES_EDITABLES = ("escala", "sin_ddjj", "manual", "alta")
+#: Sin cuota informada por la empresa ni por su DDJJ (adentro, por la escala o en cero).
+FUENTES_SIN_INFORMAR = ("escala", "sin_ddjj")
 TOLERANCIA_SALDO = Decimal("0.01")
+
+
+def cuota_informada(importe, lineas: list[dict]) -> Decimal:
+    """La cuota del mes que ve la empresa (pedido del 31/12/2026: a quien no está
+    en su DDJJ no se le pone importe): la de la liquidación menos lo que adentro
+    se liquidó por la escala del convenio. `lineas`: su detalle."""
+    escala = sum((Decimal(str(l["cuota"] or 0)) for l in lineas if l["fuente"] == "escala"), Decimal("0"))
+    return max(Decimal(str(importe or 0)) - escala, Decimal("0.00"))
+
+
+def cambio_la_cuota(confirmado, importe, informada) -> bool:
+    """¿La cuota cambió después de confirmar la planilla? Se compara con lo que ve
+    la empresa y también con el total de la liquidación, que es lo que guardaban
+    las confirmadas hasta el 31/12/2026 (incluía la escala)."""
+    if confirmado is None:
+        return False
+    return all(abs(Decimal(str(confirmado)) - Decimal(str(v or 0))) > TOLERANCIA_SALDO for v in (importe, informada))
 
 
 def actualizar_con_ddjj(conn, cuit: str, periodo: str) -> dict:
@@ -895,8 +923,8 @@ def renglones_grilla(lineas: list[dict], valores: dict, altas: dict, nomina: lis
     su nómina de hoy que empezaron después del mes (sin cuota, para poder
     informar su baja). A cada uno: `editable` (la empresa le carga la cuota: no
     sale de su DDJJ), `valor` (lo que va en la casilla: de `valores`, {cuil:
-    {"cuota"}}, lo confirmado o el borrador), `escala` (lo que va si la deja
-    vacía), y de la nómina de hoy `en_nomina` y `baja_pendiente`.
+    {"cuota"}}, lo confirmado o el borrador), y de la nómina de hoy `en_nomina` y `baja_pendiente`.
+    El que adentro va por la escala sale sin cuota (None): la empresa no la informó.
     Primero los que se pueden cargar, después el resto; cada grupo por nombre.
     """
     hasta = FL.limites(periodo)[1]
@@ -906,19 +934,20 @@ def renglones_grilla(lineas: list[dict], valores: dict, altas: dict, nomina: lis
         f = dict(l)
         f["editable"] = not solo_lectura and f["fuente"] in FUENTES_EDITABLES
         f["valor"] = (valores.get(f["cuil"]) or {}).get("cuota") if f["editable"] else None
-        f["escala"] = f["cuota"] if f["fuente"] == "escala" else None
+        if f["fuente"] == "escala":
+            f["cuota"] = None
         filas[f["cuil"]] = f
     for cuil, a in altas.items():
         if cuil in filas or not a.get("fecha") or a["fecha"] > hasta:
             continue
         filas[cuil] = {"cuil": cuil, "nombre": a.get("apellido_nombres"), "fuente": "alta", "activo": False,
                        "cuota": Decimal("0.00"), "antiguedad": None, "editable": not solo_lectura,
-                       "valor": None if solo_lectura else (valores.get(cuil) or {}).get("cuota"), "escala": None,
+                       "valor": None if solo_lectura else (valores.get(cuil) or {}).get("cuota"),
                        "fecha_alta": a["fecha"]}
     for cuil, n in hoy_por_cuil.items():
         if cuil not in filas:
             filas[cuil] = {"cuil": cuil, "nombre": n["apellido_nombres"], "fuente": "nuevo", "activo": True,
-                           "cuota": None, "antiguedad": None, "editable": False, "valor": None, "escala": None,
+                           "cuota": None, "antiguedad": None, "editable": False, "valor": None,
                            "desde": n.get("fecha_inicio")}
     for f in filas.values():
         n = hoy_por_cuil.get(f["cuil"])
@@ -933,8 +962,9 @@ def grilla_empresa(cur, cuit: str, periodo: str) -> dict:
     """
     La cuota del mes para el enlace, en una grilla: la liquidación vigente (con
     lo pagado y el saldo) y sus renglones (sin la remuneración) y, si todavía no
-    hay liquidación —no llegó la DDJJ y no cargaron nada—, lo que daría con lo
-    que se sabe hoy (`preliminar`: la nómina por la escala, sin grabar nada).
+    hay liquidación —no llegó la DDJJ y no cargaron nada—, la nómina con las
+    casillas vacías (`preliminar`, sin grabar nada). `total`, `a_pagar` y el
+    estado son sobre lo informado, sin la escala (`cuota_informada`).
     Lo presentado con el Libro de Sueldos Digital entero (origen «lsd») se
     muestra sin poder cambiarlo.
     """
@@ -949,7 +979,6 @@ def grilla_empresa(cur, cuit: str, periodo: str) -> dict:
     valores = ({c: {"cuota": v} for c, v in cuotas_de(cur, borrador["id"]).items()} if borrador
                else {c: {"cuota": v["cuota"]} for c, v in cargadas.items()})
     if liq:
-        liq["estado_txt"], liq["estado_tipo"] = estado_cuota(liq)
         cur.execute("""SELECT d.cuil, COALESCE(d.apellido_nombres, a.apellido_nombres) AS nombre, d.fuente,
                               d.activo, d.antiguedad, d.cuota
                          FROM fisca_liquidacion_detalle d
@@ -965,15 +994,23 @@ def grilla_empresa(cur, cuit: str, periodo: str) -> dict:
     sin_novedades = NOV.falta_esquema(cur)
     altas = {} if sin_novedades else NOV.altas_pendientes(cur, cuit)
     filas = renglones_grilla(lineas, valores, altas, NOV.nomina(cur, cuit), periodo, solo_lectura)
-    con_cuota = [f for f in filas if f["cuota"] is not None]
+    total = (cuota_informada(liq["importe"], lineas) if liq
+             else sum((f["cuota"] for f in filas if f["cuota"] is not None), Decimal("0")))
+    a_pagar = Decimal("0")
+    if liq:
+        a_pagar = max(total - liq["aplicado"], Decimal("0"))
+        if total <= 0 and any(l["fuente"] in FUENTES_SIN_INFORMAR for l in lineas):
+            liq["estado_txt"], liq["estado_tipo"] = "Falta cargar", "warn"
+        else:
+            liq["estado_txt"], liq["estado_tipo"] = estado_cuota(
+                {**liq, "importe": total, "saldo": total - liq["aplicado"]})
     return {"periodo": periodo, "liq": liq, "pagos": pagos, "filas": filas, "alicuota": par["alicuota"],
             "preliminar": liq is None, "solo_lectura": solo_lectura, "borrador": borrador,
             "confirmada": confirmada,
-            "cambio": bool(confirmada and liq and abs(Decimal(str(confirmada["importe"] or 0)) - liq["importe"])
-                           > TOLERANCIA_SALDO),
+            "cambio": bool(confirmada and liq and cambio_la_cuota(confirmada["importe"] or 0, liq["importe"], total)),
             "editables": sum(1 for f in filas if f["editable"]),
             "cargadas": len(cargadas),
-            "total": liq["importe"] if liq else sum((f["cuota"] for f in con_cuota), Decimal("0")),
+            "total": total, "a_pagar": a_pagar,
             "vencimiento": liq["vencimiento"] if liq else FI.vencimiento_931(cur, cuit, periodo),
             "sin_novedades": sin_novedades}
 
@@ -1005,13 +1042,15 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
     archivo, es ése, con su archivo; la presentada anterior del mes queda
     «reemplazada») y liquida el mes con su DDJJ y esas cuotas
     (FL.liquidar_cuit). Se confirma aunque todo salga de la DDJJ. Sin Railway
-    no se guarda nada.
+    no se guarda nada. Una casilla vacía no se guarda como cuota de la empresa:
+    adentro ese renglón se liquida por la escala, y la presentación lleva el
+    importe, los afiliados y la remuneración sin él.
     """
     g = grilla_empresa(cur, cuit, periodo)
     if g["solo_lectura"]:
         raise ErrorPresentacion("La cuota de este mes ya está presentada con el Libro de Sueldos Digital: para "
                                 "cambiarla, comuníquense con el sindicato.")
-    if not any(f["cuota"] is not None for f in g["filas"]):
+    if not any(f["fuente"] != "nuevo" for f in g["filas"]):
         raise ErrorPresentacion("En el mes no hay afiliados en la empresa: no hay planilla que confirmar. Si falta "
                                 "alguien, informen el alta.")
     editables = {f["cuil"] for f in g["filas"] if f["editable"]}
@@ -1052,15 +1091,23 @@ def confirmar_planilla(cur, cuit: str, periodo: str, cuotas: dict, origen: str, 
                      FROM fisca_liquidacion WHERE cuit = %s AND periodo = %s AND estado = 'vigente'""",
                 (cuit, periodo))
     liq = cur.fetchone()
+    informada = Decimal("0")
     if liq:
+        cur.execute("SELECT fuente, remuneracion, cuota FROM fisca_liquidacion_detalle WHERE id_liquidacion = %s",
+                    (liq["id"],))
+        detalle = cur.fetchall()
+        informada = cuota_informada(liq["importe"], detalle)
+        por_escala = [d for d in detalle if d["fuente"] == "escala"]
         cur.execute("""UPDATE fisca_lsd_presentacion
                           SET id_liquidacion = %s, afiliados_activos = %s, activos_en_archivo = %s, afiliados = %s,
                               remuneracion = %s, importe = %s
                         WHERE id = %s""",
-                    (liq["id"], liq["afiliados_activos"], len(cuotas), liq["afiliados"], liq["remuneracion"],
-                     liq["importe"], id_pres))
+                    (liq["id"], liq["afiliados_activos"], len(cuotas), liq["afiliados"] - len(por_escala),
+                     liq["remuneracion"] - sum((d["remuneracion"] for d in por_escala), Decimal("0")),
+                     informada, id_pres))
     return {"id_presentacion": id_pres, "cargadas": len(cuotas), "liquidacion": liq, "periodo": periodo,
             "id_liquidacion": liq and liq["id"], "importe": liq["importe"] if liq else Decimal("0"),
+            "informada": informada, "sin_informar": len(editables - set(cuotas)),
             "afiliados": liq["afiliados"] if liq else 0, "reemplazadas": reemplazadas,
             "vencimiento": liq["vencimiento"] if liq else FI.vencimiento_931(cur, cuit, periodo)}
 
@@ -1143,6 +1190,7 @@ def planilla_pdf(cur, pres: dict, inst: dict | None = None) -> io.BytesIO:
                      LEFT JOIN p_afiliados a ON a.id_afiliado = d.id_afiliado
                     WHERE d.id_liquidacion = %s ORDER BY nombre, d.cuil""", (pres["id_liquidacion"],))
     lineas = cur.fetchall()
+    informada = cuota_informada(liq.get("importe"), lineas)      # sin la escala, como en el enlace
     aviso = None if pres["estado"] == "presentada" else "Reemplazada por una posterior"
     doc = PP._Doc("Planilla de cuota sindical", f"{periodo[:4]}-{periodo[4:]}", aviso)
     doc.datos("EMPLEADOR", [("Razón social", PP._txt(liq.get("razon_social") or pres.get("razon_social"))),
@@ -1152,20 +1200,20 @@ def planilla_pdf(cur, pres: dict, inst: dict | None = None) -> io.BytesIO:
         ("Confirmada", pres["presentado"].strftime("%d/%m/%Y %H:%M") if pres.get("presentado") else None),
         ("Presentación N.º", str(pres["id"])),
         ("Alícuota", f"{Decimal(str(liq.get('alicuota') or 0)):.2f} %".replace(".", ",") if liq.get("alicuota") else None),
-        ("Afiliados con cuota", str(liq.get("afiliados") or 0)),
+        ("Afiliados con cuota", str(sum(1 for l in lineas if l["cuota"] > 0 and l["fuente"] != "escala"))),
         ("Vence", PP._fecha(liq.get("vencimiento"))),
-        ("Cuota del mes", PP._pesos(liq.get("importe")))])
+        ("Cuota del mes", PP._pesos(informada))])
     filas = []
     for l in lineas:
         texto = FUENTES_PORTAL.get(l["fuente"], (l["fuente"], ""))[0]
         if l["fuente"] == "ddjj" and not l["activo"]:
             texto += " · no figura en su nómina"
         filas.append([PP._txt(l["cuil"]), PP._txt(l["nombre"]) or "(alta informada)", escape(texto),
-                      PP._pesos(l["cuota"]).replace("$ ", "")])
+                      "Sin informar" if l["fuente"] in FUENTES_SIN_INFORMAR
+                      else PP._pesos(l["cuota"]).replace("$ ", "")])
     doc.tabla("AFILIADOS", ["CUIL", "Apellido y nombres", "De dónde sale", "Cuota"], filas, [2.6, 7.4, 4.4, 2.6],
-              derecha=(3,), total=("Total", PP._pesos(liq.get("importe")).replace("$ ", "")))
-    if pres.get("importe") is not None and liq.get("importe") is not None and \
-            abs(Decimal(str(pres["importe"])) - Decimal(str(liq["importe"]))) > TOLERANCIA_SALDO:
+              derecha=(3,), total=("Total", PP._pesos(informada).replace("$ ", "")))
+    if liq.get("importe") is not None and cambio_la_cuota(pres.get("importe"), liq["importe"], informada):
         doc.story.append(doc.P(f"Al confirmarla la cuota era {PP._pesos(pres['importe'])}: cambió después (su DDJJ se "
                                "rectificó o cambió el padrón). Esta planilla muestra la cuota de hoy.",
                                fontSize=8.5, textColor=doc.RED, spaceAfter=8))
@@ -1301,8 +1349,10 @@ def confirmar(token):
         raise
     finally:
         conn.close()
-    flash(f"Planilla confirmada: la cuota de {r['periodo'][:4]}-{r['periodo'][4:]} es $ {_pesos(r['importe'])} y vence "
-          f"el {r['vencimiento']:%d/%m/%Y}. La pueden descargar en PDF.")
+    flash(f"Planilla confirmada: la cuota de {r['periodo'][:4]}-{r['periodo'][4:]} es $ {_pesos(r['informada'])} y vence "
+          f"el {r['vencimiento']:%d/%m/%Y}. La pueden descargar en PDF."
+          + (f" Quedaron {r['sin_informar']} casilla(s) vacía(s), sin informar: no están en ese importe."
+             if r["sin_informar"] else ""))
     return redirect(url_for("portal.empresa", token=token) + "#cuota")
 
 

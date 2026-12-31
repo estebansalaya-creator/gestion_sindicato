@@ -46,7 +46,7 @@ Con el archivo del Libro de Sueldos Digital, en lugar de escribirlas:
 3. El sistema completa las casillas de los que no están en su DDJJ con su Remuneración imponible 5 del archivo. Los que están en su DDJJ no cambian. Si alguno no está en el archivo, la página lo avisa: carguen su cuota a mano.
 4. Revisen la grilla y confirmen la planilla: hasta que la confirmen, lo del archivo no cuenta.
 
-- **Una casilla vacía** toma el sueldo de la escala del convenio según la antigüedad del afiliado en la empresa: la página muestra ese importe debajo de «No está en su DDJJ».
+- **Una casilla vacía** queda sin informar: esa cuota no está sumada en el total ni en lo que figura a pagar. Carguen la de cada afiliado, o `0` si no cobró en el mes.
 - **Pueden corregir cuando quieran:** cambian la casilla y vuelven a confirmar. Lo último que confirman es lo que vale.
 - **Si después llega la DDJJ con ese afiliado**, su cuota sale de la DDJJ.
 - **Si el archivo da error**, la página dice qué falla y en qué renglón: otro CUIT, otro mes o un formato que no es el de ARCA. No se guarda nada.

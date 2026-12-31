@@ -865,12 +865,19 @@ el empleador completaba a mano («no era nada seguro»).
   «Nómina» ni «Presentaciones» en el portal). La grilla (`grilla_empresa` + `renglones_grilla`): arriba vencimiento,
   cuota del mes, pagado, a pagar y estado (`estado_cuota`); un renglón por afiliado, **sin la remuneración**, con de
   dónde sale (`FUENTES_PORTAL`): los de su DDJJ, fijos; los demás (`FUENTES_EDITABLES`: escala, sin DDJJ, cargada,
-  alta pendiente del mes) con una casilla (vacía = la escala, que se muestra; «0» = no cobró); los de su nómina de hoy
+  alta pendiente del mes) con una casilla (vacía = sin informar, ver abajo; «0» = no cobró); los de su nómina de hoy
   que empezaron después del mes, sin cuota. En cada renglón de su nómina, **Informar baja** (o «Baja informada · en
   revisión»). Primero los que se cargan. Las casillas son del `<form id="frm-cuotas">` (atributo `form`) para que las
   bajas vayan en el renglón sin anidar formularios; total en vivo, Enter y flechas ↑ ↓. Sin liquidación todavía
-  (`preliminar`), lo que daría por la escala, sin grabar. Lo presentado con el archivo entero (origen «lsd», lo sube el
+  (`preliminar`), la nómina con las casillas vacías, sin grabar. Lo presentado con el archivo entero (origen «lsd», lo sube el
   sindicato) se ve sin casillas.
+- **A quien no está en su DDJJ no se le pone importe** (pedido del 31/12/2026): en el enlace, la casilla sin cargar va
+  vacía y no suma en el total, la cuota del mes, a pagar ni el estado (`cuota_informada`: la liquidación menos los
+  renglones «escala»; sin nada informado, «Falta cargar»). **Adentro no cambia**: ese renglón se sigue liquidando por
+  la escala, también al confirmar, así que la liquidación y la cuenta corriente pueden dar más que lo que ve la
+  empresa. Al confirmar con vacías se avisa cuántas son; no van a `fisca_lsd_manual` y la presentación guarda importe,
+  afiliados y remuneración sin la escala (las de antes la incluían: `cambio_la_cuota` acepta las dos). El PDF dice
+  «Sin informar». La ficha interna de la presentación muestra los totales de la liquidación.
 - **Confirmar la planilla = la presentación** (pedido del 04/12/2026: «falta un botón para confirmar planilla y que
   se genere la presentación»): `/empresas/<token>/confirmar` (`confirmar_planilla`) guarda solo lo de las casillas
   que se pueden cargar en una presentación `carga = 'manual'` **presentada** («Planilla del enlace»; si había un

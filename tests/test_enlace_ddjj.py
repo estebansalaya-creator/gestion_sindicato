@@ -194,7 +194,13 @@ g = L.renglones_grilla(lineas, cargadas_c, altas, nomina, "202611")
 por = {r["cuil"]: r for r in g}
 ok([r["cuil"] for r in g][:3] == [B, C, NUEVA], "primero las que se cargan (por nombre), después el resto")
 ok(not por[A]["editable"] and not por[X]["editable"], "las de la DDJJ no se cargan")
-ok(por[B]["editable"] and por[B]["valor"] is None and por[B]["escala"] == D("26000"), "la de la escala: vacía, con lo que va")
+ok(por[B]["editable"] and por[B]["valor"] is None and por[B]["cuota"] is None and D("26000") not in por[B].values(),
+   "la de la escala: vacía, sin ningún importe")
+ok(L.cuota_informada(D("86000"), lineas) == D("60000"), "la cuota que ve la empresa no suma la escala")
+ok(L.cuota_informada(D("26000"), [lineas[1]]) == 0 and L.cuota_informada(D("10000"), lineas) == 0,
+   "todo por la escala: cero; nunca negativa")
+ok(not L.cambio_la_cuota(D("60000"), D("86000"), D("60000")) and not L.cambio_la_cuota(D("86000"), D("86000"), D("60000"))
+   and L.cambio_la_cuota(D("50000"), D("86000"), D("60000")), "cambió: contra lo informado o, en las viejas, el total")
 ok(por[C]["editable"] and por[C]["valor"] == D("30000"), "la cargada: con su valor")
 ok(por[NUEVA]["editable"] and por[NUEVA]["fuente"] == "alta" and por[NUEVA]["cuota"] == 0, "el alta del mes, para cargar")
 ok("20666666667" not in por, "el alta de diciembre no es del mes")
