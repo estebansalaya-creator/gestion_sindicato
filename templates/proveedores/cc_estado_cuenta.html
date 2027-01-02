@@ -298,68 +298,9 @@
 </div>
 {% if f.vista == 'aplicacion' and puede_aplicar %}{% include "proveedores/_desaplicar.html" %}{% endif %}
 
-<div class="modal" id="modal-aplic">
-  <div class="modal-caja ancha">
-    <div class="modal-titulo">Aplicaciones — <span id="ma-ref"></span></div>
-    <div class="modal-cuerpo">
-      <div class="data-table-wrap" data-sin-scroll-arriba>
-        <table class="data-table compacta" data-sin-orden>
-          <thead><tr><th class="th-center">Fecha</th><th>Comprobante</th><th>Cómo</th><th class="th-right">Importe</th></tr></thead>
-          <tbody id="ma-filas"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="modal-acciones">{{ ui.boton('Cerrar', 'secondary', onclick="cerrarModal('modal-aplic')") }}</div>
-  </div>
-</div>
+{% with aplic_vacio = 'Sin aplicaciones: no tiene pagos ni notas de crédito aplicadas.', aplic_pestana = True %}{% include "_ver_aplicaciones.html" %}{% endwith %}
 
 <script>
-function plata(n) { return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function celda(tr, txt, clase) {
-  var td = document.createElement('td');
-  if (clase) td.className = clase;
-  td.textContent = txt;
-  tr.appendChild(td);
-  return td;
-}
-function verAplicaciones(btn) {
-  var d = btn.dataset, tb = document.getElementById('ma-filas');
-  document.getElementById('ma-ref').textContent = d.titulo || '';
-  tb.innerHTML = '<tr><td colspan="4" class="no-data">Buscando…</td></tr>';
-  abrirModal('modal-aplic');
-  fetch(d.url, { credentials: 'same-origin' })
-    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.statusText); return j; }); })
-    .then(function (j) {
-      tb.innerHTML = '';
-      if (!j.filas.length) {
-        tb.innerHTML = '<tr><td colspan="4" class="no-data">Sin aplicaciones: no tiene pagos ni notas de crédito aplicadas.</td></tr>';
-        return;
-      }
-      j.filas.forEach(function (f) {
-        var tr = document.createElement('tr');
-        if (f.anulado) tr.className = 'fila-baja';
-        celda(tr, f.fecha, 'td-center');
-        var td = celda(tr, '');
-        if (f.href) { var a = document.createElement('a'); a.href = f.href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = f.que; td.appendChild(a); }
-        else td.textContent = f.que;
-        if (f.anulado) td.appendChild(document.createTextNode(' (anulado)'));
-        celda(tr, f.forma, 'td-wrap td-muted');
-        celda(tr, plata(f.importe), 'td-right td-mono');
-        tb.appendChild(tr);
-      });
-      var tot = document.createElement('tr');
-      tot.className = 'total-row';
-      celda(tot, 'Total'); celda(tot, ''); celda(tot, '');
-      celda(tot, plata(j.total), 'td-right');
-      tb.appendChild(tot);
-    })
-    .catch(function (e) {
-      tb.innerHTML = '';
-      var tr = document.createElement('tr');
-      celda(tr, 'No se pudo traer: ' + e.message, 'no-data').colSpan = 4;
-      tb.appendChild(tr);
-    });
-}
 document.addEventListener('DOMContentLoaded', function () {
   gestion_admTable('{{ 'tbl-aplic' if f.vista == 'aplicacion' else 'tbl-mov' }}', { pageSize: {{ 9999 if f.vista == 'aplicacion' else 100 }} });
 });

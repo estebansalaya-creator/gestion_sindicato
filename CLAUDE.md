@@ -1013,6 +1013,9 @@ Saldo = Debe − Haber, positivo = debe (rojo), negativo = pagó de más (verde)
   (lo anterior al «desde» es el saldo anterior), días de mora y lo que había liquidado AEDA; debajo, los cobros con lo
   aplicado, lo sin aplicar y a qué períodos, con enlace al recibo o a la orden de ingreso. Botón «Cuenta corriente» en
   la ficha del empleador.
+- **Ver aplicaciones** (el eslabón de cada renglón, pedido del 02/01/2027): con qué cobros se canceló la cuota o a qué
+  cuotas se aplicó el cobro (JSON `/<cuit>/aplicaciones_de?liq=|?cobro=`). La ventana y `verAplicaciones()` están en
+  `templates/_ver_aplicaciones.html`, la misma que usa la cuenta corriente de proveedores.
 - **La cuota de un período** (`/empleadores/cc/<cuit>/<periodo>`, `cc_periodo.html`, pedido del 14/11/2026): el «ver»
   del estado de cuenta abre en la misma pestaña (no la ficha de Liquidación en otra) la liquidación con lo aplicado y
   el saldo, los cobros aplicados, los cobros de ese período sin aplicar y los afiliados; «Estado de cuenta» vuelve con

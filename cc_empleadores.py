@@ -6,6 +6,7 @@ aplicación de cobros a las cuotas.
                                                  ?q, ?saldo, ?desde, ?hasta, ?sin_pagos=N (meses)
     /empleadores/cc/<cuit>                       estado de cuenta del CUIT, por período, con los cobros
     /empleadores/cc/<cuit>/<periodo>             la cuota de un período: liquidación, cobros aplicados, afiliados
+    /empleadores/cc/<cuit>/aplicaciones_de       JSON: con qué se canceló un renglón (?liq= o ?cobro=)
     /empleadores/cc/aplicaciones                 aplicar y desaplicar (menú 13); ?cuit= un empleador
     /empleadores/cc/aplicaciones/aplicar         POST
     /empleadores/cc/aplicaciones/<id>/desaplicar POST
@@ -35,7 +36,7 @@ import logging
 import re
 from decimal import Decimal
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 
 import fisca_actas
 import fisca_aplicaciones as fa
@@ -54,10 +55,12 @@ ORIGENES = {"ddjj": "DDJJ OSEDA", "lsd": "Presentada por la empresa", "nomina": 
 AVISO_ESQUEMA = "!Falta correr sql/fisca_aplicaciones_20261114.sql en la base (DBeaver, como root)."
 
 
-def _guardia(*urls):
+def _guardia(*urls, api=False):
     if not validasesion():
-        return redirect(url_for("login"))
+        return (jsonify(error="La sesión venció: volvé a entrar."), 401) if api else redirect(url_for("login"))
     if not any(puede(u) for u in urls):
+        if api:
+            return jsonify(error="No tenés permiso."), 403
         flash("!No tenés permiso para esa pantalla.")
         return redirect(url_for("menu"))
     return None
@@ -328,6 +331,53 @@ def estado_cuenta(cuit):
                            puede_ingreso=puede("/tesoreria/movimientos") or puede("/tesoreria/nueva_orden_concepto"),
                            puede_empleador=puede("/empleadores"), puede_aplicar=puede(URL_APLIC),
                            puede_actas=puede(fisca_actas.URL_ACTAS))
+
+
+def _aplicacion_json(a: dict, es_cuota: bool, cuit: str, volver: str | None) -> dict:
+    """Un renglón de «Ver aplicaciones»: de una cuota, el cobro que la cancela;
+    de un cobro, la cuota a la que se aplicó."""
+    if es_cuota:
+        que = f"Cobro {a['nro_recibo'] or a['nro_orden'] or a['id_orden']}"
+        href = None
+        if a["clase"] in ("cuota_sindical", "fiscalizacion") and puede("/fiscalizacion/recibos"):
+            href = url_for("fisca_rec.recibo", id_orden=a["id_orden"])
+        elif puede("/tesoreria/movimientos") or puede("/tesoreria/nueva_orden_concepto"):
+            href = url_for("tes_mov.ingreso", id_orden=a["id_orden"])
+        fecha = a["fecha_cobro"]
+    else:
+        que = f"Cuota sindical {a['periodo'][:4]}-{a['periodo'][4:]}"
+        href = url_for("cc_emp.periodo", cuit=a["cuit_liq"], periodo=a["periodo"],
+                       volver=volver if a["cuit_liq"] == cuit else None)
+        fecha = a["fecha"]
+    forma = fa.ORIGENES.get(a["origen"], a["origen"] or "")
+    for extra in (a["usuario"], a["observaciones"]):
+        if extra:
+            forma += f" · {extra}"
+    return {"fecha": fecha.strftime("%d/%m/%Y") if fecha else "", "que": que, "href": href, "forma": forma,
+            "anulado": bool(a["muerta"]), "nota": f"no cuenta: {a['muerta']}" if a["muerta"] else None,
+            "importe": round(float(a["importe"]), 2)}
+
+
+@cc_emp_bp.route("/<cuit>/aplicaciones_de")
+def aplicaciones_de(cuit):
+    """JSON con las aplicaciones de un renglón del estado de cuenta: `?liq=`
+    (la cuota) o `?cobro=` (el renglón de la orden de ingreso). Lo que no
+    cuenta (recibo o liquidación anulados) va marcado y no suma al total."""
+    salida = _guardia(URL, api=True)
+    if salida:
+        return salida
+    cuit = _cuit(cuit)
+    liq, cobro = request.args.get("liq", type=int), request.args.get("cobro", type=int)
+    if not cuit or not (liq or cobro):
+        return jsonify(error="Falta el comprobante."), 400
+    volver = request.args.get("volver") or ""
+    volver = volver if volver.startswith(URL) else None
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            aplics = [a for a in fa.aplicaciones_de(cur, cuit)
+                      if (a["id_liquidacion"] == liq if liq else a["id_detalle"] == cobro)]
+    return jsonify({"filas": [_aplicacion_json(a, bool(liq), cuit, volver) for a in aplics],
+                    "total": round(float(sum((a["importe"] for a in aplics if not a["muerta"]), Decimal("0"))), 2)})
 
 
 @cc_emp_bp.route("/<cuit>/<periodo>")
