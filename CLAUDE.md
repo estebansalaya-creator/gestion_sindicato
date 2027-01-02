@@ -1016,6 +1016,7 @@ Saldo = Debe − Haber, positivo = debe (rojo), negativo = pagó de más (verde)
 - **Ver aplicaciones** (el eslabón de cada renglón, pedido del 02/01/2027): con qué cobros se canceló la cuota o a qué
   cuotas se aplicó el cobro (JSON `/<cuit>/aplicaciones_de?liq=|?cobro=`). La ventana y `verAplicaciones()` están en
   `templates/_ver_aplicaciones.html`, la misma que usa la cuenta corriente de proveedores.
+  En las dos, el botón sale deshabilitado en el renglón sin aplicaciones (`con_aplicaciones`).
 - **La cuota de un período** (`/empleadores/cc/<cuit>/<periodo>`, `cc_periodo.html`, pedido del 14/11/2026): el «ver»
   del estado de cuenta abre en la misma pestaña (no la ficha de Liquidación en otra) la liquidación con lo aplicado y
   el saldo, los cobros aplicados, los cobros de ese período sin aplicar y los afiliados; «Estado de cuenta» vuelve con

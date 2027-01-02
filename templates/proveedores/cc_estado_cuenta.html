@@ -247,9 +247,10 @@
               {% if puede_ordenes %}{{ ui.accion('ver', href=url_for('pagos.orden', id_orden=m.id_orden), titulo=('Ver anticipo' if _ant else 'Ver pago')) }}{% endif %}
               {{ ui.accion('pdf', href=url_for('pagos.orden_pdf', id_orden=m.id_orden), titulo='Ver PDF de la orden de pago', blank=True) }}
             {% endif %}
-            {# Con qué se canceló el comprobante, o a qué se imputó el pago. #}
+            {# Con qué se canceló el comprobante, o a qué se imputó el pago. Sin aplicaciones, deshabilitado. #}
             {% if m.tipo == 'liquidacion' or m.id_pago %}
-            {{ ui.accion('aplicaciones', onclick='verAplicaciones(this)',
+            {{ ui.accion('aplicaciones', onclick='verAplicaciones(this)', deshabilitado=not m.con_aplicaciones,
+                 titulo=None if m.con_aplicaciones else 'Sin aplicaciones',
                  datos={'url': url_for('cc_prov.aplicaciones_de', id_proveedor=proveedor.id, liq=m.id_liquidacion) if m.tipo == 'liquidacion'
                                else url_for('cc_prov.aplicaciones_de', id_proveedor=proveedor.id, pago=m.id_pago),
                         'titulo': m.concepto or m.nro_referencia or ''}) }}

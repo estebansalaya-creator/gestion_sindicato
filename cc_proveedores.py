@@ -462,6 +462,32 @@ def _cancelaciones(cur, id_proveedor, f_hasta) -> dict:
     return out
 
 
+def _con_aplicaciones(cur, id_proveedor) -> tuple[set, set]:
+    """Las liquidaciones y los pagos del proveedor con algo para mostrar en
+    «Ver aplicaciones» (lo mismo que lista _aplicaciones_de, sin corte de
+    fecha): a los demás renglones el botón les sale deshabilitado."""
+    cur.execute("""
+        SELECT 'liq' AS que, l.id AS id FROM c_pasivo_liquidacion l
+          JOIN me_expedientes e ON e.id = l.id_expediente JOIN pago_pagos p ON p.id = l.id_pago
+         WHERE e.id_proveedor = %s
+        UNION SELECT 'pago', l.id_pago FROM c_pasivo_liquidacion l
+          JOIN me_expedientes e ON e.id = l.id_expediente JOIN pago_pagos p ON p.id = l.id_pago
+         WHERE e.id_proveedor = %s
+        UNION SELECT 'liq', ap.id_liq_debito FROM c_pasivo_aplicacion ap
+          JOIN c_pasivo_liquidacion l ON l.id = ap.id_liq_debito JOIN me_expedientes e ON e.id = l.id_expediente
+         WHERE e.id_proveedor = %s
+        UNION SELECT 'pago', ap.id_pago FROM c_pasivo_aplicacion ap
+          JOIN c_pasivo_liquidacion l ON l.id = ap.id_liq_debito JOIN me_expedientes e ON e.id = l.id_expediente
+         WHERE e.id_proveedor = %s AND ap.id_pago IS NOT NULL
+        UNION SELECT 'liq', ap.id_liq_credito FROM c_pasivo_aplicacion ap
+          JOIN c_pasivo_liquidacion l ON l.id = ap.id_liq_credito JOIN me_expedientes e ON e.id = l.id_expediente
+         WHERE e.id_proveedor = %s""", (id_proveedor,) * 5)
+    liqs, pagos = set(), set()
+    for r in cur.fetchall():
+        (liqs if r["que"] == "liq" else pagos).add(r["id"])
+    return liqs, pagos
+
+
 def _ctx_estado_cuenta(cur, id_proveedor, f) -> dict | None:
     proveedor = _proveedor(cur, id_proveedor)
     if not proveedor:
@@ -503,7 +529,10 @@ def _ctx_estado_cuenta(cur, id_proveedor, f) -> dict | None:
     # distingue el anticipo consumido de un pago común; acá sí importa.
     saldo_pago = _saldo_pagos(cur, id_proveedor, f["f_hasta"])
     _numerar_pagos(cur, movimientos)
+    liqs_aplic, pagos_aplic = _con_aplicaciones(cur, id_proveedor)
     for m in movimientos:
+        m["con_aplicaciones"] = (m["id_liquidacion"] in liqs_aplic if m["tipo"] == "liquidacion"
+                                 else m["id_pago"] in pagos_aplic)
         if m["tipo"] == "liquidacion":
             m["saldo_comp"] = saldo_comp.get(m["id_liquidacion"])
             # El concepto de la vista repite el comprobante; sin comprobante

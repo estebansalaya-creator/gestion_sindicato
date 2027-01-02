@@ -170,7 +170,7 @@ SECCIONES = [
      ("Ojo de un período", "Abre la cuota de ese período: la liquidación, los cobros aplicados, los "
       "cobros del período sin aplicar y los afiliados. <b>Estado de cuenta</b> vuelve con los mismos filtros."),
      ("Eslabón (Ver aplicaciones)", "En una cuota, los cobros que la cancelan; en un cobro, las cuotas a las que "
-      "se aplicó. Con la fecha, cómo se aplicó y el importe."),
+      "se aplicó. Con la fecha, cómo se aplicó y el importe. Sin aplicaciones, el botón está deshabilitado."),
      ("Solo con saldo", "Deja los períodos que deben algo."),
      ("Aplicar / desaplicar", "Lleva a la Aplicación de Cobros de este empleador."),
      ("Acta de fiscalización", "Calcula el acta con la deuda de este empleador."),

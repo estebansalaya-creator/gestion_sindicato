@@ -200,11 +200,17 @@ def estado_cuenta_de(cur, cuit: str, desde: str | None = None, hasta: str | None
     liqs = fa.liquidaciones_de(cur, cuit)
     cobros = fa.cobros_de(cur, cuit)
     aplicado_a = {}                                   # id_detalle → [período, …]
+    con_aplic_liq, con_aplic_cobro = set(), set()     # lo que «Ver aplicaciones» tiene para mostrar (también lo que no cuenta)
     for a in fa.aplicaciones_de(cur, cuit):
+        con_aplic_liq.add(a["id_liquidacion"])
+        con_aplic_cobro.add(a["id_detalle"])
         if not a["muerta"]:
             aplicado_a.setdefault(a["id_detalle"], []).append(a["periodo"])
     for c in cobros:
         c["periodos_aplicados"] = sorted(set(aplicado_a.get(c["id_detalle"], [])))
+        c["con_aplicaciones"] = c["id_detalle"] in con_aplic_cobro
+    for l in liqs:
+        l["con_aplicaciones"] = l["id"] in con_aplic_liq
     actas = fisca_actas.actas_por_periodo(cur, cuit)
 
     periodos = []

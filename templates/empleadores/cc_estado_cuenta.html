@@ -39,9 +39,9 @@
   {%- endif -%}
 {%- endmacro %}
 
-{# Con qué se canceló una cuota (liq) o a qué cuotas se aplicó un cobro. #}
-{% macro ver_aplicaciones(titulo, liq=None, cobro=None) -%}
-  {{ ui.accion('aplicaciones', onclick='verAplicaciones(this)',
+{# Con qué se canceló una cuota (liq) o a qué cuotas se aplicó un cobro. Sin aplicaciones, deshabilitado. #}
+{% macro ver_aplicaciones(titulo, hay, liq=None, cobro=None) -%}
+  {{ ui.accion('aplicaciones', onclick='verAplicaciones(this)', deshabilitado=not hay, titulo=None if hay else 'Sin aplicaciones',
        datos={'url': url_for('cc_emp.aplicaciones_de', cuit=cuit, liq=liq, cobro=cobro, volver=request.full_path), 'titulo': titulo}) }}
 {%- endmacro %}
 
@@ -161,7 +161,7 @@
           {% if m.tipo == 'liquidacion' %}{% set l = m.liq %}
           <td><div class="acciones">
             {{ ui.accion('ver', href=url_for('cc_emp.periodo', cuit=cuit, periodo=m.periodo, volver=request.full_path), titulo='Ver la cuota del período') }}
-            {{ ver_aplicaciones('Cuota sindical ' ~ (m.periodo | periodo), liq=l.id) }}
+            {{ ver_aplicaciones('Cuota sindical ' ~ (m.periodo | periodo), l.con_aplicaciones, liq=l.id) }}
           </div></td>
           <td class="td-center" title="Vencimiento">{{ m.fecha.strftime('%d/%m/%Y') if m.fecha else '—' }}</td>
           <td class="td-wrap">{{ ui.estado('Cuota', 'danger') }} Cuota sindical {{ m.periodo | periodo }}
@@ -169,7 +169,7 @@
             {%- if m.saldo_comp > 0.01 and m.fecha and m.fecha < ec.hoy %} <span class="chip chip-alerta" title="Días desde el vencimiento">{{ (ec.hoy - m.fecha).days }} días</span>{% endif %}
             {%- set acta = ec.actas.get(m.periodo) %}{% if acta %} <span class="chip">{{ acta.nro_acta }}</span>{% endif %}</td>
           {% else %}{% set c = m.cobro %}
-          <td><div class="acciones">{{ enlace_cobro(c) }}{{ ver_aplicaciones('Cobro ' ~ (c.nro_recibo or c.nro_orden or c.id_orden), cobro=c.id_detalle) }}</div></td>
+          <td><div class="acciones">{{ enlace_cobro(c) }}{{ ver_aplicaciones('Cobro ' ~ (c.nro_recibo or c.nro_orden or c.id_orden), c.con_aplicaciones, cobro=c.id_detalle) }}</div></td>
           <td class="td-center">{{ m.fecha.strftime('%d/%m/%Y') if m.fecha else '—' }}</td>
           <td class="td-wrap">{{ ui.estado('Cobro', 'ok') }} {{ c.nro_recibo or c.nro_orden or c.id_orden }}
             <span class="td-muted chico">· {{ c.motivo or '' }}{% if c.per %} {{ c.per | periodo }}{% endif %}
@@ -229,7 +229,7 @@
         <tr>
           <td><div class="acciones">
             {{ ui.accion('ver', href=url_for('cc_emp.periodo', cuit=cuit, periodo=x.periodo, volver=request.full_path), titulo='Ver la cuota del período') }}
-            {{ ver_aplicaciones('Cuota sindical ' ~ (x.periodo | periodo), liq=l.id) }}
+            {{ ver_aplicaciones('Cuota sindical ' ~ (x.periodo | periodo), l.con_aplicaciones, liq=l.id) }}
           </div></td>
           <td class="td-center td-mono">{{ x.periodo | periodo }}
             {%- if x.acta %}<div>{% if puede_actas %}<a href="{{ url_for('fisca_acta.acta', id_acta=x.acta.id) }}" class="chip {{ 'chip-alerta' if x.acta.estado == 'abierta' }}" title="Reclamado en el acta {{ x.acta.nro_acta }} ({{ x.acta.estado }})">{{ x.acta.nro_acta }}</a>{% else %}<span class="chip">{{ x.acta.nro_acta }}</span>{% endif %}</div>{% endif %}</td>
@@ -275,7 +275,7 @@
       <tbody>
         {% for c in ec.cobros | reverse %}
         <tr>
-          <td><div class="acciones">{{ enlace_cobro(c) }}{{ ver_aplicaciones('Cobro ' ~ (c.nro_recibo or c.nro_orden or c.id_orden), cobro=c.id_detalle) }}</div></td>
+          <td><div class="acciones">{{ enlace_cobro(c) }}{{ ver_aplicaciones('Cobro ' ~ (c.nro_recibo or c.nro_orden or c.id_orden), c.con_aplicaciones, cobro=c.id_detalle) }}</div></td>
           <td class="td-center" data-num="{{ c.fecha.toordinal() if c.fecha else 0 }}">{{ c.fecha.strftime('%d/%m/%Y') if c.fecha else '—' }}</td>
           <td class="td-mono">{{ c.nro_recibo or c.nro_orden or c.id_orden }}</td>
           <td>{{ c.motivo or '—' }}</td>
